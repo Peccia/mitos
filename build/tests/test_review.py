@@ -2256,6 +2256,43 @@ def test_app_js_propose_graph_draft_includes_hidden():
     assert "hidden: !!x.hidden" in app
 
 
+def _app_js_function(app, header):
+    """The source of one top-level function in app.js: from its header to the closing brace
+    that starts a line."""
+    start = app.index(header)
+    return app[start:app.index(chr(10) + "}" + chr(10), start)]
+
+
+def test_app_js_files_drifted_drafts_to_the_inbox():
+    """FR-10: a body draft whose start text is no longer the disk text is filed to the Inbox
+    on every refresh (so on load and on Reload from disk), not kept in the browser."""
+    from agentic import review
+    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    assert "fileDriftedDrafts(" in _app_js_function(app, "async function refresh(")
+    body = _app_js_function(app, "async function fileDriftedDrafts(")
+    assert "filingDrift" in body
+    assert "/api/propose" in body
+    assert "delete drafts[" in body and "delete draftBase[" in body
+    assert "driftFiled[" in body
+    # ARB-01: prune against the candidate list before any post in the pass
+    assert "STATE.candidates" in body
+    assert body.index("STATE.candidates") < body.index("/api/propose")
+
+
+def test_app_js_copy_names_the_waiting_draft():
+    """FR-11: Copy gives the registry text and, while the drifted draft's Inbox item is open,
+    says the draft is waiting there, on both the direct copy and the input form's Copy."""
+    from agentic import review
+    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    copy_text = _app_js_function(app, "async function copyText(")
+    assert "copyText(text, label, note)" in copy_text
+    assert "toast(note ||" in copy_text
+    assert "driftFiled" in _app_js_function(app, "function driftNote(")
+    assert "driftNote(p)" in _app_js_function(app, "function copyPrompt(")
+    assert "driftNote(p)" in _app_js_function(app, "function openPromptInputs(")
+    assert "go = () =>" in app and "copyText(fillPrompt(body, values), p.name, driftNote(p))" in app
+
+
 def test_app_js_hides_hidden_efforts_with_drawer():
     """Ensure app.js excludes hidden efforts from the main registry list and provides
     the slide-out Hidden drawer with unhide capabilities, and excludes ID column."""

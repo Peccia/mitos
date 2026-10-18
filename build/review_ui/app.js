@@ -9,7 +9,7 @@ const LS = {
   favorites: "oc.favorites", recents: "oc.recents", drafts: "oc.drafts",
   draftBase: "oc.draftBase", collapsed: "oc.collapsed", compose: "oc.compose",
   graphDrafts: "oc.graphDrafts", editorOrigin: "oc.editorOrigin",
-  opsMachine: "oc.opsMachine",
+  opsMachine: "oc.opsMachine", driftFiled: "oc.driftFiled",
 };
 const store = {
   get(key, fallback) {
@@ -27,6 +27,10 @@ let drafts = store.get(LS.drafts, {});         // key -> in-progress edited body
 // registry moved under this unsaved draft" from "the user is still just editing" —
 // compared directly against p.body since p.body is refetched live on every reload.
 let draftBase = store.get(LS.draftBase, {});
+// key -> the Inbox candidate id a drifted draft was filed under (see fileDriftedDrafts).
+// Kept so Copy can say where the draft went after the draft itself is gone.
+let driftFiled = store.get(LS.driftFiled, {});
+let filingDrift = false;     // in-flight guard: overlapping refreshes must not file a draft twice
 // metaDrafts[key] -> { description?, version?, category?, targets? } — in-progress
 // structured frontmatter edits from the metadata panel. Deliberately NOT persisted to
 // localStorage (unlike body drafts): a stale metadata draft surviving a refresh could
@@ -126,10 +130,11 @@ function toast(msg, ms = 2600) {
   t._timer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-async function copyText(text, label) {
+// `note`, when given, replaces the character count in the success toast.
+async function copyText(text, label, note) {
   try {
     await navigator.clipboard.writeText(text);
-    toast(`Copied ${label} (${text.length.toLocaleString()} chars)`);
+    toast(note || `Copied ${label} (${text.length.toLocaleString()} chars)`);
   } catch (e) {
     toast("Clipboard unavailable — select and copy from the expanded text.");
   }
@@ -179,11 +184,19 @@ function fillPrompt(text, values) {
   });
 }
 
+// A draft that was filed to the Inbox as drift is gone from `drafts`, so Copy hands out the
+// registry text. While that Inbox item is still open, say so; otherwise stay quiet.
+function driftNote(p) {
+  const id = driftFiled[p.key];
+  if (!id || !((STATE && STATE.candidates) || []).some((c) => c.id === id)) return undefined;
+  return `Copied the registry text — your older draft of ${p.name} is waiting in the Inbox.`;
+}
+
 // The single entry point for copying a prompt/skill body anywhere in the console.
 function copyPrompt(p) {
   const body = currentBody(p);
   const inputs = promptTokens(body);
-  if (!inputs.length) { copyText(fillPrompt(body, {}), p.name); return; }
+  if (!inputs.length) { copyText(fillPrompt(body, {}), p.name, driftNote(p)); return; }
   openPromptInputs(p, body, inputs);
 }
 
@@ -195,7 +208,7 @@ function closePromptInputs() {
 function openPromptInputs(p, body, inputs) {
   const modal = $("prompt-input-modal");
   const fields = $("prompt-input-fields");
-  if (!modal || !fields) { copyText(fillPrompt(body, {}), p.name); return; }
+  if (!modal || !fields) { copyText(fillPrompt(body, {}), p.name, driftNote(p)); return; }
   $("prompt-input-sub").textContent =
     `${p.name} — ${inputs.length} input${inputs.length === 1 ? "" : "s"}. `
     + "Leave one blank to keep its token literal.";
@@ -231,7 +244,7 @@ function openPromptInputs(p, body, inputs) {
       values[tok] = multiline ? (raw.trim() ? raw.trimEnd() : "") : raw.trim();
     }
     closePromptInputs();
-    copyText(fillPrompt(body, values), p.name);
+    copyText(fillPrompt(body, values), p.name, driftNote(p));
   };
   $("prompt-input-copy").onclick = go;
   $("prompt-input-cancel").onclick = closePromptInputs;
@@ -279,6 +292,52 @@ async function refresh(pre) {
   safeRender($("view-skills"), renderSkills);
   safeRender($("prompt-list"), renderPrompts);
   safeRender($("ops-bar"), renderOpsBar);
+  await fileDriftedDrafts();
+}
+
+// A body draft remembers the registry text it started from (draftBase). When that text is no
+// longer what is on disk, the draft is stale: file it to the Inbox, where it shows beside the
+// current text, and drop it here so Copy gives the registry text instead of the old one.
+// Runs at the end of every refresh, so PMAP is current; covers first load and Reload from disk.
+async function fileDriftedDrafts() {
+  if (filingDrift) return;
+  filingDrift = true;
+  let filed = 0;
+  try {
+    // prune first: ids set below are not in STATE.candidates until the closing refresh()
+    const open = new Set(((STATE && STATE.candidates) || []).map((c) => c.id));
+    for (const k of Object.keys(driftFiled)) if (!open.has(driftFiled[k])) delete driftFiled[k];
+    for (const key of Object.keys(drafts)) {
+      const p = PMAP.get(key);
+      if (!p || draftBase[key] == null || p.body === draftBase[key]) continue;
+      try {
+        const res = await fetch("/api/propose", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: p.kind, ident: p.ident, body: drafts[key],
+                                 reason: "draft started against an older registry text" }),
+        });
+        const out = await res.json();
+        if (out.ok) {
+          delete drafts[key]; delete draftBase[key];
+          driftFiled[key] = out.id;
+          filed++;
+        } else {
+          toast(`Could not file the older draft of ${p.name}: ${out.error}`, 5000);
+        }
+      } catch (e) {
+        toast(`Could not file the older draft of ${p.name}: ${e}`, 5000);
+      }
+    }
+    store.set(LS.drafts, drafts); store.set(LS.draftBase, draftBase);
+    store.set(LS.driftFiled, driftFiled);
+  } finally {
+    filingDrift = false;
+  }
+  if (filed) {
+    toast(`${filed} older draft${filed === 1 ? "" : "s"} moved to the Inbox — the registry text changed under ${filed === 1 ? "it" : "them"}.`, 5000);
+    await refresh();            // surface the new candidates; finds no drift, so it ends
+  }
 }
 
 
