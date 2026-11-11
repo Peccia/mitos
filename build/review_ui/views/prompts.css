@@ -1,0 +1,413 @@
+/* Moved from the shared sheet: the toolbar, list, detail and editor panes, metadata, supporting files and the input dialog. */
+/* ── Prompt library: toolbar + two-pane split ────────────────────────────── */
+#prompt-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  flex-wrap: wrap;
+  margin-bottom: .8rem;
+}
+#filter-chips { display: flex; gap: .35rem; flex-wrap: wrap; }
+/* the list-scoped filter — narrower and quieter than the old global topbar search,
+   since finding anything across the whole registry is now the command palette's job */
+.prompt-search { margin-left: auto; }
+/* Static legend for the E/M draft-state badges — lives in the always-visible toolbar
+   (not the scrollable list) so it never needs re-rendering and is never scrolled away. */
+.state-legend {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  margin-left: .7rem;
+  font-size: .72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.state-legend .state-badge { margin-left: 0; }
+.state-legend span + .state-badge { margin-left: .5rem; }
+/* base look now comes from .field (see the shared rule above) — only its size stays local */
+#search {
+  font-size: .82rem;
+  width: 14rem;
+  max-width: 40vw;
+}
+.chip {
+  font-size: .8rem;
+  font-weight: 500;
+  padding: .25rem .75rem;
+  border-radius: 999px;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--line);
+}
+.chip:hover:not(.active) { color: var(--ink); }
+.chip.active { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--on-primary); }
+/* `.chip` + `.tiny` (Favorites' Manage/Done/Unpin-selected) previously lost this fight:
+   `button.tiny` (element+class) outranks `.chip` (class-only) on CSS specificity alone,
+   so the base tiny-button padding (.05rem .35rem) silently won and squashed these pills
+   next to the full-size chips in the same row. This rule outranks both on purpose. */
+button.chip.tiny { padding: .15rem .55rem; font-size: .74rem; }
+/* Divider between the scope pair (My machines / All) and the kind/category chips — they
+   filter on different axes, so reading them as one row invites "why is All still hiding
+   things". A hairline is enough; a wrapped row drops it harmlessly. */
+.chip-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: .15rem .35rem;
+  background: var(--line);
+}
+
+#prompt-split {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+#prompt-list, #prompt-detail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: calc(100vh - 152px);
+  overflow: auto;
+}
+#prompt-list { padding: .3rem; }
+#prompt-detail { padding: var(--panel-pad); }
+
+.list-group {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .5rem .5rem .35rem;
+  cursor: pointer;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.list-group:hover { color: var(--ink); }
+.list-group .caret { width: 1ch; }
+.list-group-label { flex: 1; }
+.list-count {
+  background: var(--bg);
+  border-radius: 999px;
+  padding: 0 .45em;
+  font-weight: 500;
+  font-size: .72rem;
+}
+
+.list-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .4rem;
+  padding: .3rem .4rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.list-row:hover { background: var(--bg); }
+.list-row.active { background: var(--chg-bg); }
+.row-star {
+  border: none;
+  background: none;
+  padding: 0 .15rem;
+  font-size: .9rem;
+  line-height: 1.45;
+  color: var(--muted);
+  flex: none;
+}
+.row-star.on { color: var(--warn); }
+.row-col { flex: 1 1 auto; min-width: 0; }
+.row-line1 { display: flex; align-items: center; gap: .35rem; }
+.row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: .85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-desc {
+  display: block;
+  color: var(--muted);
+  font-size: .76rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-tag {
+  margin-left: auto;
+  font-size: .64rem;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+  background: var(--chg-bg);
+  color: var(--accent);
+  border-radius: 4px;
+  padding: .02rem .32rem;
+}
+.row-tag + .row-tag { margin-left: .3rem; }
+
+/* Compact E/M draft-state badges — replace the old "edited"/"base moved" text tags.
+   Letter + color carries the severity (E = in-progress, M = needs a look before
+   saving); the title attribute carries the full explanation, same as the tags they
+   replace. `.state-badge` inherits `.row-tag`'s self-right-align-then-collapse trick:
+   the first badge's margin-left:auto pushes the pair to the row's right edge, and the
+   fixed gap below keeps a second badge from re-triggering that push. */
+.state-badge {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.1em;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: .66rem;
+  line-height: 1;
+  border-radius: 4px;
+  padding: .1rem .28rem;
+}
+.row-tag + .state-badge, .state-badge + .row-tag, .state-badge + .state-badge { margin-left: .3rem; }
+.state-badge.edited { background: var(--warn-bg); color: var(--warn); }
+.state-badge.stale { background: var(--bad-bg, transparent); color: var(--bad); border: 1px solid var(--bad); }
+.row-copy {
+  flex: none;
+  align-self: center;
+  opacity: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+}
+.list-row:hover .row-copy, .row-copy:focus-visible { opacity: 1; }
+
+/* Favorites: drag-reorder + a "Manage" mode for batch-unpin */
+.fav-manage-btn { margin-left: auto; }
+.list-row[draggable="true"] { cursor: grab; }
+.list-row.dragging { opacity: .4; }
+.list-row.drag-over { box-shadow: inset 0 2px 0 var(--accent); }
+.fav-manage-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 .4rem .35rem;
+}
+.fav-select-cb { margin: .2rem .3rem 0 .15rem; flex: none; }
+
+/* ── Detail / editor pane ────────────────────────────────────────────────── */
+.return-bar {
+  display: inline-block;
+  margin-bottom: .6rem;
+  padding: .3rem .7rem;
+  border-radius: 999px;
+  background: var(--chg-bg);
+  color: var(--accent);
+  font-size: .8rem;
+  cursor: pointer;
+}
+.return-bar:hover { text-decoration: underline; }
+.detail-head-banner {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: .7rem .9rem;
+  margin-bottom: .6rem;
+}
+.detail-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.detail-name { font-family: var(--mono); font-size: 1rem; word-break: break-all; }
+.detail-head-banner .doc-tags { margin-top: .4rem; }
+
+/* ── Metadata panel: structured frontmatter fields (Track A — no raw YAML) ────── */
+.meta-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: .7rem .9rem .5rem;
+  margin-bottom: .6rem;
+}
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: .6rem;
+  margin-bottom: .6rem;
+}
+.meta-modified-badge {
+  display: inline-block;
+  margin-top: .5rem;
+  font-size: .76rem;
+  color: var(--warn);
+}
+.meta-modified-badge.hidden { display: none; }
+
+/* GitHub-style notice callout — reused for .extension-hint and .resources-hint. Both are
+   informational asides above an editable panel, not warnings, so a calm accent border/tint. */
+.extension-hint, .resources-hint {
+  font-size: .78rem;
+  line-height: 1.5;
+  margin: .2rem 0 .7rem;
+  padding: .5rem .75rem;
+  background: var(--chg-bg);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  color: var(--ink);
+}
+
+/* ── Supporting files (examples/, scripts/) — skill detail + New Skill form ───── */
+.resources-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: .7rem .9rem;
+  margin-bottom: .6rem;
+}
+.resources-panel-header {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  font-weight: 600;
+  font-size: .85rem;
+}
+.resources-panel-header h4 { margin: 0; font-size: .85rem; }
+.resource-list { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .5rem; }
+.resource-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .4rem .65rem .4rem 1.7rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.resource-row:hover { border-color: var(--accent); box-shadow: 0 2px 6px rgba(0,0,0,.05); }
+.resource-row::before {
+  content: "";
+  position: absolute;
+  left: .7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: .5rem; height: .5rem;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  opacity: .5;
+}
+.resource-path { font-family: var(--mono); font-size: .8rem; word-break: break-all; }
+.resource-add-row { display: flex; gap: .4rem; align-items: center; }
+.resource-add-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  padding: .3rem .5rem;
+  font-size: .82rem;
+}
+.resource-file-editor {
+  margin-top: .5rem;
+  border-top: 1px solid var(--line);
+  padding-top: .5rem;
+}
+.resource-file-editor.hidden { display: none; }
+.resource-file-label {
+  display: block;
+  font-family: var(--mono);
+  font-size: .78rem;
+  color: var(--muted);
+  margin-bottom: .3rem;
+}
+.resource-textarea {
+  width: 100%;
+  min-height: 8rem;
+  font-family: var(--mono);
+  font-size: .8rem;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: .5rem;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+/* ── One-shot prompt input modal ───────────────────────────────────────────
+   Mirrors #deploy-confirm's structure; one step up the z-ramp so it always wins. */
+#prompt-input-modal {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--canvas) 55%, transparent);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8vh;
+  z-index: 51;
+}
+#prompt-input-panel {
+  width: min(520px, 92vw);
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 40px rgba(0,0,0,.28);
+  overflow: hidden;
+}
+#prompt-input-header {
+  padding: .8rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+#prompt-input-header h3 { margin: 0; font-size: 1rem; }
+#prompt-input-sub { margin: .25rem 0 0; font-size: .8rem; }
+#prompt-input-fields {
+  padding: .7rem 1.1rem;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.prompt-input-row { display: flex; flex-direction: column; gap: .2rem; }
+.prompt-input-label {
+  font-family: var(--mono);
+  font-size: .76rem;
+  color: var(--muted);
+}
+.prompt-input-field {
+  padding: .35rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font: inherit;
+  font-size: .85rem;
+}
+.prompt-input-field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.prompt-input-field.multiline { min-height: 8.5rem; resize: vertical; font-family: var(--mono); font-size: .8rem; }
+#prompt-input-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: .5rem;
+  padding: .7rem 1.1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* ── The current arrangement of this view (overrides the moved rules above) ── */
+/* Rules for the Prompt Library (views/prompts/*): a toolbar, a list column with the favourites at the left and
+   the selected prompt at the right. The view root fills the space under the header by flex with no outer padding
+   and scrolls inside its panes. The list collapses (oc.navCollapsed.prompts) and gives its width to the prompt. */
+#view-prompts { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+#prompt-toolbar { margin: 0; padding: var(--space-sm) var(--gutter); background: var(--rail); border-bottom: 1px solid var(--line); }
+#prompt-split { flex: 1; min-height: 0; display: flex; gap: 0; align-items: stretch; }
+#prompt-list { width: 300px; flex: none; max-height: none; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--rail); }
+#prompt-detail { flex: 1; min-width: 0; max-height: none; border: 0; border-radius: 0; background: var(--canvas); }
+#prompt-list { padding: 0 .3rem .3rem; }
+#prompt-list .ui-list-column__head { margin: 0 -.3rem .3rem; }
+#prompt-split.list-collapsed #prompt-list { width: 3rem; padding: .75rem 0 0; display: flex; flex-direction: column; align-items: center; }
+#prompt-split.list-collapsed #prompt-list .ui-list-column__head { display: none; }
+@media (max-width: 700px) { #prompt-split { flex-direction: column; } #prompt-list { width: auto; max-height: 40vh; } }
+
+/* Favorites: the heading with + Group and Manage, each group's heading with Rename and Delete, drop targets */
+.fav-heading-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-xs); }
+.fav-group-heading { padding-left: 1rem; }
+.list-group.drag-over, .list-row.drag-over { outline: 2px dashed var(--primary); outline-offset: -2px; }
+.list-row.dragging { opacity: .5; }
+.fav-manage-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); padding: .25rem .5rem; }
+.new-prompt-modal.ui-modal__panel { width: min(720px, 94vw); }
+.prompt-input-field.choice { min-width: 12rem; }

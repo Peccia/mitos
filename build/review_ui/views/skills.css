@@ -1,0 +1,93 @@
+/* Moved from the shared sheet: the Context Tree and Permissions views (rules still read by the modules). */
+
+.skill-filter-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.skill-card.active {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent), 0 2px 10px rgba(0,0,0,.07);
+}
+#skill-edit-drawer.open { transform: none; }
+/* Version/author/license/platforms: provenance, rarely consulted — one muted line, not
+   the grid of cards that used to out-weigh the content it describes. */
+.skill-drawer-meta {
+  font-size: .8rem;
+  font-family: var(--font-sans);
+  color: var(--muted);
+  word-break: break-word;
+  line-height: 1.4;
+}
+@media (prefers-reduced-motion: reduce) {
+}
+
+/* ── Org structure: role tree / Agent-MD folder view (embedded in skill rows) */
+.org-tree { max-width: 46rem; }
+
+/* Extended-role & Agent-MD folder nodes both use <details>/<summary>, styled to match
+   .list-group's caret look for visual consistency across the console. */
+.org-node-group { margin-bottom: .3rem; }
+.org-node-group > summary {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .45rem .5rem;
+  cursor: pointer;
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--ink);
+  list-style: none;
+}
+.org-node-group > summary::-webkit-details-marker { display: none; }
+.org-node-group > summary::before { content: "▸"; color: var(--muted); width: 1ch; }
+.org-node-group[open] > summary::before { content: "▾"; }
+.org-node-group[open] > summary { color: var(--ink); }
+.org-node-group .org-node-group,
+.org-node-group .org-node { margin-left: 1.2rem; }
+
+.org-node {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  padding: .3rem .5rem;
+  font-size: .85rem;
+}
+.org-node-path { font-family: var(--mono); font-size: .74rem; }
+
+.org-machine-picker { display: flex; align-items: center; gap: .5rem; margin-bottom: .9rem; }
+.org-machine-picker label { font-size: .82rem; color: var(--muted); }
+
+/* ── The current arrangement of this view (overrides the moved rules above) ── */
+/* Rules for the Skills workbench (views/skills/*): list column, editor with file tabs, properties column.
+   The view root fills the space under the header by flex; the editor sizes by flex, not viewport arithmetic,
+   so its bottom edge sits at the bottom of the window. */
+#view-skills.workbench { display: flex; flex-direction: row; padding: 0; overflow: hidden; }
+.workbench .ui-list-column { height: 100%; }
+.wb-list-tools { display: flex; flex-direction: column; gap: var(--space-sm); padding: 0 .75rem .5rem; border-bottom: 1px solid var(--line); }
+.wb-list-buttons { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.wb-saved-filters, .skill-filter-chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.wb-row { flex-wrap: wrap; }
+.wb-row-name { font-weight: 500; overflow-wrap: anywhere; }
+.wb-note { padding: .5rem .75rem; }
+
+.wb-center { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.wb-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--gutter); }
+.wb-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); }
+.wb-title { margin: 0; font: var(--type-headline-md-weight) var(--type-headline-md-size)/var(--type-headline-md-line) var(--type-headline-md-family); letter-spacing: var(--type-headline-md-track); }
+.wb-editor.file-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-xs); align-items: stretch; }
+.wb-editor .fw-side { display: flex; flex-direction: column; gap: var(--space-xs); }
+.wb-editor .fw-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wb-editor .ce-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.wb-editor .editor-wrap { flex: 1; min-height: 0; height: auto; }
+.wb-editor .editor-wrap textarea { min-height: 0; height: 100%; resize: none; }
+.wb-foot { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.wb-foot .detail-reason { flex: 1; min-width: 12rem; }
+
+.wb-props { width: 330px; flex: none; min-height: 0; overflow: auto; padding: var(--gutter); background: var(--rail); border-left: 1px solid var(--line); }
+.wb-props-title { margin: 0 0 var(--space-md); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); text-transform: uppercase; color: var(--label); }
+.wb-props-body { display: flex; flex-direction: column; gap: var(--space-md); }
+.wb-section { display: flex; flex-direction: column; gap: var(--space-xs); }
+.wb-section-title { margin: 0; font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); text-transform: uppercase; color: var(--label); }
+.wb-reach-row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.wb-files, .wb-agents { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+.wb-file-name { font-family: var(--mono); font-size: var(--fs-sm); }
+.ui-tab__close { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctrl-sm); min-height: var(--ctrl-sm); cursor: pointer; border-radius: var(--rounded); }
+.ui-tab__close:hover { background: var(--error-tint); color: var(--error-text); }
+@media (max-width: 1000px) { #view-skills.workbench { flex-wrap: wrap; overflow: auto; } .wb-props { width: 100%; } }

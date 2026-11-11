@@ -244,6 +244,9 @@ class Registry:
                                    # full_name, email, location — core defaults merged
                                    # with registry/local/user.yaml (field-level overlay)
     agents: dict[str, Agent] = field(default_factory=dict)  # name -> Agent (registry/agents/)
+    console: dict = field(default_factory=dict)  # operator-console preferences from the
+                                   # `console:` block of user.yaml (theme, appearance, skill_filters)
+                                   # — never a template token, never deployed
     warnings: list[str] = field(default_factory=list)
     skipped_machines: dict[str, list[str]] = field(default_factory=dict)
 
@@ -270,19 +273,116 @@ def _split_frontmatter(text: str, where: str) -> tuple[dict, str]:
     return meta, m.group(2)
 
 
-def _load_user(dir_path: Path, label: str) -> tuple[dict, list[str]]:
+CONSOLE_THEMES = ("dark", "light")
+CONSOLE_APPEARANCE_KEYS = ("border", "border_strength", "primary", "secondary", "pending", "error")
+CONSOLE_COLOR_KEYS = ("border", "primary", "secondary", "pending", "error")
+CONSOLE_STRENGTH_RANGE = (5, 100)
+CONSOLE_MAX_FILTERS = 50
+CONSOLE_MAX_FILTER_LEN = 80
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_console(raw) -> tuple[dict, list[str]]:
+    """Validate the `console:` block of user.yaml (operator-console preferences: theme,
+    per-theme appearance, saved skill filters). Returns (clean, problems): every part that
+    is well formed is kept, every malformed part is dropped and named in `problems`. It
+    never raises — a bad style setting must never stop the registry loading — and nothing
+    here ever becomes a template token (render.user_token_map reads a fixed list)."""
+    problems: list[str] = []
+    clean: dict = {}
+    if raw is None:
+        return clean, problems
+    if not isinstance(raw, dict):
+        return clean, ["console: must be a mapping"]
+    for key in sorted(raw):
+        val = raw[key]
+        if key == "theme":
+            if val in CONSOLE_THEMES:
+                clean["theme"] = val
+            else:
+                problems.append(f"console.theme: must be one of {list(CONSOLE_THEMES)}")
+        elif key == "appearance":
+            if not isinstance(val, dict):
+                problems.append("console.appearance: must be a mapping")
+                continue
+            app: dict = {}
+            for theme in sorted(val):
+                if theme not in CONSOLE_THEMES:
+                    problems.append(f"console.appearance.{theme}: unknown theme (known: {list(CONSOLE_THEMES)})")
+                    continue
+                tv = val[theme]
+                if not isinstance(tv, dict):
+                    problems.append(f"console.appearance.{theme}: must be a mapping")
+                    continue
+                one: dict = {}
+                for k in sorted(tv):
+                    v = tv[k]
+                    if k not in CONSOLE_APPEARANCE_KEYS:
+                        problems.append(f"console.appearance.{theme}.{k}: unknown key (known: {list(CONSOLE_APPEARANCE_KEYS)})")
+                    elif k in CONSOLE_COLOR_KEYS:
+                        if isinstance(v, str) and _HEX_COLOR.match(v):
+                            one[k] = v.lower()
+                        else:
+                            problems.append(f"console.appearance.{theme}.{k}: must be a #rrggbb colour")
+                    else:
+                        lo, hi = CONSOLE_STRENGTH_RANGE
+                        if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+                            one[k] = v
+                        else:
+                            problems.append(f"console.appearance.{theme}.{k}: must be an integer {lo} to {hi}")
+                if one:
+                    app[theme] = one
+            if app:
+                clean["appearance"] = app
+        elif key == "skill_filters":
+            if not isinstance(val, list):
+                problems.append("console.skill_filters: must be a list of strings")
+                continue
+            good = [s.strip() for s in val if isinstance(s, str) and s.strip() and len(s) <= CONSOLE_MAX_FILTER_LEN]
+            if len(good) != len(val):
+                problems.append(f"console.skill_filters: each entry must be a non-empty string of at most {CONSOLE_MAX_FILTER_LEN} characters")
+            if len(good) > CONSOLE_MAX_FILTERS:
+                problems.append(f"console.skill_filters: at most {CONSOLE_MAX_FILTERS} entries")
+                good = good[:CONSOLE_MAX_FILTERS]
+            clean["skill_filters"] = list(dict.fromkeys(good))
+        else:
+            problems.append(f"console.{key}: unknown key (known: theme, appearance, skill_filters)")
+    return clean, problems
+
+
+def merge_console(core: dict, overlay: dict) -> dict:
+    """Core then overlay, key by key: the overlay's theme and skill_filters win; appearance is
+    merged per theme and per value."""
+    out: dict = {}
+    for layer in (core or {}, overlay or {}):
+        for k, v in layer.items():
+            if k == "appearance":
+                cur = out.setdefault("appearance", {})
+                for theme, vals in v.items():
+                    cur[theme] = {**cur.get(theme, {}), **vals}
+            else:
+                out[k] = v
+    return out
+
+
+def _load_user(dir_path: Path, label: str) -> tuple[dict, list[str], dict]:
     """One layer of user.yaml (core or overlay) — {} when the file is absent, so a
     hermetic test registry without one still loads fine (the dataclass default supplies
     neutral values). Unlike `_load_yaml`, an empty file is valid (yaml.safe_load returns
     None) rather than a schema error, since a scaffolded overlay may start blank."""
     path = dir_path / "user.yaml"
     if not path.is_file():
-        return {}, []
+        return {}, [], {}
     text = path.read_text(encoding="utf-8")
     data = yaml.safe_load(text) or {}
     if not isinstance(data, dict):
         raise RegistryError(f"{label}: must be a YAML mapping")
     warnings: list[str] = []
+    # `console:` holds operator-console preferences, not identity: it is lenient (a malformed
+    # part warns and is dropped, never raises) and is taken out before the identity checks,
+    # so it can never become a template token.
+    console, console_problems = clean_console(data.pop("console", None))
+    warnings.extend(f"{label}: {p} — ignored" for p in console_problems)
     lines = text.splitlines()
     for k in sorted(data):
         if k in RETIRED_USER_KEYS:
@@ -298,7 +398,7 @@ def _load_user(dir_path: Path, label: str) -> tuple[dict, list[str]]:
     for k, v in clean_data.items():
         if not isinstance(v, str):
             raise RegistryError(f"{label}: {k!r} must be a string")
-    return clean_data, warnings
+    return clean_data, warnings, console
 
 
 def _load_yaml(path: Path) -> dict:
@@ -319,8 +419,9 @@ def load(root: Path, ignore_local: bool = False) -> Registry:
     prompts = _load_prompts(reg_dir)
     projects = _load_projects(reg_dir)
     graphs = _load_graphs(reg_dir)
-    core_user, w = _load_user(reg_dir, "registry/user.yaml")
+    core_user, w, core_console = _load_user(reg_dir, "registry/user.yaml")
     user_warnings.extend(w)
+    console = merge_console({}, core_console)
     user = {**_DEFAULT_USER, **core_user}
 
     # Mitos overlay (the Mitos overlay design): load registry/local/ on top of the core with
@@ -337,9 +438,10 @@ def load(root: Path, ignore_local: bool = False) -> Registry:
         local_projects = _load_projects(local_dir, is_local=True)
         projects = _overlay(projects, local_projects)
         graphs = _overlay(graphs, _load_graphs(local_dir))
-        overlay_user, w = _load_user(local_dir, "registry/local/user.yaml")
+        overlay_user, w, overlay_console = _load_user(local_dir, "registry/local/user.yaml")
         user_warnings.extend(w)
         user = {**user, **overlay_user}
+        console = merge_console(console, overlay_console)
 
     # MCP servers are moat TOOLS, not registry content — they live in connections/
     # (own deploy lane); see the connections-lane design.
@@ -385,7 +487,7 @@ def load(root: Path, ignore_local: bool = False) -> Registry:
         reg_warnings.extend(pg.warnings)
     reg = Registry(root=root, partials=partials, skills=skills, servers=servers,
                    projects=projects, targets=targets, machines=machines, graphs=graphs,
-                   prompts=prompts, user=user, warnings=reg_warnings)
+                   prompts=prompts, user=user, warnings=reg_warnings, console=console)
     reg.agents = _load_agents(reg, ignore_local=ignore_local)
     _validate(reg)
     return reg

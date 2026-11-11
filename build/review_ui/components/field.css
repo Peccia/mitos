@@ -1,0 +1,40 @@
+/* Shared input field — components/field.js. Variants: text, with icon, select, textarea. */
+.ui-field { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.ui-field__label { color: var(--label); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); letter-spacing: var(--type-label-md-track); text-transform: uppercase; }
+.ui-field__control {
+  display: flex; align-items: center; gap: var(--space-sm);
+  min-height: var(--ctrl-md); min-width: var(--ctrl-sm);
+  padding: 0 .625rem;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: var(--rounded);
+  color: var(--text);
+}
+.ui-field__control:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-tint); }
+.ui-field__icon { color: var(--label); flex: none; }
+.ui-field__input {
+  flex: 1; min-width: 0; min-height: var(--ctrl-sm);
+  border: 0; outline: 0; background: transparent; color: inherit;
+  font: var(--type-body-md-weight) var(--type-body-md-size)/var(--type-body-md-line) var(--type-body-md-family);
+}
+.ui-field__input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-field--textarea .ui-field__control { padding: .5rem .625rem; align-items: stretch; }
+.ui-field--textarea .ui-field__input { resize: vertical; min-height: 5rem; }
+.ui-field__clear { min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 0; background: none; color: var(--label); cursor: pointer; border-radius: var(--rounded); }
+.ui-field__clear:hover { color: var(--text); background: var(--hover); }
+.ui-field__clear:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-field__hint { color: var(--label); font: var(--type-body-sm-weight) var(--type-body-sm-size)/var(--type-body-sm-line) var(--type-body-sm-family); }
+
+/* The control wrapper draws the one box; the inner element must not draw a second one. The global
+   input/select/textarea rules in style.css (border, fill, padding, focus ring, select arrow) have the
+   same or higher specificity as a lone class, so these two-class selectors win over them. */
+.ui-field .ui-field__input,
+.ui-field .ui-field__input:hover:not(:disabled),
+.ui-field .ui-field__input:focus {
+  border: 0; border-radius: 0; box-shadow: none; outline: 0;
+  background-color: transparent; padding: 0;
+}
+.ui-field .ui-field__input:focus-visible { outline: 0; }
+.ui-field--textarea .ui-field__input { padding: 0; }
+.ui-field--select .ui-field__input { padding-right: 1.5rem; cursor: pointer; background-repeat: no-repeat; background-position: right 0 center; background-size: 12px; }
+.ui-field--select .ui-field__input { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'><path d='M2.5 4.5L6 8L9.5 4.5' stroke='%235f6874' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+:root[data-theme="dark"] .ui-field--select .ui-field__input, :root:not([data-theme]) .ui-field--select .ui-field__input { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'><path d='M2.5 4.5L6 8L9.5 4.5' stroke='%238b949e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>"); }
+.ui-field--select .ui-field__input option { background-color: var(--panel); color: var(--text); }

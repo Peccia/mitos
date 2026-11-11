@@ -1,0 +1,20 @@
+/* Shared tabs — components/tabs.js: a row of tab buttons, each optionally with a badge and a close control.
+   Each tab keeps its own width (never shrinks, never wraps), so a long file path scrolls the strip instead of
+   overlapping its neighbour; the selected tab joins the panel below it. */
+.ui-tabs { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.ui-tab {
+  flex: none; display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap;
+  min-height: var(--ctrl-md); min-width: var(--ctrl-sm); padding: 0 .75rem;
+  border: 1px solid transparent; border-bottom: 0; border-radius: var(--rounded) var(--rounded) 0 0;
+  background: none; color: var(--text-2); cursor: pointer;
+  font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family);
+}
+.ui-tab:hover:not(:disabled) { color: var(--text); background: var(--hover); border-color: transparent; }
+.ui-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ui-tab[aria-selected="true"], .ui-tab[aria-selected="true"]:hover:not(:disabled) {
+  color: var(--primary-text); background: var(--panel); border-color: var(--line);
+  box-shadow: inset 0 2px 0 var(--primary); margin-bottom: -1px; padding-bottom: 1px;
+}
+.ui-tab__badge { color: var(--pending-text); }
+.ui-tab__close { display: inline-flex; align-items: center; justify-content: center; min-width: 1.25rem; min-height: 1.25rem; border-radius: var(--rounded); color: var(--label); }
+.ui-tab__close:hover { color: var(--text); background: var(--hover); }

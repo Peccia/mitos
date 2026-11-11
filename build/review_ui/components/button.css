@@ -1,0 +1,27 @@
+/* Shared button — components/button.js. Variants: primary, secondary (default), ghost, danger, icon;
+   `with icon` is any variant plus a leading glyph. Every interactive shared component keeps a visible
+   2px focus ring and a 24px minimum height and width. */
+.ui-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
+  min-height: var(--ctrl-sm); min-width: var(--ctrl-sm);
+  padding: .25rem .75rem;
+  border: 1px solid var(--line); border-radius: var(--rounded);
+  background: var(--card); color: var(--text);
+  font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family);
+  letter-spacing: var(--type-label-md-track);
+  cursor: pointer; white-space: nowrap;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.ui-btn:hover:not(:disabled) { background: var(--hover); }
+.ui-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-btn:disabled { cursor: not-allowed; opacity: .6; }
+.ui-btn__icon { color: var(--primary-text); font-weight: 600; line-height: 1; }
+.ui-btn--primary { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--on-primary); font-weight: 600; }
+.ui-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--btn-primary) 88%, var(--text)); }
+.ui-btn--primary .ui-btn__icon { color: inherit; }
+.ui-btn--ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.ui-btn--ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.ui-btn--danger { color: var(--error-text); }
+.ui-btn--danger:hover:not(:disabled) { background: var(--error-tint); border-color: var(--error); }
+.ui-btn--icon { padding: 0; width: 1.75rem; height: 1.75rem; border-color: transparent; background: transparent; color: var(--label); }
+.ui-btn--icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }

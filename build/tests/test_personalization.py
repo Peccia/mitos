@@ -557,3 +557,26 @@ def test_expand_never_matches_the_consoles_multiline_token_form():
     user = {"given_name": "Paul", "full_name": "", "email": "", "location": ""}
     out = render.expand_placeholders(_FakeReg(user), "{{#notes}} for {{user_given_name}}")
     assert out == "{{#notes}} for Paul"
+
+
+def test_choice_token_is_left_literal_by_deploy_expansion():
+    """FR-31: a prompt that carries {{@strict,advisory}} deploys with the token as written: the deploy pattern
+    matches \\w+ only, so neither `{{@…}}` nor `{{#…}}` is ever expanded."""
+    from agentic import render
+    treg, tmp = _temp_registry()
+    text = "Mode {{@strict,advisory}} and {{#notes}} and {{user_given_name}}"
+    out = render.expand_placeholders(treg, text)
+    assert "{{@strict,advisory}}" in out and "{{#notes}}" in out
+    assert treg.user["given_name"] in out and "{{user_given_name}}" not in out
+    # a planned claude-code prompt output keeps the token
+    pdir = tmp / "registry" / "local" / "prompts"
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "choice-demo.md").write_text("---\nname: choice-demo\ndescription: d\nversion: 1.0.0\ncategory: general\n"
+                                         "targets: [claude-code]\n---\n\nRun in {{@strict,advisory}} mode.\n", encoding="utf-8")
+    rig = loader.load(tmp)
+    machine = next((n for n, m in sorted(rig.machines.items()) if "claude-code" in (m.get("targets") or [])), None)
+    if machine:
+        outs = planner.plan_machine(rig, machine)
+        hits = [o for o in outs if str(o.deploy_path).endswith("choice-demo.md")]
+        for o in hits:
+            assert "{{@strict,advisory}}" in (o.content if isinstance(o.content, str) else o.content.decode("utf-8"))

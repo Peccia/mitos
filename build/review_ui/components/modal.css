@@ -1,0 +1,13 @@
+/* Shared modal dialog — components/modal.js. Esc and Cancel close it; a backdrop click closes it only
+   when it holds no form; focus is trapped and returns to the opener. */
+.ui-modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; background: color-mix(in srgb, var(--canvas) 62%, transparent); }
+.ui-modal__panel {
+  display: flex; flex-direction: column;
+  width: min(560px, 94vw); max-height: 80vh;
+  background: var(--flyout); border: 1px solid var(--line); border-radius: var(--rounded-xl);
+  box-shadow: var(--shadow-flyout); color: var(--text);
+}
+.ui-modal__head { display: flex; align-items: center; gap: var(--space-sm); padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+.ui-modal__title { flex: 1; margin: 0; font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); letter-spacing: var(--type-headline-sm-track); }
+.ui-modal__body { padding: 1rem; overflow: auto; display: flex; flex-direction: column; gap: var(--space-md); }
+.ui-modal__foot { display: flex; justify-content: flex-end; gap: var(--space-sm); padding: .75rem 1rem; border-top: 1px solid var(--line); }

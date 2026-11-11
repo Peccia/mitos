@@ -84,7 +84,7 @@ python build/mitos.py connect --project <slug> --stage --query "campaign"       
 
 Re-staging the **same** scope replaces just that listing (so re-running the first command above
 refreshes watch A without touching watch B). A genuinely different scope is appended, not
-clobbered — every prior watch stays intact. The operator console's Knowledge Graph → Discovery
+clobbered — every prior watch stays intact. The operator console's Projects → Discovery
 pane shows a **watched-scopes strip**, one row per listing, each with its own **↻ Refresh**
 (replays that listing's enumeration in place) and **Remove watch** (drops it — the documents
 already mapped into the graph are unaffected). Discovery itself shows the union of every watched
@@ -111,7 +111,7 @@ python build/mitos.py connect --stage --backend mock   # use a specific connecto
 ```
 
 Documents land in `inbox/staging/unassigned.json` — a shared pool. Open the operator console
-(`python build/compile.py review`) and navigate to **Knowledge Graph** for any project: if no
+(`python build/compile.py review`) and navigate to **Projects** for any project: if no
 project-specific staging file exists, the console shows the unassigned pool instead (labelled
 **"Staged documents (Unassigned)"**). Select the documents you want and click **Propose
 selected** — the normal acceptance flow then routes them into that project's graph.

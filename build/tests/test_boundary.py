@@ -116,10 +116,11 @@ def test_console_source_scan_no_retired_lanes():
     """Console source scan: no flag predicate (e.g. hasMitosAgent, _overlay_has_mitos_agent),
     no + ORG, no deliverables group.
     """
-    app_js = REPO_ROOT / "build" / "review_ui" / "app.js"
-    assert app_js.exists(), f"app.js missing: {app_js}"
-    src = app_js.read_text(encoding="utf-8")
+    ui_dir = REPO_ROOT / "build" / "review_ui"
+    modules = [p for p in ui_dir.rglob("*.js") if not p.name.endswith(".min.js")]
+    assert (ui_dir / "main.js").exists(), "main.js missing"
+    src = chr(10).join(p.read_text(encoding="utf-8") for p in sorted(modules))
 
-    assert "hasMitosAgent" not in src, "app.js must not contain hasMitosAgent flag predicate"
-    assert "+ ORG" not in src, "app.js must not contain + ORG"
-    assert "deliverables" not in src.lower(), "app.js must not contain deliverables group"
+    assert "hasMitosAgent" not in src, "the console must not contain hasMitosAgent flag predicate"
+    assert "+ ORG" not in src, "the console must not contain + ORG"
+    assert "deliverables" not in src.lower(), "the console must not contain deliverables group"

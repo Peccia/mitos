@@ -1,0 +1,11 @@
+/* Shared slide-over — components/slide-over.js: a panel from the right edge, optionally dimming the view; Esc closes it. */
+.ui-slide-over { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+.ui-slide-over--dim { background: color-mix(in srgb, var(--canvas) 55%, transparent); pointer-events: auto; }
+.ui-slide-over__panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(420px, 94vw);
+  display: flex; flex-direction: column; pointer-events: auto;
+  background: var(--flyout); border-left: 1px solid var(--line); box-shadow: var(--shadow-flyout); color: var(--text);
+}
+.ui-slide-over__head { display: flex; align-items: center; gap: var(--space-sm); padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+.ui-slide-over__title { flex: 1; margin: 0; font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); }
+.ui-slide-over__body { padding: 1rem; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: var(--space-md); }

@@ -210,6 +210,12 @@ Once your overlay defines a real machine profile, `compile` automatically **skip
 templates** (and a real `deploy` of an example template is refused) — so you only ever build and deploy
 your own configured machines.
 
+Your console's look is part of your overlay too: the **Appearance** panel and the **Dark/Light** toggle
+in the console header save a `console:` block in `registry/local/user.yaml` (`theme`, a per-theme
+`appearance` of border colour, border strength and the four accent colours, and your saved Skills
+filters). It sits beside your identity keys, is read leniently (a bad value is a warning, never a failed
+load) and is presentation only: it is never a template token and never reaches a deployed file.
+
 Similarly, the shipped `example-project` is a sample project manifest (`example: true`). It renders on a fresh clone for the Quick Start, but automatically **steps aside** as soon as you define your own local overlay projects under `registry/local/projects/`. This prevents sample projects from polluting your fleet's rosters, graphs, and context trees.
 
 
@@ -461,14 +467,14 @@ This creates an Inbox candidate; the graph doesn't change until you accept it.
 (review/accept/reject every candidate against a live diff — a `kind: graph` candidate shows
 a concise added/changed/removed document summary first, full line diff behind a toggle, so
 re-running `connect` on a whole store doesn't bury what's new under unchanged lines),
-**Knowledge Graph** (propose
+**Projects** (propose
 document mappings, and describe each effort's goal and status), **Skills**
 (browse, create, and edit skills as cards, with a full-size editor for each skill's supporting
 files, and a **Permissions** view of what reaches each machine), and **Prompt Library** (browse, copy, and
 compose your registry prose for one-shot use in any chat app — plus a Ctrl/⌘K command
 palette that searches all of it). It edits the working tree and never commits
-— `git status` shows you exactly what changed. A status bar can also trigger **Compile**
-and **Deploy** directly from the sidebar, with a pre-deploy plan preview and a live log
+— `git status` shows you exactly what changed. A header above every view can also trigger **Compile**
+and **Deploy** (and **Reload**), switch the **Dark/Light** theme and open **Appearance**, with a pre-deploy plan preview and a live log
 drawer — `--force`/`--prune`/scoped `--lane`/`--target` deploys remain CLI-only. Full
 guide: [docs/operator-console.md](docs/operator-console.md).
 
@@ -506,6 +512,7 @@ Explore our comprehensive guides to mastering Mitos:
 - 🧵 **[Documentation Map](docs/README.md)** — The central hub for all deep-dive guides.
 - 🔄 **[Managing State & Drift](docs/managing-state.md)** — Understanding deploy, adopt, harvest, and conflict resolution.
 - 💻 **[Operator Console](docs/operator-console.md)** — How to use the local `review` web UI to manage your registry.
+- 🧩 **[Console Components](docs/console-components.md)** — The shared components, design tokens and type roles behind the console's UI.
 - 🛠️ **[Target Setup Guides](docs/README.md#tool--target-setup)** — Detailed configuration and support for Claude Code, Claude Desktop, and Antigravity.
 - 🔌 **[Workspace Connectors](docs/connectors/README.md)** — Connecting Google Workspace and custom MCP servers.
 - 🤝 **[Overlay Synchronization](docs/lan-sync.md)** — How `mitos sync` keeps your fleet in step using Git.

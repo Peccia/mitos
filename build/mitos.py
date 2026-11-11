@@ -405,7 +405,7 @@ def _connect_one(reg, args, slug: str, proj: dict | None, resolved_store: str | 
                     print(f"note: {ov['count']} document(s) also appear in watch "
                           f"{_staging.scope_label(ov['scope'])!r} — refreshing either "
                           f"keeps them visible.", file=sys.stderr)
-                print("Open `python build/compile.py review` → Knowledge Graph, pick the ones "
+                print("Open `python build/compile.py review` → Projects, pick the ones "
                       "you want, and Propose selected.")
                 return 0
             print(f"error: {result.get('error')}", file=sys.stderr)
@@ -585,7 +585,7 @@ def _cmd_connectors(_args) -> int:
 
 
 def _cmd_peek(args) -> int:
-    """Print one document's raw content to stdout — console-only, behind the Knowledge Graph
+    """Print one document's raw content to stdout — console-only, behind the Projects view
     tab's map-to-effort flow (docs/implemented-document-identity.md): the console's
     `review.peek_identity_effort` runs this as a subprocess to scan a staged document for
     a planning harness's identity fragment. No staging, no proposing, no interactive folder pick.

@@ -1,0 +1,310 @@
+import { button } from "../../components/button.js";
+import { card } from "../../components/card.js";
+import { chip } from "../../components/chip.js";
+import { field } from "../../components/field.js";
+import { openModal } from "../../components/modal.js";
+import { toast } from "../../components/toast.js";
+import { post, refresh } from "../../core/api.js";
+import { el } from "../../core/dom.js";
+import { S } from "../../core/state.js";
+import { showTab } from "../../shell/rail.js";
+import { renderGraph, selectProject } from "./list.js";
+
+function resetNewProjectDraft() {
+  S.newProjectDraft = { slug: "", name: "", document_store: "none" };
+}
+
+// Open a project's Edit-properties dialog from anywhere (the header's own button, a project
+// chip in the Permissions view): switch to the Projects view, select the project, and open
+// the dialog seeded from its current manifest.
+function openProjectEdit(slug) {
+  const g = (S.STATE.graphs || []).find((x) => x.slug === slug);
+  if (!g) { toast(`Project ${slug} not found.`, 3000); return; }
+  showTab("graph");
+  selectProject(slug);
+  openProjectEditModal(g);
+}
+
+// ── Project header: identity (name, id, stage, layer badges, store), the counts of mapped
+// documents, repositories and bound skills, and the View config and Edit properties controls.
+// Edits propose a `kind: project` inbox candidate (POST /api/project/edit) — reviewed and
+// Accepted in the Inbox like everything else; nothing here writes the registry directly.
+//
+// Resting state is the header and one line of counts (F1 of the console usability audit): the
+// repo roster and description used to render in full on every visit, costing 340–560px of
+// vertical space. View config discloses that read-only detail in a panel under the header.
+function buildProjectPanel(container, g) {
+  const repoCount = (g.repo || []).length;
+  const docCount = (g.documents || []).length;
+
+  const allRegSkills = (S.STATE.prompts && S.STATE.prompts.skills) || [];
+  const regSkillMap = new Map(allRegSkills.map((s) => [s.name, s]));
+  const boundSkills = g.skills || [];
+  const projectScopedBound = [];
+  const globalBound = [];
+  const unknownBound = [];
+  for (const sname of boundSkills) {
+    const s = regSkillMap.get(sname);
+    if (!s) {
+      unknownBound.push(sname);
+    } else if ((s.frontmatter && s.frontmatter.scope) === "project") {
+      projectScopedBound.push(sname);
+    } else {
+      globalBound.push(sname);
+    }
+  }
+  const noteCount = globalBound.length + unknownBound.length;
+
+  const title = el("div", "project-title-row");
+  title.append(el("h1", "project-panel-title", g.name),
+    chip({ label: g.slug, variant: "status", id: true, title: "Project id" }));
+  if (g.stage) title.append(chip({ label: g.stage, variant: "stage", title: "Stage" }));
+  if (g.is_local) title.append(el("span", "badge overlay", "overlay"));
+  if (g.hidden) {
+    const badge = el("span", "badge", "hidden");
+    badge.title = "Kept out of every deployed tree — the manifest and graph still load and query fine.";
+    title.append(badge);
+  }
+  title.append(chip({ label: g.document_store || "none", variant: "status", title: "Document store" }));
+
+  const configBtn = button({ label: S.projectConfigOpen ? "Hide config" : "View config", variant: "secondary",
+    onClick: () => { S.projectConfigOpen = !S.projectConfigOpen; renderGraph(); } });
+  configBtn.setAttribute("aria-expanded", String(S.projectConfigOpen));
+  const editBtn = button({ label: "Edit properties", variant: "secondary", onClick: () => openProjectEdit(g.slug) });
+
+  const counts = el("div", "project-counts");
+  counts.append(el("span", "muted", `${docCount} mapped`));
+  if (repoCount) counts.append(el("span", "muted", `${repoCount} repo${repoCount === 1 ? "" : "s"}`));
+  if (projectScopedBound.length) {
+    counts.append(el("span", "muted", `${projectScopedBound.length} bound skill${projectScopedBound.length === 1 ? "" : "s"}`));
+  }
+  if (noteCount) {
+    counts.append(chip({ label: `${noteCount} bound skill note${noteCount === 1 ? "" : "s"}`, tone: "pending",
+      title: "A bound skill has no effect or is unknown — open View config",
+      onClick: () => { S.projectConfigOpen = true; renderGraph(); } }));
+  }
+
+  const head = card({ variant: "action", title, actions: [configBtn, editBtn], body: [counts], className: "project-panel" });
+  container.append(head);
+
+  if (S.projectConfigOpen) {
+    const detail = [];
+    if (g.description) detail.push(el("p", "card-note muted", g.description));
+    detail.push(el("p", "card-note muted", `Document store: ${g.document_store || "none"}`));
+    if (projectScopedBound.length) {
+      detail.push(el("p", "card-note muted", `Bound skills: ${projectScopedBound.join(", ")}`));
+    }
+    if (globalBound.length) {
+      detail.push(el("p", "card-note muted", `no effect: ${globalBound.join(", ")}`));
+    }
+    if (unknownBound.length) {
+      detail.push(el("p", "card-note muted", `unknown: ${unknownBound.join(", ")}`));
+    }
+    if (repoCount) {
+      const list = el("div", "card-note project-repo-list");
+      for (const url of g.repo) {
+        const bn = repoBasename(url);
+        const desc = (g.repo_notes || {})[bn] || "";
+        const row = el("div", "project-repo-view-row");
+        row.append(el("code", "", bn + "/"));
+        if (desc) row.append(el("span", "muted", desc));
+        row.append(el("span", "muted repo-url", url));
+        list.append(row);
+      }
+      detail.push(list);
+    }
+    if (!g.description && !repoCount && !boundSkills.length) detail.push(el("p", "card-note muted", "No description or repos set."));
+    container.append(card({ variant: "elevated", title: "Configuration", body: detail, className: "project-config-detail" }));
+  }
+}
+
+// Last path segment of a git URL, minus a trailing .git — mirrors loader._repo_basename
+// client-side (the server is the source of truth; this is purely for display grouping,
+// matching repo URLs in g.repo to their g.repo_notes description).
+function repoBasename(url) {
+  let s = (url || "").trim().replace(/\/+$/, "");
+  if (s.endsWith(".git")) s = s.slice(0, -4);
+  const parts = s.replace(/:/g, "/").split("/");
+  return parts[parts.length - 1] || "repo";
+}
+
+// ── Edit properties: a modal with the whole form (name, description, stage, document store,
+// the hidden tick, bound skills, repositories with add and remove) and Cancel and Apply.
+function openProjectEditModal(g) {
+  const vals = {
+    name: g.name || "", description: g.description || "", stage: g.stage || "",
+    document_store: g.document_store || "none",
+    hidden: !!g.hidden,
+    skills: (g.skills || []).slice(),
+    repos: (g.repo || []).map((url) => ({ url, description: (g.repo_notes || {})[repoBasename(url)] || "" })),
+  };
+  const form = el("div", "project-edit-form");
+  const nameF = field({ label: "Name", value: vals.name, placeholder: "Project name" });
+  const descF = field({ kind: "textarea", label: "Description", value: vals.description,
+    placeholder: "one-line summary shown on the generated Project Roster" });
+  descF.input.rows = 6;
+  const stageF = field({ kind: "select", label: "Stage", options: ["ideation", "speccing", "build", "maintain"],
+    value: vals.stage || "ideation" });
+  const storeF = field({ kind: "select", label: "Document Store", value: vals.document_store || "none",
+    options: [{ value: "none", label: "none (no document store)" }, ...(S.STATE.known_stores || []).map((s) => ({ value: s, label: s }))] });
+  form.append(nameF, descF, stageF, storeF);
+
+  // Hidden — keeps a finished/parked project out of every deployed tree (no tree node, no
+  // roster entry, no clone, no per-project AGENTS.md/CLAUDE.md) without touching the
+  // manifest or graph, which still load and query fine. Deliberately separate from Stage:
+  // a `maintain` project still needs its context deployed.
+  const hiddenBox = el("input"); hiddenBox.type = "checkbox"; hiddenBox.checked = !!vals.hidden;
+  const hiddenLbl = el("label", "target-check");
+  hiddenLbl.append(hiddenBox, document.createTextNode(" Hidden — keep out of every deployed tree"));
+  form.append(hiddenLbl);
+
+  // Bound skills (this project's checkouts)
+  const skillsWrap = el("div", "graph-field");
+  skillsWrap.append(el("label", "", "Bound skills (this project's checkouts)"));
+  const skillsGroup = el("div", "target-checks");
+  const boundChecked = new Set(vals.skills || []);
+  const skillBoxes = {};
+  const allRegSkills = (S.STATE.prompts && S.STATE.prompts.skills) || [];
+  const regSkillMap = new Map(allRegSkills.map((s) => [s.name, s]));
+  const candidateSkills = new Set();
+  for (const s of allRegSkills) {
+    const isProjectScope = (s.frontmatter && s.frontmatter.scope) === "project";
+    const targets = s.targets || [];
+    const hasTarget = targets.includes("claude-code") || targets.includes("antigravity");
+    if (isProjectScope && hasTarget) candidateSkills.add(s.name);
+  }
+  for (const name of boundChecked) candidateSkills.add(name);
+  for (const name of Array.from(candidateSkills).sort()) {
+    const lbl = el("label", "target-check");
+    const box = el("input"); box.type = "checkbox"; box.checked = boundChecked.has(name);
+    skillBoxes[name] = box;
+    lbl.append(box, document.createTextNode(" " + name));
+    const s = regSkillMap.get(name);
+    if (!s) {
+      lbl.append(el("span", "muted", " (unknown)"));
+    } else if ((s.frontmatter && s.frontmatter.scope) !== "project") {
+      const warn = el("span", "muted", " (global — binding has no effect)");
+      warn.title = "Global skills deploy to every shared directory; a project binding only affects scope: project skills";
+      lbl.append(warn);
+    }
+    skillsGroup.append(lbl);
+  }
+  skillsWrap.append(skillsGroup);
+  form.append(skillsWrap);
+
+  // Repos — url + one-line description per row (repo_notes, keyed by checkout basename
+  // server-side); add/remove rows freely, order doesn't matter to the manifest.
+  const reposWrap = el("div", "graph-field");
+  reposWrap.append(el("label", "", "Repositories"));
+  const rows = el("div", "project-repo-rows");
+  const rowInputs = [];
+  const addRow = (url, description) => {
+    const row = el("div", "project-repo-row");
+    const urlF = field({ value: url || "", placeholder: "git@github.com:owner/name.git", ariaLabel: "Repository URL" });
+    const descF2 = field({ value: description || "", placeholder: "description (optional)", ariaLabel: "Repository description" });
+    const entry = { urlInp: urlF.input, descInp: descF2.input };
+    const rm = button({ label: "×", variant: "danger", title: "Remove this repository",
+      onClick: () => { row.remove(); const i = rowInputs.indexOf(entry); if (i >= 0) rowInputs.splice(i, 1); } });
+    row.append(urlF, descF2, rm);
+    rows.append(row);
+    rowInputs.push(entry);
+  };
+  for (const r of vals.repos || []) addRow(r.url, r.description);
+  reposWrap.append(rows, button({ label: "+ Add repo", variant: "ghost", onClick: () => addRow("", "") }));
+  form.append(reposWrap);
+
+  openModal({
+    title: "Edit properties", hasForm: true, className: "project-edit-modal", body: [form],
+    actions: [{ label: "Apply", variant: "primary", onClick: async (close, applyBtn) => {
+      const name = nameF.input.value.trim();
+      if (!name) { toast("Name is required."); return; }
+      const repos = rowInputs
+        .map((r) => ({ url: r.urlInp.value.trim(), description: r.descInp.value.trim() }))
+        .filter((r) => r.url);
+      const seen = new Set();
+      for (const r of repos) {
+        if (seen.has(r.url)) { toast(`Duplicate repo URL: ${r.url}`); return; }
+        seen.add(r.url);
+      }
+      const repoNotes = {};
+      for (const r of repos) if (r.description) repoNotes[repoBasename(r.url)] = r.description;
+      const fields = {
+        name, description: descF.input.value.trim(), stage: stageF.input.value,
+        document_store: storeF.input.value,
+        hidden: hiddenBox.checked,
+        skills: Object.keys(skillBoxes).filter((n) => skillBoxes[n] && skillBoxes[n].checked),
+        repo: repos.map((r) => r.url), repo_notes: repoNotes,
+      };
+      applyBtn.disabled = true;
+      const out = await post("/api/project/edit", { slug: g.slug, fields });
+      if (!out || !out.ok) {
+        toast(`Error: ${out ? out.error : "server unreachable"}`, 6000);
+        applyBtn.disabled = false;
+        return;
+      }
+      toast(`Proposed → inbox/${out.id} — review in the Inbox tab, then Accept.`, 5000);
+      close("applied");
+      await refresh();
+    } }],
+  });
+}
+
+// ── New project: a modal over the current view (slug, display name, document store); Create
+// project posts /api/project/new, which scaffolds the manifest in the overlay. Esc and Cancel
+// close it with nothing created and the open project still showing.
+function openNewProjectModal() {
+  const draft = S.newProjectDraft;
+  const body = [el("p", "new-project-desc",
+    "Scaffold a new project manifest in your private overlay (registry/local/projects/<slug>.yaml) "
+    + "via the CLI (Stage 1 of the graph pipeline).")];
+
+  const slugF = field({ label: "Slug (identifier) *", value: draft.slug || "", placeholder: "e.g. acme-web",
+    hint: "Unique identifier used in filesystem paths and CLI arguments.", onInput: (v) => { draft.slug = v; } });
+  slugF.input.classList.add("mono");
+  const nameF = field({ label: "Display name", value: draft.name || "", placeholder: "e.g. Acme Web (defaults to slug)",
+    hint: "Human-readable label shown in navigation and reports.", onInput: (v) => { draft.name = v; } });
+  const stores = (S.STATE && S.STATE.known_stores) ? S.STATE.known_stores : [];
+  const storeF = field({ kind: "select", label: "Document store", value: draft.document_store || "none",
+    hint: "The MCP server backing graph init (mitos connect), or 'none' if unmapped.",
+    options: [{ value: "none", label: "none (unmapped / local-file fallback)" }, ...stores.map((s) => ({ value: s, label: s }))],
+    onChange: (v) => { draft.document_store = v; } });
+  body.push(slugF, nameF, storeF);
+
+  const ref = openModal({
+    title: "New project", hasForm: true, className: "new-project-modal", body,
+    onClose: () => { resetNewProjectDraft(); },
+    actions: [{ label: "Create project", variant: "primary", onClick: async (close, btn) => {
+      const rawSlug = slugF.input.value.trim();
+      if (!rawSlug) { toast("Project slug is required."); slugF.input.focus(); return; }
+      if (!/^[A-Za-z0-9_-]+$/.test(rawSlug)) {
+        toast("Invalid slug — use letters, digits, '-' or '_'.");
+        slugF.input.focus();
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "Creating…";
+      const data = await post("/api/project/new", {
+        slug: rawSlug, name: nameF.input.value.trim(), document_store: storeF.input.value,
+      });
+      if (!data || !data.ok) {
+        toast(data ? (data.error || "Failed to create project.") : "Request failed: server unreachable.");
+        btn.disabled = false;
+        btn.textContent = "Create project";
+        return;
+      }
+      if (data.state) S.STATE = data.state;
+      close("created");
+      toast(`Created project "${data.slug}" in overlay.`);
+      selectProject(data.slug);
+    } }],
+  });
+  // Enter in slug moves to name; Enter in name creates
+  slugF.input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); nameF.input.focus(); } });
+  nameF.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); const b = [...ref.panel.querySelectorAll("button")].find((x) => x.textContent === "Create project"); if (b) b.click(); }
+  });
+  slugF.input.focus();
+  return ref;
+}
+
+export { buildProjectPanel, openNewProjectModal, openProjectEdit, openProjectEditModal, resetNewProjectDraft };

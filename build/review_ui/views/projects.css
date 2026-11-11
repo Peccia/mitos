@@ -1,0 +1,665 @@
+/* Moved from the shared sheet: the staged and registry rows, watches, effort sections, the Hidden slide-over, the inline editor and the proposal dock. */
+/* ── Shared row layout (staged + registry) ───────────────────────────────── */
+.staged-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+/* base look now comes from .field — only its flex sizing stays local */
+.staged-search { flex: 1; min-width: 8rem; }
+.staged-info { flex: 1; font-size: .76rem; }
+
+/* ── Watched scopes strip ─────────────────────────────────────────────────
+   One row per staged listing — a project can watch more than one folder/query at once
+   (build/agentic/staging.py). Sits above the staged-rows table; replaces what used to be
+   a single "Staged <timestamp>" line + one Refresh button. */
+.watched-scopes {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  margin-bottom: .6rem;
+}
+/* flex-wrap, not nowrap: .row-actions holds three nowrap buttons (~215px of min-content)
+   and would otherwise win the shrink negotiation outright, squeezing the info column to
+   ~34px — at which width the label broke one character per line and the meta text grew a
+   250px-tall column beside vertically-centered buttons. Now the actions drop to their own
+   line whenever the info column can't hold its 11rem basis. */
+.watched-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem .6rem;
+  padding: .4rem .6rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: .82rem;
+}
+.watched-scope-info {
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.watched-scope-row .row-actions { flex: none; }
+/* A named watch reads as prose; an unnamed one is still a raw folder id/query, so it keeps
+   the mono face that makes those legible. overflow-wrap (not word-break) breaks only a
+   word that genuinely cannot fit, instead of breaking every word at the column edge. */
+.watched-scope-label {
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+.watched-scope-label.untitled {
+  font-family: var(--mono);
+  /* an unnamed watch's label IS a raw folder id — clamp it rather than let 33 opaque
+     characters set the row's height. The full value stays in the meta title. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watched-scope-meta {
+  font-size: .74rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Scope-count chip on a staged row — only rendered when more than one listing exists. */
+.badge.scope-count {
+  background: var(--chg-bg); color: var(--accent);
+  text-transform: none; letter-spacing: 0;
+}
+
+/* The empty-Discovery card: the command that stages a folder for the first time. */
+.stage-cmd-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: .8rem .9rem;
+}
+.stage-cmd-title { font-weight: 600; font-size: .88rem; margin-bottom: .45rem; }
+.stage-cmd-line {
+  margin: 0 0 .45rem;
+  padding: .5rem .6rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: .76rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: all;
+}
+.stage-cmd-hint { font-size: .78rem; line-height: 1.45; }
+.stage-cmd-actions { display: flex; gap: .4rem; margin-top: .6rem; }
+.staged-row {
+  display: flex; align-items: flex-start; gap: .55rem;
+  padding: .45rem 0;
+  border-top: 1px solid var(--line);
+  font-size: .85rem;
+}
+.staged-row:first-of-type { border-top: none; }
+.staged-row > input[type="checkbox"] { flex: none; margin-top: .25rem; }
+.staged-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .25rem; }
+.staged-nameline { display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
+.staged-name { min-width: 0; word-break: break-word; }
+.staged-name.struck { text-decoration: line-through; color: var(--muted); }
+.staged-meta { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.staged-mod { white-space: nowrap; font-size: .78rem; }
+.staged-meta .tiny, .staged-link { flex: none; white-space: nowrap; }
+.staged-link { font-size: .78rem; color: var(--accent); }
+.staged-row.pending { opacity: .6; }
+.staged-row.indraft { opacity: .8; }
+.registry-desc { font-size: .78rem; }
+.registry-id { font-size: .72rem; word-break: break-all; max-width: 12rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .25rem; }
+.tag-chip { font-size: .72rem; padding: .1rem .45rem; border-radius: var(--radius-pill);
+  border: 1px solid var(--line); background: var(--bg); }
+
+/* ── Registry grid (F5 of the console usability audit) ───────────────────────
+   .registry-header-row and .registry-row are each their own grid container, but
+   share the exact same --registry-grid template, so their cells land on identical
+   column edges without needing a single spanning grid (which nested effort groups —
+   indented via .effort-docs — would make awkward with subgrid/display:contents). */
+/* Widest form: name | description | date | id | actions. Every track is fr-or-fixed,
+   never `auto` — an `auto` max lets a track be sized by its content's max-content width,
+   and a wrapping flex child inside a grid cell reports an oversized intrinsic
+   contribution for that, which collapsed the fr tracks to 0 at narrow widths. */
+.registry-header-row, .registry-row {
+  --registry-grid: minmax(0, 2.2fr) minmax(0, 1.8fr) 5.5rem minmax(16rem, max-content);
+  display: grid;
+  grid-template-columns: var(--registry-grid);
+  gap: 0 var(--sp-3);
+  align-items: start;
+}
+@container pane (max-width: 760px) {
+  .registry-header-row, .registry-row {
+    --registry-grid: minmax(0, 1.8fr) minmax(0, 1.4fr) 5.2rem minmax(13rem, max-content);
+  }
+}
+@container pane (max-width: 620px) {
+  .registry-header-row { display: none; }
+  .registry-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "name name"
+      "desc desc"
+      "date actions";
+    gap: var(--sp-1) var(--sp-2);
+    padding: var(--sp-3) 0;
+    align-items: center;
+  }
+  .rrow-name { grid-area: name; }
+  .rrow-desc { grid-area: desc; }
+  .rrow-date { grid-area: date; font-size: .78rem; }
+  .rrow-actions { grid-area: actions; justify-content: flex-end; }
+  /* an empty description would otherwise leave a phantom gap row */
+  .rrow-desc:empty { display: none; }
+}
+.registry-header-row {
+  padding: 0 0 var(--sp-1);
+  font: 600 var(--fs-sm)/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--sp-1);
+}
+.registry-row {
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--line);
+  font-size: .85rem;
+}
+.registry-row:first-of-type { border-top: none; }
+.registry-row.pending { opacity: .6; }
+.registry-row.remove { background: var(--bad-bg); border-radius: 6px; padding-left: .4rem; }
+.registry-row.add    { background: var(--ok-bg);  border-radius: 6px; padding-left: .4rem; }
+.registry-row.edit   { background: var(--chg-bg); border-radius: 6px; padding-left: .4rem; }
+.rrow-cell { min-width: 0; }
+.rrow-name { display: flex; flex-wrap: nowrap; align-items: baseline; gap: .45rem; }
+.rrow-name input[type="checkbox"] { flex: none; margin: 0; position: relative; top: 1px; }
+.rrow-name-content { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; min-width: 0; }
+.rrow-name-text { min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.rrow-name-text.struck { text-decoration: line-through; color: var(--muted); }
+.rrow-desc { display: flex; flex-direction: column; gap: .2rem; }
+.rrow-date { white-space: nowrap; }
+.rrow-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .45rem;
+  justify-content: flex-end; text-align: right;
+  min-width: 0; /* don't let this flex container's intrinsic size drive the grid track */
+}
+.rrow-move-select {
+  padding: .15rem .3rem;
+  font-size: .72rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  max-width: 8rem;
+}
+.bulk-move-bar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .35rem .6rem;
+  margin-bottom: .4rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: .8rem;
+}
+.registry-search {
+  max-width: 14rem;
+  font-size: .8rem;
+}
+
+/* ── Effort sections (effort grouping in Registry pane) ──────────────────── */
+.effort-section {
+  border-top: 1px solid var(--line);
+  padding-top: .5rem;
+  margin-top: .3rem;
+}
+.effort-section:first-child { border-top: none; margin-top: 0; }
+.effort-section.effort-remove { opacity: .6; }
+.effort-header {
+  display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap;
+  margin-bottom: .25rem;
+  cursor: pointer;
+}
+.effort-header .row-actions {
+  cursor: default;
+}
+.effort-caret {
+  cursor: pointer;
+  color: var(--muted);
+  width: 1ch;
+  user-select: none;
+  font-size: .85rem;
+}
+.effort-name {
+  font-weight: 600; font-size: .85rem;
+}
+.effort-name.struck { text-decoration: line-through; color: var(--muted); }
+.effort-desc { font-size: .78rem; margin-bottom: .3rem; }
+.effort-evaluation { font-size: .78rem; margin-bottom: .3rem; overflow-wrap: anywhere; }
+.effort-evaluation code { font-family: var(--mono, monospace); }
+.effort-goal {
+  font-size: .78rem;
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+  padding-left: .5rem;
+  margin-bottom: .3rem;
+}
+.effort-domain-tag { font-size: .72rem; color: var(--muted); font-weight: normal; }
+.effort-docs { padding-left: .8rem; }
+
+/* Multi-goal Work items: the KG tab's numbered goal rows and the editor's goal list */
+.effort-goal-list { margin: .15rem 0 0; padding-left: 1.3rem; }
+.effort-goals { margin-top: .35rem; display: flex; flex-direction: column; gap: .4rem; }
+.goal-row { border-left: 2px solid var(--line); padding-left: .55rem; }
+.goal-row-head { display: flex; align-items: baseline; gap: .4rem; font-size: .8rem; }
+.goal-num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.goal-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.goal-docs { padding-left: .3rem; }
+.goal-label-row { display: flex; align-items: center; gap: .4rem; }
+.goal-edit-list { display: flex; flex-direction: column; gap: .35rem; }
+.goal-edit-row { display: flex; align-items: flex-start; gap: .4rem; }
+.goal-edit-row textarea { flex: 1; min-width: 0; }
+.goal-edit-num { color: var(--muted); font-size: .8rem; padding-top: .4rem; min-width: 1.4rem;
+  font-variant-numeric: tabular-nums; }
+.goal-area .goal-add { align-self: flex-start; }
+
+/* ── Hidden work items slide-out drawer ─────────────────────────────────── */
+#hidden-work-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 100vh;
+  width: min(420px, 90vw);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -6px 0 24px rgba(0,0,0,.15);
+  transform: translateX(100%);
+  transition: transform .22s ease;
+}
+#hidden-work-drawer.open { transform: none; }
+#hidden-work-drawer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .7rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+#hidden-work-drawer-title {
+  font-weight: 600;
+  font-size: .95rem;
+  color: var(--ink);
+  word-break: break-word;
+}
+#hidden-work-drawer-close {
+  margin-left: auto;
+  flex: none;
+  border: none;
+  background: none;
+  color: var(--muted);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+#hidden-work-drawer-close:hover {
+  color: var(--ink);
+  background: var(--sidebar-hover);
+}
+#hidden-work-drawer-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#hidden-work-drawer-body {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  #hidden-work-drawer { transition: none; }
+}
+
+.hidden-toggle-btn.active {
+  background: var(--line);
+  color: var(--ink);
+}
+.hidden-effort-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: .65rem .75rem;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+}
+.hidden-effort-head {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.hidden-effort-name {
+  font-weight: 600;
+  font-size: .88rem;
+  color: var(--ink);
+}
+.hidden-effort-desc {
+  font-size: .78rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.hidden-effort-actions {
+  margin-left: auto;
+  display: flex;
+  gap: .3rem;
+  align-items: center;
+}
+.hidden-drawer-empty {
+  font-size: .85rem;
+  color: var(--muted);
+  padding: 1.5rem 0;
+  text-align: center;
+}
+
+/* ── Select field in inline editor ──────────────────────────────────────── */
+.graph-select {
+  padding: .35rem .5rem;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font: inherit;
+}
+
+/* ── Inline editor card ──────────────────────────────────────────────────── */
+/* Replaces the in-place row it opens on top of, so a tall editor pushes the rest of the
+   list down (CLS). Capping height + scrolling internally, plus scrollIntoView on open
+   (see openTweak/registry "+ Doc"/"+ Work" onclicks), keeps that shift small and the
+   card itself always reachable without hunting for it after the layout jumps. */
+.inline-editor {
+  display: flex; flex-direction: column; gap: .4rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: .6rem .7rem;
+  margin: .4rem 0;
+  background: var(--bg);
+  max-height: min(70vh, 32rem);
+  overflow-y: auto;
+  scroll-margin: 1rem;
+}
+.graph-field { display: flex; flex-direction: column; gap: .15rem; }
+.graph-field label { font-size: .74rem; color: var(--muted); }
+.graph-field input {
+  padding: .35rem .5rem;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font: inherit;
+}
+.graph-field input.date { color-scheme: light dark; }
+.graph-field input.ro { opacity: .7; cursor: not-allowed; }
+.graph-field textarea {
+  padding: .35rem .5rem;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font: inherit;
+  resize: vertical; min-height: 3.5rem;
+}
+/* Apply and Cancel sit at the top of an editor and stay there while the form scrolls beneath them. */
+.inline-actions { display: flex; gap: .4rem; position: sticky; top: 0; z-index: 1; margin: 0 0 .2rem; padding: 0 0 .5rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+
+/* ── Graph proposal dock ─────────────────────────────────────────────────── */
+#graph-dock {
+  position: fixed;
+  bottom: 0;
+  left: var(--sidebar-width);
+  right: 0;
+  z-index: 8;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 10px rgba(0,0,0,.08);
+}
+#graph-dock-bar {
+  display: flex; align-items: center; gap: .8rem;
+  padding: .55rem 1.2rem;
+}
+#graph-dock-summary { font-size: .9rem; font-weight: 600; }
+.graph-dock-actions { margin-left: auto; display: flex; align-items: center; gap: .5rem; }
+#graph-dock-reason {
+  font: inherit;
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: .3rem .6rem;
+  background: var(--bg); color: var(--ink);
+  min-width: 16rem;
+}
+
+@media (max-width: 480px) {
+  #sidebar { display: none; }
+  #compose, #graph-dock, #ops-drawer { left: 0; }
+  #toast { left: 50%; transform: translateX(-50%); }
+  #graph-dock-bar { flex-wrap: wrap; }
+  .graph-dock-actions { margin-left: 0; flex-wrap: wrap; }
+  #graph-dock-reason { min-width: 10rem; flex: 1; }
+}
+
+/* ── The current arrangement of this view (overrides the moved rules above) ── */
+/* Rules for the Projects view. The shared pieces (list column, cards, chips, fields, modals) come from components/*.css. */
+/* The Projects view (views/projects/*): list column at the left, the selected project at the right.
+   The view root fills the space under the header by flex with no outer padding and scrolls inside
+   its panes (#graph-workspace is the scroll container). */
+#view-graph {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+#graph-split { display: flex; flex: 1; min-height: 0; padding: 0; }
+#graph-sidebar { height: 100%; }
+#graph-workspace { flex: 1; padding: var(--gutter) var(--margin) 4.5rem; }
+@media (max-width: 700px) { #graph-split { flex-direction: column; } #graph-sidebar { width: auto; height: auto; max-height: 40vh; } }
+
+/* ── Projects view ─────────────────────────────────────────────────── */
+.graph-help { margin: .2rem 0 .9rem; }
+
+
+
+.graph-proj-list { overflow: auto; padding: .2rem .4rem .4rem; }
+.graph-proj-empty { padding: .6rem .3rem; }
+.graph-proj-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  padding: .35rem .4rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.graph-proj-row:hover { background: var(--bg); }
+.graph-proj-row.active { background: var(--chg-bg); }
+.graph-proj-dot {
+  flex: none;
+  width: .55rem; height: .55rem;
+  border-radius: 999px;
+  margin-top: .35rem;
+}
+.graph-proj-dot.mapped { background: var(--ok); }
+.graph-proj-dot.empty { background: var(--line); }
+.graph-proj-col { flex: 1; min-width: 0; }
+.graph-proj-name {
+  font-size: .85rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.graph-proj-sub { display: flex; align-items: center; gap: .4rem; font-size: .74rem; }
+
+/* the tab's actual scroll container — see the #view-graph comment above.
+   Also a query container: everything inside sizes against the WORKSPACE's width, not the
+   viewport's. A viewport media query is the wrong instrument here — at a 1280px viewport
+   this workspace is only ~920px (52px icon rail + 240px project list + gaps), and the
+   panes inside it narrower still, so viewport breakpoints fire hundreds of pixels too
+   late and rows collapse before anything reflows. */
+#graph-workspace {
+  min-width: 0; height: 100%; overflow-y: auto; padding-bottom: 4.5rem;
+  container-type: inline-size;
+  container-name: graphws;
+}
+/* The project header scrolls away with the page: it is not pinned. */
+.graph-ws-sticky { margin-bottom: .3rem; padding-top: .1rem; }
+
+/* ── Project panel (Projects view: identity + repos) ──────────────────── */
+/* F1 of the console usability audit: resting state is one summary line — the repo
+   roster used to render in full on every visit (340–560px, pushing the first document
+   below the fold). It now lives in .project-config-detail, disclosed by "View config". */
+.project-panel .card-head { align-items: center; min-height: var(--ctrl-md); }
+/* The only h1 in the Projects view (F7 of the console usability audit — the view
+   previously had no heading elements at all) — reset to read exactly like the plain
+   bold label it replaces, since visually this is a card-head field, not a page banner. */
+.project-panel-title { display: inline; margin: 0; font-size: inherit; font-weight: 600; }
+.project-panel-actions { display: flex; gap: var(--sp-2); flex: none; }
+.project-config-detail {
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+.push-right { margin-left: auto; }
+.project-repo-list { display: flex; flex-direction: column; gap: .3rem; }
+.project-repo-view-row {
+  display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap;
+  font-size: .85rem;
+}
+.project-repo-view-row code { font-family: var(--mono); }
+.project-repo-view-row .repo-url { font-family: var(--mono); font-size: .78rem; opacity: .8; }
+.project-repo-rows { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .35rem; }
+.project-repo-row { display: flex; gap: .4rem; align-items: center; }
+.project-repo-row input {
+  padding: .35rem .5rem;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font: inherit;
+}
+.project-repo-row input:first-child { flex: 1.2; font-family: var(--mono); font-size: .82rem; }
+.project-repo-row input:nth-child(2) { flex: 1; }
+
+/* One column: the Work items, the registry header, the Discovery / Recovery drawer, then the documents. */
+.graph-panes {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+.graph-pane {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: var(--panel-pad);
+  min-width: 0;
+  /* each pane is itself a query container — the registry grid below reflows against the
+     pane it actually lives in, which is the only width that matters to it. */
+  container-type: inline-size;
+  container-name: pane;
+}
+.graph-pane.graph-discovery { margin: 0 0 var(--space-md); background: var(--canvas); }
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .55rem;
+}
+.pane-head strong, .pane-head-title { flex: 1; margin: 0; font-size: inherit; font-weight: 600; }
+.pane-hint { padding: .4rem 0; }
+
+.left-pane-tabs { display: flex; gap: 1rem; margin-bottom: .55rem; border-bottom: 1px solid var(--line); }
+.left-tab {
+  padding: .35rem 0 .5rem; font-size: .85rem; font-weight: 600; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  transition: color .15s ease, border-color .15s ease;
+}
+.left-tab:hover { color: var(--ink); }
+.left-tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+
+.pool-toggle { display: inline-flex; gap: .3rem; }
+/* Same geometry as `.chip` (padding, font-size, font-weight) — both are pill-shaped
+   filter/toggle controls and should read as one system across tabs; `.pool-opt` keeps
+   its own class because it's a segmented control (mutually exclusive), not a filter
+   row, and needs its own `background` (sits on cards/panels, not a bare toolbar). */
+.pool-opt {
+  border: 1px solid var(--line); border-radius: 999px;
+  font-size: .8rem; font-weight: 500; padding: .25rem .75rem;
+  color: var(--muted); background: var(--panel);
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.pool-opt:hover:not(:disabled) { color: var(--ink); border-color: var(--accent); }
+.pool-opt.active {
+  background: var(--btn-primary); border-color: var(--btn-primary); color: var(--on-primary);
+  box-shadow: 0 1px 3px rgba(0,0,0,.15);
+}
+.pool-opt.active.hide-active {
+  background: var(--btn-error); border-color: var(--btn-error); color: var(--on-error);
+}
+.pool-opt.active.hide-active:hover:not(:disabled) {
+  background: var(--btn-error); border-color: var(--btn-error); color: var(--on-error); opacity: .9;
+}
+
+/* Project header (views/projects/header.js) */
+.project-panel .ui-card__title { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.project-title-row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.project-counts { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; }
+.project-config-detail { margin-top: var(--space-sm); }
+.project-edit-modal .ui-modal__panel, .project-edit-modal { width: min(640px, 94vw); }
+.project-edit-form { display: flex; flex-direction: column; gap: var(--space-md); }
+/* The description is prose, not a label: give it room to read and write several lines, resizable. */
+.project-edit-form .ui-field--textarea .ui-field__input { min-height: 9rem; resize: vertical; }
+.new-project-modal .new-project-desc { margin: 0; color: var(--text-2); font: var(--type-body-sm-weight) var(--type-body-sm-size)/var(--type-body-sm-line) var(--type-body-sm-family); }
+.new-project-modal .mono { font-family: var(--mono); }
+.graph-proj-list { padding: .2rem .4rem .4rem; }
+
+/* Work items (views/projects/work-items.js): a card each, an editor in place, a Hidden slide-over */
+.work-items { margin-bottom: var(--space-lg); }
+.work-items-head { margin-bottom: var(--space-sm); }
+.work-item-cards { display: flex; flex-direction: column; gap: var(--space-sm); }
+.work-item-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); min-width: 0; }
+.work-item-title .effort-name { font-weight: 600; }
+.work-item-count { font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); }
+.hidden-work-panel .hidden-effort-card { margin-bottom: var(--space-sm); }
+.editor-modal.ui-modal__panel { width: min(680px, 94vw); }
+/* In its dialog the editor is not a card of its own: the dialog body is the one scroll area, and the
+   Apply / Cancel row sticks to its top edge so it is never out of view of a tall form. */
+.editor-modal .inline-editor { border: 0; padding: 0; margin: 0; background: transparent; max-height: none; overflow: visible; }
+.editor-modal .inline-actions { top: -1rem; margin: -1rem -1rem .5rem; padding: .75rem 1rem; background: var(--flyout); }
+.editor-modal .ui-modal__body { gap: 0; }
+
+/* The documents table (views/projects/documents.js) */
+.registry-table .rrow-name { display: flex; align-items: flex-start; gap: var(--space-sm); }
+.registry-table .rrow-name-content { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
+.registry-table td { min-width: 0; }
+.registry-table .ui-table__actions { align-items: center; justify-content: flex-start; }
+/* A Work item's own documents inside its card (and under its editor): the Registry table's rows, in a card. */
+.work-item-docs { margin-top: var(--space-sm); }
+.work-item-docs-head { margin: 0 0 var(--space-xs); color: var(--label); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); text-transform: uppercase; letter-spacing: var(--type-label-md-track); }
+.work-item-editing { display: flex; flex-direction: column; gap: var(--space-sm); }
+/* Fixed columns and a fixed arrangement of the actions, so a tick, a move or a re-render never changes how a
+   row wraps: the move-to select always takes the first line, the link and the buttons the line under it. */
+.registry-table { table-layout: fixed; }
+.registry-table th:nth-child(1) { width: 34%; }
+.registry-table th:nth-child(3) { width: 6.5rem; }
+.registry-table th:nth-child(4) { width: 14.5rem; }
+.registry-table .ui-table__actions .ui-field { order: -1; flex: 1 1 100%; min-width: 0; }
+.ui-table__editor > td { background: var(--rail); }
+.bulk-move-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+
+/* Discovery and Recovery: one panel (list.js) */
+.discovery-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.discovery-panel-head .ui-tabs { flex: 1; }
+.watched-scopes { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.watched-scope-label { font-weight: 600; }

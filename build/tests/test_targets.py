@@ -2862,3 +2862,25 @@ def test_project_roster_matches_claude_code_project_folders():
     listed = {("D:/Projects/" + f).rstrip("/") if not _re.match(r"^[A-Za-z]:/", f) else f.rstrip("/")
               for f in _re.findall(r"^- `([^`]+)/` \(", roster.content, _re.M)}
     assert deployed and listed == deployed, (listed, deployed)
+
+
+def test_compile_and_deploy_plan_with_console_prefs_emit_none_of_them():
+    """CON-4 (T-5): with a `console:` block in the overlay user.yaml, every machine's compile and dry-run
+    deploy plan succeeds and no output contains the block, its keys or its colours."""
+    _treg, tmp = _temp_registry()
+    local = tmp / "registry" / "local"
+    local.mkdir(parents=True, exist_ok=True)
+    (local / "user.yaml").write_text(
+        "given_name: Sam" + chr(10) + "console:" + chr(10) + "  theme: dark" + chr(10) + "  appearance:" + chr(10)
+        + "    dark: {border: '#a1b2c3', border_strength: 37, primary: '#d4e5f6'}" + chr(10)
+        + "  skill_filters: ['zz-filter-zz']" + chr(10), encoding="utf-8")
+    rig = loader.load(tmp)
+    assert rig.console["theme"] == "dark" and not rig.warnings
+    planned = 0
+    for name in sorted(rig.machines):
+        for out in planner.plan_machine(rig, name):
+            content = out.content if isinstance(out.content, str) else bytes(out.content or b"").decode("utf-8", "ignore")
+            for needle in ("console:", "border_strength", "a1b2c3", "d4e5f6", "zz-filter-zz"):
+                assert needle not in content, f"{needle!r} reached {out.deploy_path}"
+            planned += 1
+    assert planned > 0
