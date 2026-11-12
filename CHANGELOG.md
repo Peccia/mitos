@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-11
+
 ### Added
 - Console: a redesigned interface. One header sits above every view (`mitos / <view>`, the compile state, the machine selector, **Reload**, **Compile**, **Deploy**), and every view draws its buttons, cards, chips, fields, tables and dialogs from one set of shared components, listed in [docs/console-components.md](docs/console-components.md).
 - Console: a **Dark/Light** toggle and an **Appearance** panel (border colour, border strength and the four accent colours, kept separately for each theme, with **Reset**). Both are saved in a `console:` block of your overlay `registry/local/user.yaml`, so a restart or another browser shows the same look. The block is read leniently and never reaches a deployed file.
