@@ -1,0 +1,22 @@
+/* The one header above every view (shell/header.js) and the Appearance panel (shell/appearance.js). */
+#app-header {
+  flex: none;
+  display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap;
+  padding: .5rem var(--gutter);
+  background: var(--rail); border-bottom: 1px solid var(--line);
+}
+.header-title { display: flex; align-items: baseline; gap: .35rem; margin-right: var(--space-sm); }
+.header-mark { font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); letter-spacing: var(--type-headline-sm-track); color: var(--text); }
+.header-sep { color: var(--label); }
+.header-view { font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); letter-spacing: var(--type-label-md-track); color: var(--primary-text); }
+.header-spacer { flex: 1; }
+#ops-machine { font-size: var(--fs-sm); padding: .2rem 1.8rem .2rem .55rem; min-height: var(--ctrl-sm); }
+
+.appearance-panel .ui-slide-over__body { gap: var(--space-md); }
+.appearance-note { margin: 0; color: var(--text-2); font: var(--type-body-sm-weight) var(--type-body-sm-size)/var(--type-body-sm-line) var(--type-body-sm-family); }
+.appearance-row { display: grid; grid-template-columns: 9rem 1fr 4.5rem; align-items: center; gap: var(--space-sm); }
+.appearance-label { color: var(--label); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); text-transform: uppercase; letter-spacing: var(--type-label-md-track); }
+.appearance-input { min-height: var(--ctrl-md); min-width: var(--ctrl-sm); width: 100%; background: transparent; border: 1px solid var(--line); border-radius: var(--rounded); }
+.appearance-input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.appearance-readout { font: var(--type-code-sm-weight) var(--type-code-sm-size)/var(--type-code-sm-line) var(--type-code-sm-family); color: var(--text-2); }
+.appearance-actions { display: flex; gap: var(--space-sm); justify-content: flex-end; margin-top: var(--space-sm); }

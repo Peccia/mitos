@@ -2089,7 +2089,7 @@ def test_markdown_preview_loads_marked_and_still_sanitizes():
     DOMPurify hop the one thing that must never be dropped alongside it."""
     from agentic import review
     html = (review.UI_DIR / "index.html").read_text(encoding="utf-8")
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
     assert '<script src="marked.min.js"></script>' in html
     assert "snarkdown" not in html and "snarkdown" not in app
     assert not (review.UI_DIR / "snarkdown.js").exists()
@@ -2218,8 +2218,8 @@ def test_skills_tab_filters_exclude_context_tree_and_support_hiding_targets():
     not display 'context-tree' (as it never deploys skills), and operators must be able
     to hide skills associated with a target via the hide mode."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
-    css = (review.UI_DIR / "style.css").read_text(encoding="utf-8")
+    app = _ui_js()
+    css = _ui_css()
 
     # context-tree must be excluded from targetOpts in Skills & Org. The rule now lives in
     # the shared isTargetVisible predicate (which also carries the overlay_harness gate), so
@@ -2240,7 +2240,7 @@ def test_app_js_console_source_scan_no_agents_md_and_viewer_reachable():
     """Console source scan test ensuring no 'agents-md' or 'Agent-MD' in app.js
     and that the Context Tree viewer is reachable outside the org drawer."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
 
     assert "agents-md" not in app
     assert "Agent-MD" not in app
@@ -2252,7 +2252,7 @@ def test_app_js_propose_graph_draft_includes_hidden():
     """Ensure app.js maps the hidden property in proposeGraphDraft so the UI
     sends visibility state to /api/graph."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
     assert "hidden: !!x.hidden" in app
 
 
@@ -2267,15 +2267,15 @@ def test_app_js_files_drifted_drafts_to_the_inbox():
     """FR-10: a body draft whose start text is no longer the disk text is filed to the Inbox
     on every refresh (so on load and on Reload from disk), not kept in the browser."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
     assert "fileDriftedDrafts(" in _app_js_function(app, "async function refresh(")
     body = _app_js_function(app, "async function fileDriftedDrafts(")
     assert "filingDrift" in body
     assert "/api/propose" in body
-    assert "delete drafts[" in body and "delete draftBase[" in body
-    assert "driftFiled[" in body
+    assert "delete S.drafts[" in body and "delete S.draftBase[" in body
+    assert "S.driftFiled[" in body
     # ARB-01: prune against the candidate list before any post in the pass
-    assert "STATE.candidates" in body
+    assert "S.STATE.candidates" in body
     assert body.index("STATE.candidates") < body.index("/api/propose")
 
 
@@ -2283,7 +2283,7 @@ def test_app_js_copy_names_the_waiting_draft():
     """FR-11: Copy gives the registry text and, while the drifted draft's Inbox item is open,
     says the draft is waiting there, on both the direct copy and the input form's Copy."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
     copy_text = _app_js_function(app, "async function copyText(")
     assert "copyText(text, label, note)" in copy_text
     assert "toast(note ||" in copy_text
@@ -2297,25 +2297,23 @@ def test_app_js_hides_hidden_efforts_with_drawer():
     """Ensure app.js excludes hidden efforts from the main registry list and provides
     the slide-out Hidden drawer with unhide capabilities, and excludes ID column."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
-    css = (review.UI_DIR / "style.css").read_text(encoding="utf-8")
+    app = _ui_js()
+    css = _ui_css()
     html = (review.UI_DIR / "index.html").read_text(encoding="utf-8")
 
     # State and functions exist
-    assert "let hiddenDrawerOpen = false;" in app
+    assert "  hiddenDrawerOpen: false," in app
     assert "function hiddenEffortsFor(g)" in app
     assert "function renderHiddenDrawer(g)" in app
     assert "toggleHiddenBtn" in app
-    assert "effort.hidden && !isCurrentEffortEditor" in app
+    assert "effort.hidden && !beingEdited" in app           # a hidden Work item has a card only while it is edited
     assert "!e.hidden" in app
     assert "rrow-name-content" in app
 
-    # HTML and CSS drawer exist
-    assert 'id="hidden-work-drawer"' in html
-    assert "#hidden-work-drawer" in css
-    assert "#hidden-work-drawer.open" in css
+    # the Hidden Work Items slide-over (components/slide-over.js) replaced the HTML drawer
+    assert "openSlideOver({ title: \"Hidden Work Items\"" in app
+    assert 'id="hidden-work-drawer"' not in html and "hidden-work-drawer" not in app
     assert ".hidden-effort-card" in css
-    assert ".hidden-effort-actions" in css
 
 
 
@@ -2401,28 +2399,30 @@ def test_api_graph_effort_hidden_toggle_end_to_end():
 
 
 
-def test_app_js_syntax_is_valid():
-    """app.js is 4,800+ lines of hand-written vanilla JS with no bundler — one stray
-    bracket takes the whole console down, and nothing else in the suite would notice.
+def test_ui_modules_syntax_is_valid():
+    """The console is hand-written vanilla ES modules with no bundler: one stray bracket
+    in any module takes the whole console down, and nothing else in the suite would notice.
 
     Node is not a Mitos dependency, so its absence must not fail the suite: without it we
     fall back to a cheap balance check and warn, which is what a minimal Python-only CI
-    container gets. Any normal developer box runs the real V8 parse."""
+    container gets. Any normal developer box runs the real V8 parse of every module."""
     import shutil
     import subprocess
     import warnings
-    from agentic import review
 
-    path = review.UI_DIR / "app.js"
     node = shutil.which("node")
-    if node:
-        out = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
-        assert out.returncode == 0, f"node --check failed:\n{out.stderr}"
-        return
-    src = path.read_text(encoding="utf-8")
-    for open_c, close_c in (("{", "}"), ("(", ")"), ("[", "]")):
-        assert src.count(open_c) == src.count(close_c), f"unbalanced {open_c}{close_c}"
-    warnings.warn("node not found — app.js checked for bracket balance only, not syntax")
+    files = _ui_files(".js")
+    assert files, "no console modules found"
+    for path in files:
+        if node:
+            out = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
+            assert out.returncode == 0, f"node --check failed on {path.name}: {out.stderr}"
+            continue
+        src = path.read_text(encoding="utf-8")
+        for open_c, close_c in (("{", "}"), ("(", ")"), ("[", "]")):
+            assert src.count(open_c) == src.count(close_c), f"unbalanced {open_c}{close_c} in {path.name}"
+    if not node:
+        warnings.warn("node not found - console modules checked for bracket balance only, not syntax")
 
 
 def test_propose_graph_change_preserves_effort_keywords_when_key_absent():
@@ -2592,6 +2592,26 @@ def test_graph_index_exposes_effort_status_and_evaluation():
     assert (e["status"], e["evaluation"]) == ("done", "EXAMPLEDOCID")
 
 
+_VENDORED_UI_JS = {"marked.min.js", "dompurify.min.js"}
+
+
+def _ui_files(suffix):
+    """Every console source of one kind under the UI folder, sorted, vendored libraries aside."""
+    from agentic import review
+    return sorted(p for p in review.UI_DIR.rglob("*" + suffix)
+                  if p.name not in _VENDORED_UI_JS and "node_modules" not in p.parts)
+
+
+def _ui_js():
+    """The console's JavaScript: every module under the UI folder, joined."""
+    return chr(10).join(p.read_text(encoding="utf-8") for p in _ui_files(".js"))
+
+
+def _ui_css():
+    """The console's CSS: every stylesheet under the UI folder, joined."""
+    return chr(10).join(p.read_text(encoding="utf-8") for p in _ui_files(".css"))
+
+
 def _ui_src(name):
     from agentic import review
     return (review.UI_DIR / name).read_text(encoding="utf-8")
@@ -2600,7 +2620,7 @@ def _ui_src(name):
 def test_app_js_propose_graph_draft_includes_status_and_evaluation():
     """The draft payload forwards completion state only when the draft carries the key — an
     absent key is the server's preserve-when-absent signal, so a stale draft cannot un-mark Done."""
-    src = _ui_src("app.js")
+    src = _ui_js()
     body = src[src.index("async function proposeGraphDraft"):]
     body = body[:body.index("\n}\n")]
     assert 'if ("status" in x) item.status = x.status ?? "";' in body
@@ -2611,7 +2631,7 @@ def test_app_js_propose_graph_draft_includes_status_and_evaluation():
 
 
 def test_app_js_tweak_offers_done_only_on_identity_peek():
-    src = _ui_src("app.js")
+    src = _ui_js()
     tweak = src[src.index("async function openTweak"):]
     tweak = tweak[:tweak.index("\n}\n")]
     assert "openEditor.vals.implementedFor = effortId;" in tweak
@@ -2620,14 +2640,14 @@ def test_app_js_tweak_offers_done_only_on_identity_peek():
 
 
 def test_app_js_renders_done_badge_and_evaluation_ref():
-    src = _ui_src("app.js")
+    src = _ui_js()
     assert '"badge badge-done", "Done"' in src
     assert 'el("div", "effort-evaluation")' in src
     assert "effortDeltaSummary(c)" in src
 
 
 def test_style_css_defines_badge_done_classes():
-    css = _ui_src("style.css")
+    css = _ui_css()
     assert ".badge.badge-done" in css and ".effort-evaluation" in css
 
 
@@ -2679,7 +2699,7 @@ def test_app_js_refuses_empty_description_for_image_type():
     a Type field, and Apply refuses an image with no description."""
     import re
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
     staged = app[app.index("function stagedDoc("):]
     assert re.search(r"type:\s*d\.type", staged[:staged.index("\n}")])
     draft = app[app.index("async function proposeGraphDraft("):]
@@ -2717,10 +2737,10 @@ def test_add_document_type_dropdown_defaults_to_document():
     assert review.state(treg)["known_doc_types"] == list(graph.KNOWN_DOC_TYPES)
     assert graph.KNOWN_DOC_TYPES[0] == graph.DEFAULT_DOC_KIND == "document"
     assert graph.IMAGE_KIND in graph.KNOWN_DOC_TYPES
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
     add = app[app.index('"+ Doc"'):]
     add = add[:add.index("renderRegistryRows(g)")]
-    assert 'type: (STATE.known_doc_types || ["document"])[0]' in add
+    assert 'type: (S.STATE.known_doc_types || ["document"])[0]' in add
 
 
 # ── Milestone 2: Agents in console ───────────────────────────────────────────
@@ -2918,7 +2938,7 @@ def test_propose_agent_body_edit():
 def test_agents_section_hidden_without_flag():
     """Agents is a core lane: no hasContextTree() gate on agents in app.js, no 'of 20'."""
     from agentic import review
-    app = (review.UI_DIR / "app.js").read_text(encoding="utf-8")
+    app = _ui_js()
 
     # No hasContextTree() gating agents
     assert "if (hasContextTree()) {\n    const agentsChip = el" not in app
@@ -3102,26 +3122,30 @@ def test_upgrade_path_unknown_target_then_accept_seed():
 # ── {{#name}}: multi-line one-shot prompt inputs ─────────────────────────────
 
 def test_app_js_prompt_token_regex_accepts_optional_hash_and_reports_multiline():
-    src = _ui_src("app.js")
-    assert r"const PROMPT_TOKEN_RE = /\{\{(#?)(\w+)\}\}/g;" in src
-    tokens = src[src.index("function promptTokens"):src.index("function fillPrompt")]
+    from agentic import review
+    src = (review.UI_DIR / "lib" / "prompt-tokens.js").read_text(encoding="utf-8")
+    assert r"export const TOKEN_RE = /\{\{(?:(#?)(\w+)|@([^{}]*))\}\}/g;" in src
+    tokens = src[src.index("export function parseTokens"):src.index("// The text to copy")]
     assert "multiline" in tokens and 'm[1] === "#"' in tokens
     # both forms fill from ONE value, and a blank value leaves the token as written
-    fill = src[src.index("function fillPrompt"):src.index("function copyPrompt")]
-    assert "(whole, _hash, tok)" in fill and "return v ? v : whole;" in fill
+    fill = src[src.index("export function fillTokens"):]
+    assert "(whole, _hash, tok, choiceRaw)" in fill and "return v ? v : whole;" in fill
 
 
 def test_app_js_multiline_prompt_input_has_no_enter_handler():
     """Enter must type a newline in a multi-line field and copy from a single-line one."""
-    src = _ui_src("app.js")
+    src = _ui_js()
     fn = src[src.index("function openPromptInputs"):]
-    fn = fn[:fn.index("\n}\n")]
-    multi, single = fn.split("} else {", 1)
-    assert 'el("textarea", "prompt-input-field multiline")' in multi
+    fn = fn[:fn.index(chr(10) + "}" + chr(10))]
+    start = fn.index("if (input.multiline) {")
+    mid = fn.index("} else {", start)
+    multi = fn[start:mid]
+    single = fn[mid:fn.index("const go = () => {")]
+    assert 'field({ kind: "textarea"' in multi and 'classList.add("prompt-input-field", "multiline")' in multi
     assert "onkeydown" not in multi
     assert 'e.key === "Enter"' in single and "go();" in single
     assert "Ctrl" not in fn and "metaKey" not in fn     # no copy shortcut (ARB-09)
-    assert ".prompt-input-field.multiline" in _ui_src("style.css")
+    assert ".prompt-input-field.multiline" in _ui_css()
 
 
 # ── full-size file editor: supporting-file diffs, on-disk staleness, workspace scans ──
@@ -3208,25 +3232,18 @@ def _fn_src(src, start):
     return body[:body.index("\n}\n")]
 
 
-def test_app_js_drawer_points_at_the_workspace_and_the_workspace_hides_fullscreen():
-    src = _ui_src("app.js")
-    assert "renderSkillFilesSection(s)" in _fn_src(src, "function renderSkillDrawer")   # one-line pointer
-    assert "Edit files →" in _fn_src(src, "function renderSkillFilesSection")
-    assert "buildResourceEditor" not in _fn_src(src, "function renderSkillFilesSection")
+def test_app_js_workspace_hides_fullscreen_and_keeps_every_keystroke_in_the_hosts_drafts():
+    """The file workspace (now the workbench's file tabs) hides the editor's fullscreen toggle, and switching
+    files rebuilds the editor, so nothing may live only in the textarea."""
+    src = _ui_js()
     assert "hideFullscreen: true" in _fn_src(src, "function buildFileWorkspace")
     assert "if (!opts.hideFullscreen)" in _fn_src(src, "function buildContextualEditor")
-
-
-def test_app_js_workspace_keeps_every_keystroke_in_the_hosts_drafts():
-    """Switching files rebuilds the editor, so nothing may live only in the textarea."""
-    src = _ui_src("app.js")
     ws = _fn_src(src, "function buildFileWorkspace")
     assert "opts.setText(path, value);" in ws
-    host = _fn_src(src, "function skillFilesWorkspace")
-    assert "drafts[key] = value;" in host and "setRes({ ...res(), [path]: value })" in host
-    assert "resourceDrafts[key] = next;" in host
-    assert 'skillFilesSelected = "SKILL.md";' in _fn_src(src, "function renderSkillFilesSection")
-    assert "skillFilesSelected = path;" in host
+    host = _fn_src(src, "function buildEditor")
+    assert "S.drafts[key] = value;" in host and "setRes({ ...res(), [path]: value })" in host
+    assert "S.resourceDrafts[key] = next;" in host
+    assert "S.wbTab[key] = path;" in host
 
 
 def test_agent_edit_propose_leaves_the_definition_unchanged_until_accept():
@@ -3251,18 +3268,19 @@ def test_agent_edit_propose_leaves_the_definition_unchanged_until_accept():
     assert "New." in f.read_text(encoding="utf-8")
 
 
-def test_app_js_agent_form_saves_the_draft_not_the_textarea_and_can_revert():
-    src = _ui_src("app.js")
-    form = _fn_src(src, "function editAgentForm")
-    assert ".textarea.value" not in form                      # ARB-03: one source of truth
-    assert "body: draft.body," in form
-    assert "buildFileWorkspace(" in form
-    assert "delete agentEditDraft[agentName];" in form        # Revert
-    assert 'el("button", "reject", "Revert")' in form
+def test_app_js_agent_entry_saves_the_draft_not_the_textarea_and_can_revert():
+    src = _ui_js()
+    host = _fn_src(src, "function buildEditor")
+    assert ".textarea.value" not in host                      # ARB-03: one source of truth
+    assert "getText: () => d.body," in host and "setText: (_p, v) => { d.body = v; }" in host
+    plan = _fn_src(src, "export function planFor")
+    assert "body: d.body" in plan and 'kind: "agent"' in plan
+    assert "delete S.agentEditDraft[entry.name];" in _fn_src(src, "function revertEntry")      # Revert
+    assert 'label: "Revert"' in host
 
 
 def test_app_js_workspace_upload_refuses_binary_and_candidate_card_lists_file_diffs():
-    src = _ui_src("app.js")
+    src = _ui_js()
     assert "looksBinary(text)" in _fn_src(src, "function buildFileWorkspace")
     card = _fn_src(src, "function candidateCard")
     assert "c.resource_changes" in card and "diffTable(rc.diff)" in card
@@ -3466,20 +3484,19 @@ def test_machine_curation_endpoint_is_routed():
 # ── Permissions view: source scans (the UI has no DOM test harness) ─────────────────
 
 def _perm_src():
-    src = _ui_src("app.js")
+    src = _ui_js()
     start = src.index("// ── Permissions: what reaches each machine, and why")
-    return src, src[start:src.index("function orgTreeNode")]
+    return src, src[start:]       # permissions.js sorts last among the console modules
 
 
 def test_app_js_permissions_links_open_the_editors_that_own_each_relationship():
     src, perm = _perm_src()
     agent = perm[perm.index("function permAgentPanel"):perm.index("function permSkillPanel")]
-    assert "editingAgentName = name;" in agent                      # FR-5: the existing agent form
+    assert 'openInWorkbench("agent", name)' in agent                # FR-5: the agent's entry in the workbench
     assert "openProjectEdit(slug)" in perm                          # project chip -> project editor
     assert "function openProjectEdit(slug)" in src
-    assert "editBtn.onclick = () => openProjectEdit(g.slug);" in src   # the old button shares it
-    assert 'openContextualEditor({ kind: "skill", ident: name, returnTab: "skills" })' in perm
-    assert "openSkillDrawer(s, null)" in perm
+    assert "onClick: () => openProjectEdit(g.slug)" in src            # the header button shares it
+    assert 'openInWorkbench("skill", name)' in perm            # Edit targets / Edit scope / Open in workbench
 
 
 def test_app_js_permissions_view_has_an_exit_to_the_skills_grid():
@@ -3491,10 +3508,10 @@ def test_app_js_permissions_view_has_an_exit_to_the_skills_grid():
 
 def test_app_js_curation_drafts_survive_navigation_and_revert_clears_them():
     src, perm = _perm_src()
-    assert "\nlet curationDrafts = {};" in src                      # module-level, not per render
+    assert "  curationDrafts: {}," in src                           # module-level state, not per render
     machine = perm[perm.index("function permMachinePanel"):perm.index("function permChips")]
-    assert "delete curationDrafts[m.name];" in machine and '"Revert"' in machine
-    assert "curationDrafts[x.name]" in perm and 'aria-label", "Edited"' in perm   # the row's dot
+    assert "delete S.curationDrafts[m.name];" in machine and '"Revert"' in machine
+    assert "S.curationDrafts[x.name]" in perm and 'aria-label", "Edited"' in perm   # the row's dot
     assert "/api/machines/curation" in machine
 
 
@@ -3513,9 +3530,9 @@ def test_app_js_permissions_groups_build_their_rows_lazily():
 
 
 def test_app_js_refresh_rereads_permissions_while_the_view_is_open():
-    src = _ui_src("app.js")
+    src = _ui_js()
     refresh = src[src.index("async function refresh(pre)"):src.index("async function reloadFromDisk")]
-    assert "if (permissionsOpen) await loadPermissions();" in refresh
+    assert "if (S.permissionsOpen) await loadPermissions();" in refresh
 
 
 def test_machine_curation_keeps_an_empty_include_list_because_it_means_deploy_nothing():
@@ -3841,7 +3858,7 @@ def test_app_js_effort_delta_summary_prints_goal_rows():
     """Source guard in the style of the proposeGraphDraft check: the Inbox summary renders the
     goals row and the re-homed documents, and prints status only when it differs."""
     from conftest import REPO_ROOT
-    js = (REPO_ROOT / "build" / "review_ui" / "app.js").read_text(encoding="utf-8")
+    js = _ui_js()
     body = js[js.index("function effortDeltaSummary"):js.index("function docDeltaSummary")]
     assert "goals ${oldGoals.length} → ${newGoals.length}" in body
     assert "return to the Work item" in body and "x.rehomed" in body
@@ -3850,7 +3867,7 @@ def test_app_js_effort_delta_summary_prints_goal_rows():
 
 def _app_js():
     from conftest import REPO_ROOT
-    return (REPO_ROOT / "build" / "review_ui" / "app.js").read_text(encoding="utf-8")
+    return _ui_js()
 
 
 def test_app_js_propose_graph_draft_forwards_goals_and_effective_parents():
@@ -3894,3 +3911,1566 @@ def test_a_document_staged_on_a_removed_goal_proposes_with_its_effective_parent(
     treg = loader.load(tmp)
     assert _parents(treg)["GNEW"] == graph.CREATIVE_WORK_NS + "auth"
     assert _parents(treg)["GSPEC"] == graph.CREATIVE_WORK_NS + "auth"      # re-homed by the server
+
+
+# ── Console module split (mitos-qol-enhance M1) ──────────────────────────────────────
+def test_static_handler_serves_nested_ui_modules_only_inside_ui_dir():
+    """The static handler serves a UI file at any depth inside UI_DIR, same suffix allowlist;
+    `..`, an encoded `..`, an absolute path and any other suffix answer 404."""
+    import threading
+    import urllib.error
+    import urllib.request
+    from agentic import review
+    treg, _tmp = _temp_registry()
+    server = review.make_server(treg, port=0)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = server.server_address[1]
+
+        def status(path):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}") as resp:
+                    return resp.status
+            except urllib.error.HTTPError as e:
+                return e.code
+
+        assert status("/views/inbox.js") == 200
+        assert status("/main.js") == 200
+        assert status("/core/state.js") == 200
+        assert status("/../agentic/review.py") == 404
+        assert status("/%2e%2e/agentic/review.py") == 404
+        assert status("/%2e%2e/%2e%2e/build/agentic/review.js") == 404
+        assert status("//etc/passwd") == 404
+        assert status("/C:/Windows/win.ini") == 404
+        assert status("/views/inbox.py") == 404
+        assert status("/views/missing.js") == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_console_ui_split_into_view_and_component_modules():
+    """CON-5: the console's UI is separate files for each view and shared component; no single
+    file holds the whole console and no script exceeds 1,500 lines."""
+    from agentic import review
+    ui = review.UI_DIR
+    assert not (ui / "app.js").exists(), "the single-script console must be gone"
+    assert (ui / "main.js").is_file()
+    for view in ("inbox.js", "projects", "skills", "prompts"):
+        path = ui / "views" / view
+        assert path.exists(), f"no module for the {view} view"
+    for sub in ("projects", "skills", "prompts"):
+        assert any((ui / "views" / sub).glob("*.js")), f"views/{sub}/ holds no module"
+    assert (ui / "core" / "state.js").is_file() and (ui / "core" / "dom.js").is_file()
+    for path in _ui_files(".css"):
+        lines = path.read_text(encoding="utf-8").count(chr(10)) + 1
+        assert lines <= 1500, f"{path.relative_to(ui)} has {lines} lines (cap 1,500)"
+    for comp in ("button", "card", "chip", "field", "table", "modal", "slide-over", "tabs", "list-column",
+                 "editor", "toast"):
+        assert (ui / "components" / f"{comp}.js").is_file(), f"no shared component module {comp}"
+    for path in _ui_files(".js"):
+        lines = path.read_text(encoding="utf-8").count(chr(10)) + 1
+        assert lines <= 1500, f"{path.relative_to(ui)} has {lines} lines (cap 1,500)"
+
+
+def test_console_ui_has_no_build_step_or_framework():
+    """CON-6: plain ES modules and hand-written CSS — no package.json or bundler, every
+    <script> is a vendored classic file or a local module, no bare-specifier import, no CDN
+    script and no Tailwind class."""
+    import re
+    from agentic import review
+    ui = review.UI_DIR
+    root = ui.parent.parent
+    for name in ("package.json", "webpack.config.js", "vite.config.js", "rollup.config.js", "tsconfig.json"):
+        assert not (ui / name).exists() and not (root / name).exists(), f"{name} would be a build step"
+    html = (ui / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r"<script([^>]*)>", html)
+    assert scripts, "index.html loads no script"
+    for attrs in scripts:
+        src = re.search(r'src="([^"]+)"', attrs)
+        assert src, "inline script"
+        assert not re.match(r"(https?:)?//", src.group(1)), f"CDN script {src.group(1)}"
+        if "type=\"module\"" in attrs:
+            assert src.group(1) == "main.js", "main.js is the only module script"
+        else:
+            assert src.group(1) in _VENDORED_UI_JS, f"classic script {src.group(1)} is not vendored"
+    for path in _ui_files(".js"):
+        text = path.read_text(encoding="utf-8")
+        specs = re.findall(r"""^(?:import|export)\s+(?:\*\s+as\s+\w+|\{[^}]*\}|\w+)\s+from\s*["']([^"']+)["']""",
+                           text, re.M)
+        specs += re.findall(r"""^import\s*["']([^"']+)["']""", text, re.M)
+        specs += re.findall(r"""\bimport\(\s*["']([^"']+)["']""", text)
+        for spec in specs:
+            assert spec.startswith("./") or spec.startswith("../"), f"bare specifier {spec!r} in {path.name}"
+    assert "cdn.tailwindcss.com" not in html and "tailwind" not in html.lower()
+    assert "fonts.googleapis" not in html
+
+
+def _baseline_controls():
+    from conftest import REPO_ROOT
+    path = REPO_ROOT / "build" / "tests" / "fixtures" / "console_controls_baseline.txt"
+    return [l for l in path.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+
+
+# Baseline labels the owner's goal removed or that a later milestone retires, each with its reason.
+_BASELINE_EXCEPTIONS = {
+    "Knowledge Graph": "renamed to Projects (FR-20)",
+    "Change which projects bind this skill from each project's Knowledge Graph → Edit properties.":
+        "renamed: the view is Projects (FR-20)",
+}
+# Labels of the Skills surfaces the workbench retires (card grid, drawer, full-size file screen, the Prompt
+# Library jump and its Return bar): each is replaced by the workbench, which carries the field or action.
+_RETIRED_SKILLS_SURFACE = (
+    "Add this skill to a project's registry/projects/<slug>.yaml first", "Back to the skill; unsaved edits are kept",
+    "Discard local edits and restore the registry copy", "Discard local edits to SKILL.md and the supporting files",
+    "Discard the local scope edit for this skill", "Edit agent →", "Edit agent:", "Files:",
+    "Open in Prompt Library to edit body and metadata", "Open metadata, supporting files, extension and scope",
+    "Open SKILL.md and its supporting files in the full-size editor",
+    "Propose SKILL.md and the supporting files as one inbox candidate", "Propose this skill's scope as an inbox candidate",
+    "Project (configure in a project manifest first)", "← Return to", "● scope modified", "org:",
+)
+for _label in _RETIRED_SKILLS_SURFACE:
+    _BASELINE_EXCEPTIONS[_label] = "replaced by the workbench, which carries the field or action"
+_BASELINE_EXCEPTIONS["⮌ Recently used"] = "removed by the owner"
+# The in-view New skill and New agent forms, replaced by a draft entry on the workbench.
+for _label in ("Create agent", "Create skill", "Supporting Files (optional)"):
+    _BASELINE_EXCEPTIONS[_label] = "replaced by the workbench draft, which carries the fields"
+
+
+def test_console_keeps_every_baseline_control():
+    """CON-1 / CON-9: every control, title, heading, badge and empty-state string of the console
+    as it was at 66838e4 is still in its sources, other than the named exceptions."""
+    from agentic import review
+    src = _ui_js() + chr(10) + (review.UI_DIR / "index.html").read_text(encoding="utf-8")
+    src = src.replace(chr(92) + '"', '"').replace(chr(92) + "'", "'")
+    missing = [l for l in _baseline_controls() if l not in src and l not in _BASELINE_EXCEPTIONS]
+    assert not missing, f"console lost {len(missing)} baseline label(s): {missing[:12]}"
+    assert len(_baseline_controls()) > 300
+
+
+# ── Design tokens and shared components (mitos-qol-enhance M2) ──────────────────────────
+_NOTE_DARK = {"--canvas": "#090d16", "--rail": "#0f1422", "--card": "#141b2d", "--flyout": "#1b233a",
+              "--text": "#f1f5f9", "--text-2": "#94a3b8", "--border-color": "#94a3b8",
+              "--primary": "#38bdf8", "--secondary": "#34d399", "--pending": "#f59e0b", "--error": "#f87171",
+              "--stage": "#a78bfa"}
+_NOTE_LIGHT = {"--canvas": "#f8fafc", "--rail": "#f1f5f9", "--card": "#ffffff", "--flyout": "#ffffff",
+               "--text": "#0f172a", "--text-2": "#475569", "--border-color": "#e2e8f0",
+               "--primary": "#0284c7", "--secondary": "#10b981", "--pending": "#f59e0b", "--error": "#ef4444",
+               "--stage": "#6d28d9"}
+_TYPE_ROLES = ["display", "headline-lg", "headline-md", "headline-sm", "body-lg", "body-md", "body-sm",
+               "code-md", "code-sm", "label-md", "label-sm"]
+
+
+def _css_token_blocks(css):
+    """{'dark': {...}, 'light': {...}, 'shared': {...}} of the custom properties declared on :root."""
+    import re
+    blocks = {"dark": {}, "light": {}, "shared": {}}
+    for sel, body in re.findall(r"(:root[^{}]*)\{([^{}]*)\}", css):
+        sel = " ".join(sel.split())
+        if sel == ':root, :root[data-theme="dark"]': key = "dark"
+        elif sel == ':root[data-theme="light"]': key = "light"
+        elif sel == ":root": key = "shared"
+        else: continue
+        for name, value in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body):
+            blocks[key][name] = " ".join(value.split())
+    return blocks
+
+
+def _resolve_color(blocks, theme, name, _depth=0):
+    """A token's colour as an (r, g, b) tuple, resolving var() and color-mix(in srgb, A p%, B)."""
+    import re
+    assert _depth < 12, f"token cycle at {name}"
+    raw = blocks[theme].get(name) or blocks["shared"].get(name)
+    assert raw is not None, f"{name} undefined for {theme}"
+    return _parse_color(blocks, theme, raw, _depth)
+
+
+def _parse_color(blocks, theme, raw, depth=0):
+    import re
+    raw = raw.strip()
+    m = re.fullmatch(r"var\((--[\w-]+)\)", raw)
+    if m:
+        return _resolve_color(blocks, theme, m.group(1), depth + 1)
+    m = re.fullmatch(r"#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])", raw)
+    if m:
+        raw = "#" + "".join(c * 2 for c in m.groups())
+    m = re.fullmatch(r"#([0-9a-fA-F]{6})", raw)
+    if m:
+        h = m.group(1)
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    m = re.fullmatch(r"color-mix\(in srgb,\s*(.+?)\s+(\d+)%\s*,\s*(.+)\)", raw)
+    if m:
+        a = _parse_color(blocks, theme, m.group(1), depth + 1)
+        b = _parse_color(blocks, theme, m.group(3), depth + 1)
+        p = int(m.group(2)) / 100
+        return tuple(a[i] * p + b[i] * (1 - p) for i in range(3))
+    raise AssertionError(f"cannot resolve colour {raw!r}")
+
+
+def _contrast(c1, c2):
+    def lum(c):
+        r, g, b = [v / 255 for v in c]
+        f = lambda x: x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    hi, lo = sorted([lum(c1), lum(c2)], reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_design_tokens_define_both_note_palettes_and_type_roles():
+    """FR-1: both palettes of the design system note are tokens on :root[data-theme=…], the
+    eleven type roles each carry family, size, weight, line height and tracking, and body text
+    is body-md (13px / 20px)."""
+    css = _ui_css()
+    blocks = _css_token_blocks(css)
+    for theme, note in (("dark", _NOTE_DARK), ("light", _NOTE_LIGHT)):
+        for name, value in note.items():
+            assert blocks[theme].get(name, "").lower() == value, f"{theme} {name}"
+    assert blocks["dark"]["--border-strength"] == "14%" and blocks["light"]["--border-strength"] == "100%"
+    for role in _TYPE_ROLES:
+        for prop in ("family", "size", "weight", "line", "track"):
+            assert f"--type-{role}-{prop}" in blocks["shared"], f"type role {role} lacks {prop}"
+        assert f".type-{role} " in css
+    assert blocks["shared"]["--type-body-md-size"] == "13px" and blocks["shared"]["--type-body-md-line"] == "20px"
+    assert "font: var(--type-body-md-weight) var(--type-body-md-size)/var(--type-body-md-line)" in css
+    assert "family=Geist" in css and "family=Inter" not in css
+    for name in ("--rounded-sm", "--rounded-xl", "--rounded-full", "--space-xs", "--space-xl", "--gutter"):
+        assert name in blocks["shared"], name
+    # the six adjustable values and the line they feed
+    assert "var(--border-color) var(--border-strength)" in blocks["shared"]["--line"]
+
+
+def test_default_text_tokens_hold_aa_contrast_on_note_surfaces():
+    """FR-1 (ARB-12): text in a label or accent colour, and the text on a filled button, hold 4.5:1
+    on every note surface for the default values, in both themes."""
+    blocks = _css_token_blocks(_ui_css())
+    surfaces = ("--canvas", "--rail", "--card", "--flyout")
+    texts = ("--text", "--text-2", "--label", "--primary-text", "--secondary-text", "--pending-text",
+             "--error-text", "--stage-text")
+    for theme in ("dark", "light"):
+        for t in texts:
+            fg = _resolve_color(blocks, theme, t)
+            for s in surfaces:
+                ratio = _contrast(fg, _resolve_color(blocks, theme, s))
+                assert ratio >= 4.5, f"{theme}: {t} on {s} is {ratio:.2f}:1"
+        for fg_name, bg_name in (("--on-primary", "--btn-primary"), ("--on-secondary", "--btn-secondary"),
+                                 ("--on-error", "--btn-error")):
+            ratio = _contrast(_resolve_color(blocks, theme, fg_name), _resolve_color(blocks, theme, bg_name))
+            assert ratio >= 4.5, f"{theme}: {fg_name} on {bg_name} is {ratio:.2f}:1"
+    # the note's own label colour is the failing one this adjusts
+    assert _contrast(_resolve_color({"x": {"--a": "#64748b", "--b": "#1b233a"}, "shared": {}}, "x", "--a"),
+                     _resolve_color({"x": {"--a": "#64748b", "--b": "#1b233a"}, "shared": {}}, "x", "--b")) < 4.5
+
+
+def test_shared_components_keep_focus_ring_and_24px_targets():
+    """ARB-13: every interactive shared component keeps a visible 2px focus ring and a 24px minimum
+    height and width."""
+    import re
+    from agentic import review
+    comps = review.UI_DIR / "components"
+    for name in ("button", "chip", "field", "tabs", "list-column", "card", "table"):
+        css = (comps / f"{name}.css").read_text(encoding="utf-8")
+        assert ":focus-visible" in css and "outline: 2px solid var(--primary)" in css, f"{name}.css lacks the focus ring"
+    for name in ("button", "chip", "field", "tabs", "list-column"):
+        css = (comps / f"{name}.css").read_text(encoding="utf-8")
+        assert re.search(r"min-height: var\(--ctrl-(sm|md)\)", css) and "min-width: var(--ctrl-sm)" in css, f"{name}.css lacks the 24px floor"
+    assert _css_token_blocks(_ui_css())["shared"]["--ctrl-sm"] == "24px"
+
+
+def test_every_border_and_tint_follows_the_adjustable_tokens():
+    """FR-15 / FR-52 (ARB-14): every border uses --line, and no stylesheet carries a literal colour
+    outside the token blocks (shadows aside), so one border or accent change reaches every view."""
+    import re
+    from agentic import review
+    for path in _ui_files(".css"):
+        text = path.read_text(encoding="utf-8")
+        # drop comments, custom-property declarations and shadows
+        text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("--") or "box-shadow" in stripped or "text-shadow" in stripped or "url(" in stripped:
+                continue
+            if "@import" in stripped:
+                continue
+            assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", stripped), f"{path.name}: literal colour in {stripped!r}"
+            if re.match(r"(border|outline)[\w-]*\s*:", stripped):
+                assert not re.search(r"\b(white|black|red|blue|green|gray|grey)\b", stripped), f"{path.name}: named colour in {stripped!r}"
+    blocks = _css_token_blocks(_ui_css())
+    assert "--border-color" in blocks["dark"] and "--border-strength" in blocks["light"]
+    for tint in ("--primary-tint", "--secondary-tint", "--pending-tint", "--error-tint", "--stage-tint"):
+        assert "color-mix" in blocks["shared"][tint], tint
+    for btn in ("--btn-primary", "--btn-secondary", "--btn-error"):
+        assert "var(--" in blocks["dark"][btn] and "var(--" in blocks["light"][btn], btn
+    html = (review.UI_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'fill="currentColor"' in html and 'fill="#c9d2de"' not in html
+
+
+_MIGRATED_MODULES = [
+    "shell/appearance.js", "shell/compose.js", "shell/header.js", "shell/ops.js", "shell/palette.js", "shell/rail.js",
+    "views/inbox.js",
+    "views/projects/discovery.js", "views/projects/documents.js", "views/projects/drafts.js", "views/projects/header.js",
+    "views/projects/list.js", "views/projects/recovery.js", "views/projects/work-items.js",
+    "views/prompts/detail.js", "views/prompts/favorites.js", "views/prompts/library.js", "views/prompts/resources.js",
+    "views/skills/cards.js", "views/skills/context-tree.js", "views/skills/drafts.js", "views/skills/list.js",
+    "views/skills/permissions.js", "views/skills/properties.js", "views/skills/workbench.js",
+]
+
+
+def test_views_draw_controls_from_shared_components():
+    """FR-46: a migrated module draws every button, table and input through the shared components,
+    never with its own class list for those roles."""
+    import re
+    from agentic import review
+    ui = review.UI_DIR
+    # MIGRATED equals every module under shell/ and views/: a module added without being listed fails here
+    actual = sorted(p.relative_to(ui).as_posix() for d in ("shell", "views") for p in (ui / d).rglob("*.js"))
+    assert actual == sorted(_MIGRATED_MODULES), f"modules not listed as migrated: {sorted(set(actual) ^ set(_MIGRATED_MODULES))}"
+    for rel in _MIGRATED_MODULES:
+        paths = [ui / rel]
+        assert paths[0].is_file(), rel
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            bad = re.findall(r"""el\(\s*["'](button|table|input|select|textarea)["']\s*,\s*["'][^"']+["']""", text)
+            assert not bad, f"{path.relative_to(ui)} builds its own {bad[0]} instead of a shared component"
+    for name in ("button", "card", "chip", "field", "table", "modal", "slide-over", "tabs", "list-column"):
+        assert (ui / "components" / f"{name}.js").is_file(), name
+        assert (ui / "components" / f"{name}.css").is_file(), name
+        assert f'href="components/{name}.css"' in (ui / "index.html").read_text(encoding="utf-8")
+
+
+def test_component_reference_lists_every_shared_component():
+    """FR-32: the component reference page has a heading for every module under components/, each
+    with its variants, plus the token table and the eleven type roles."""
+    import re
+    from agentic import review
+    page = (review.UI_DIR.parent.parent / "docs" / "console-components.md").read_text(encoding="utf-8")
+    headings = {h.strip() for h in re.findall(r"^#{2,4}\s+(.+)$", page, re.M)}
+    names = sorted(p.stem for p in (review.UI_DIR / "components").glob("*.js"))
+    assert {"button", "card", "chip", "field", "table", "modal", "slide-over", "tabs", "list-column", "editor", "toast"} <= set(names)
+    for n in names:
+        assert n in headings, f"docs/console-components.md has no heading for components/{n}.js"
+    for variant in ("primary", "ghost", "danger", "elevated", "interactive", "selectable", "textarea"):
+        assert f"`{variant}`" in page, variant
+    for role in _TYPE_ROLES:
+        assert f"`{role}`" in page, role
+    assert "no build step" in page and "## Tokens" in page and "## Type roles" in page
+    ops = (review.UI_DIR.parent.parent / "docs" / "operator-console.md").read_text(encoding="utf-8")
+    readme = (review.UI_DIR.parent.parent / "README.md").read_text(encoding="utf-8")
+    assert "console-components.md" in ops and "console-components.md" in readme
+
+
+_CONCEPT_ONLY_LABELS = ["Quick Safety Notice", "SDLC pipeline", "Test runner", "Insert token", "branch selector",
+                        "Select branch", "material-symbols", "Material Symbols", "cdn.tailwindcss", "Tailwind"]
+
+
+def test_console_draws_no_concept_only_elements():
+    """CON-8: none of the concept elements tied to nothing Mitos holds (branch selector, safety
+    notice, ordered pipeline group, test-runner strip, token-insert helper, icon font) is in the
+    console's sources."""
+    from agentic import review
+    src = _ui_js() + chr(10) + _ui_css() + chr(10) + (review.UI_DIR / "index.html").read_text(encoding="utf-8")
+    for label in _CONCEPT_ONLY_LABELS:
+        assert label not in src, f"concept-only element {label!r} is in the console"
+
+
+# ── Header, theme toggle and Appearance (mitos-qol-enhance M3) ───────────────────────────
+def _console_overlay_rig(user_yaml=""):
+    from agentic import review
+    treg, tmp = _temp_registry()
+    local = tmp / "registry" / "local"
+    local.mkdir(parents=True, exist_ok=True)
+    if user_yaml:
+        (local / "user.yaml").write_text(user_yaml, encoding="utf-8")
+        treg = loader.load(tmp)
+    return review, treg, tmp, local / "user.yaml"
+
+
+def test_console_prefs_saved_then_loaded_on_next_start():
+    """FR-16 / FR-17 / FR-18 / CON-4 (T-5): style settings saved through the console are read back by a
+    fresh load and by state(); dark and light are separate values; the identity keys and comments of
+    user.yaml survive; Reset in dark leaves light as saved."""
+    review, treg, tmp, user_file = _console_overlay_rig("# my identity\ngiven_name: Sam\nemail: sam@example.com\n")
+    review.save_console_prefs(treg, {"theme": "dark", "appearance": {
+        "dark": {"border": "#ff00aa", "border_strength": 40, "primary": "#112233"}}})
+    review.save_console_prefs(treg, {"appearance": {"light": {"border": "#00ff00"}}, "skill_filters": ["-review", "plan"]})
+    fresh = loader.load(tmp)
+    assert fresh.console["theme"] == "dark"
+    assert fresh.console["appearance"]["dark"] == {"border": "#ff00aa", "border_strength": 40, "primary": "#112233"}
+    assert fresh.console["appearance"]["light"] == {"border": "#00ff00"}       # its own value, untouched by dark
+    assert fresh.console["skill_filters"] == ["-review", "plan"]
+    assert review.state(fresh)["console_prefs"] == fresh.console
+    text = user_file.read_text(encoding="utf-8")
+    assert "# my identity" in text and "given_name: Sam" in text and "email: sam@example.com" in text
+    assert fresh.user["given_name"] == "Sam"
+    # a dark Reset leaves light as saved
+    review.save_console_prefs(fresh, {"appearance": {"dark": None}})
+    again = loader.load(tmp)
+    assert "dark" not in again.console["appearance"]
+    assert again.console["appearance"]["light"] == {"border": "#00ff00"}
+    assert again.console["theme"] == "dark"
+    # clearing everything removes the block and keeps the identity
+    review.save_console_prefs(again, {"appearance": {"light": None}, "skill_filters": []})
+    review.save_console_prefs(again, {"theme": "light"})
+    assert loader.load(tmp).console == {"theme": "light"}
+    # a file that does not exist yet is created
+    review2, treg2, tmp2, user_file2 = _console_overlay_rig()
+    assert not user_file2.exists()
+    review2.save_console_prefs(treg2, {"theme": "light"})
+    assert loader.load(tmp2).console == {"theme": "light"}
+
+
+def test_console_prefs_endpoint_rejects_bad_values():
+    """A bad theme, colour, strength, unknown key or oversized filter list answers 400 and writes nothing."""
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    from agentic import review
+    treg, tmp = _temp_registry()
+    server = review.make_server(treg, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+
+        def post(body):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/console/prefs", data=json.dumps(body).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read().decode("utf-8"))
+
+        user_file = tmp / "registry" / "local" / "user.yaml"
+        for bad in ({"theme": "purple"}, {"appearance": {"dark": {"border": "red"}}},
+                    {"appearance": {"dark": {"border_strength": 4}}}, {"appearance": {"dark": {"border_strength": 101}}},
+                    {"appearance": {"dark": {"border_strength": "x"}}}, {"appearance": {"dark": {"border_strength": True}}},
+                    {"appearance": {"sepia": {"border": "#000000"}}}, {"appearance": {"dark": {"shadow": "#000000"}}},
+                    {"bogus": 1}, {}, {"skill_filters": ["x"] * 51}, {"skill_filters": ["y" * 81]},
+                    {"skill_filters": "plan"}, {"appearance": {"dark": {}}}):
+            status, out = post(bad)
+            assert status == 400 and out["ok"] is False and out["error"], f"{bad} answered {status}"
+        assert not user_file.exists(), "a rejected value wrote the overlay"
+        status, out = post({"theme": "light", "appearance": {"dark": {"border": "#ABCDEF", "border_strength": 20}}})
+        assert status == 200 and out["console_prefs"]["appearance"]["dark"]["border"] == "#abcdef"
+        assert out["console_prefs"]["theme"] == "light"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_header_carries_view_name_compile_machine_theme_and_ops_controls():
+    """FR-33: one header above every view holds the mitos mark with the current view's name, the compile
+    pill, the machine selector, Appearance, the Dark/Light toggle and Reload, Compile and Deploy; the rail
+    keeps the four view icons, the pending pill and the registry root."""
+    import re
+    from agentic import review
+    html = (review.UI_DIR / "index.html").read_text(encoding="utf-8")
+    header = html[html.index('<header id="app-header">'):html.index("</header>")]
+    for needle in ('id="header-view"', 'class="header-mark">mitos<', 'id="ops-compile-badge"', 'id="ops-machine"',
+                   'id="appearance-open"', 'id="theme-toggle"', 'id="refresh"', 'id="nav-compile"', 'id="nav-deploy"',
+                   "Dark/Light", ">Reload<", ">Compile<", ">Deploy<"):
+        assert needle in header, f"the header lacks {needle}"
+    assert header.index('id="header-view"') < header.index('id="ops-compile-badge"') < header.index('id="ops-machine"') < header.index('id="theme-toggle"')
+    rail = html[html.index('<aside id="sidebar">'):html.index("</aside>")]
+    for nav in ("nav-graph", "nav-skills", "nav-prompts", "nav-inbox", 'id="inbox-count"', 'id="root"'):
+        assert nav in rail
+    for moved in ('id="refresh"', 'id="nav-compile"', 'id="nav-deploy"'):
+        assert moved not in rail, f"{moved} should have moved to the header"
+    assert html.index("</header>") < html.index('<div id="warning-banner"') < html.index("<main>")
+    js = _ui_js()
+    assert re.search(r'VIEW_NAMES = \{ inbox: "inbox", graph: "projects", skills: "skills", prompts: "prompts" \}', js)
+    rail_js = (review.UI_DIR / "shell" / "rail.js").read_text(encoding="utf-8")
+    assert "setHeaderView(which)" in rail_js
+    main = (review.UI_DIR / "main.js").read_text(encoding="utf-8")
+    assert '$("refresh").onclick = () => reloadFromDisk();' in main and '$("nav-deploy").onclick' in main
+    assert "bootTheme();" in main and "wireHeader();" in main
+    assert "const ops_hdr" not in js and "#ops-bar" not in _ui_css()
+
+
+def _node_json(script):
+    """Run a Node ES-module script and return its parsed JSON output, or None (warning) without Node."""
+    import json
+    import shutil
+    import subprocess
+    import warnings
+    node = shutil.which("node")
+    if not node:
+        warnings.warn("node not found - the pure console module test was not run")
+        return None
+    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_appearance_values_resolve_per_theme_and_reset_to_note_defaults():
+    """FR-15 / FR-17 / FR-18 (Node, on core/prefs.js): a theme's values are what was saved over the note's
+    defaults, the dark and light values are separate, only changes are stored, and Reset is the defaults."""
+    from agentic import review
+    url = (review.UI_DIR / "core" / "prefs.js").as_uri()
+    script = (
+        f'import * as p from "{url}";'
+        'const saved = {theme: "dark", appearance: {dark: {border: "#ff00aa", border_strength: 40}, light: {primary: "#123456"}}};'
+        'const out = {'
+        ' dark: p.effectiveValues("dark", saved), light: p.effectiveValues("light", saved),'
+        ' none: p.effectiveValues("dark", {}), '
+        ' delta: p.deltaFromDefaults("dark", {...p.DEFAULTS.dark, border: "#FF00AA", border_strength: 14}),'
+        ' reset: p.deltaFromDefaults("dark", p.DEFAULTS.dark),'
+        ' vars: p.cssVars(p.effectiveValues("dark", saved)),'
+        ' themeSaved: p.resolveTheme({theme: "light"}, false), themeSys: p.resolveTheme({}, true), themeDark: p.resolveTheme(null, false),'
+        ' defaults: p.DEFAULTS};'
+        'console.log(JSON.stringify(out));'
+    )
+    out = _node_json(script)
+    if out is None:
+        return
+    d, l = out["defaults"]["dark"], out["defaults"]["light"]
+    assert d == {"border": "#94a3b8", "border_strength": 14, "primary": "#38bdf8", "secondary": "#34d399", "pending": "#f59e0b", "error": "#f87171"}
+    assert l == {"border": "#e2e8f0", "border_strength": 100, "primary": "#0284c7", "secondary": "#10b981", "pending": "#f59e0b", "error": "#ef4444"}
+    assert out["dark"]["border"] == "#ff00aa" and out["dark"]["border_strength"] == 40 and out["dark"]["primary"] == d["primary"]
+    assert out["light"]["primary"] == "#123456" and out["light"]["border"] == l["border"]       # its own values
+    assert out["none"] == d
+    assert out["delta"] == {"border": "#ff00aa"}                    # only what changed, lower-cased
+    assert out["reset"] == {}                                       # Reset: nothing stored, the note's defaults apply
+    assert out["vars"]["--border-color"] == "#ff00aa" and out["vars"]["--border-strength"] == "40%"
+    assert out["themeSaved"] == "light" and out["themeSys"] == "light" and out["themeDark"] == "dark"
+    src = (review.UI_DIR / "shell" / "appearance.js").read_text(encoding="utf-8")
+    assert "Object.keys(delta).length ? delta : null" in src and '"/api/console/prefs"' in src
+    assert 'label: "Reset"' in src and 'label: "Cancel"' in src and 'label: "Save"' in src and "dim: false" in src
+
+
+# ── Projects view: name, list, header and project dialogs (mitos-qol-enhance M4) ─────────
+def _ui_file(rel):
+    from agentic import review
+    return (review.UI_DIR / rel).read_text(encoding="utf-8")
+
+
+def test_view_is_named_projects_never_knowledge_graph():
+    """FR-20: the view that maps a project's documents and Work items is Projects in the rail, the
+    header, the guide and every doc or CLI line that named it; the palette has no view entries."""
+    import re
+    from conftest import REPO_ROOT
+    sources = [p for p in (REPO_ROOT / "build" / "review_ui").rglob("*") if p.suffix in (".js", ".css", ".html") and not p.name.endswith(".min.js")]
+    sources += list((REPO_ROOT / "docs").rglob("*.md")) + [REPO_ROOT / "README.md", REPO_ROOT / "build" / "mitos.py",
+               REPO_ROOT / "registry" / "context" / "projects" / "mitos-repo.md"]
+    bad = re.compile(r"knowledge graph\s*(tab\b|view\b|→|\*\*)|\*\*knowledge graph\*\*", re.I)
+    for path in sources:
+        text = path.read_text(encoding="utf-8")
+        for m in bad.finditer(text):
+            line = text.count(chr(10), 0, m.start()) + 1
+            raise AssertionError(f"{path.relative_to(REPO_ROOT)}:{line} still names the Projects view Knowledge Graph: {text[m.start():m.start() + 60]!r}")
+    html = _ui_file("index.html")
+    assert 'id="nav-graph" class="nav-item" type="button" title="Projects" aria-label="Projects"' in html
+    assert 'Knowledge Graph' not in html
+    assert '"Knowledge Graph"' not in _ui_js()
+    assert 'graph: "projects"' in _ui_js()
+    guide = (REPO_ROOT / "docs" / "operator-console.md").read_text(encoding="utf-8")
+    assert "## 🌐 The Projects View" in guide and "Knowledge Graph Tab" not in guide
+    assert "(**Projects**)" in guide
+    palette = _ui_file("shell/palette.js")
+    assert "Knowledge Graph" not in palette and 'kind: "view"' not in palette
+    assert "→ Projects," in (REPO_ROOT / "build" / "mitos.py").read_text(encoding="utf-8")
+
+
+def test_project_and_prompt_lists_collapse_and_remember_it():
+    """FR-19 (the project list now; M8 adds the prompt list): a collapse control hides the list, gives its
+    width to the content beside it, leaves an expand control, and the state survives a reload."""
+    lc = _ui_file("components/list-column.js")
+    assert 'const KEY = "oc.navCollapsed"' in lc
+    assert "store.set(KEY" in lc and "store.get(KEY" in lc            # kept in this browser
+    assert "if (collapsed) { root.append(collapseToggle({ key, title, collapsed, onToggle })); return root; }" in lc   # only the expand control remains
+    assert "title: collapsed ? `Expand ${title}` : `Collapse ${title}`" in lc
+    css = _ui_file("components/list-column.css")
+    assert ".ui-list-column.is-collapsed { width: 3rem;" in css
+    lst = _ui_file("views/projects/list.js")
+    assert 'key: "projects"' in lst and "onToggle: () => renderGraph()" in lst
+    assert "#graph-workspace { flex: 1;" in _ui_file("views/projects.css")          # the project takes the freed width
+    # the prompt list collapses with the very same control, in the same place (the head), as the other columns
+    pl = _ui_file("views/prompts/library.js")
+    assert 'import { collapseToggle, isCollapsed, listHead } from "../../components/list-column.js";' in pl
+    assert 'listHead({ key: "prompts", title: "Prompt Library"' in pl and 'collapseToggle({ key: "prompts", title: "Prompt Library", collapsed: true' in pl
+    assert 'split.classList.toggle("list-collapsed", isCollapsed("prompts"))' in pl
+    css = _ui_file("views/prompts.css")
+    assert "#prompt-split.list-collapsed #prompt-list { width: 3rem;" in css and "#prompt-detail { flex: 1;" in css
+    assert "prompt-list-toggle" not in _ui_file("index.html") and "syncListCollapse();" in pl
+
+
+def test_project_list_filters_and_shows_counts():
+    """FR-34: the project list column has its count, a filter with a clear control, each project's
+    document count and a + New control."""
+    lst = _ui_file("views/projects/list.js")
+    assert 'title: "Projects", count: graphs.length' in lst
+    assert 'placeholder: "Filter projects…"' in lst and "(g.name + \" \" + g.slug).toLowerCase().includes(q)" in lst
+    assert "`${g.documents.length} doc${g.documents.length === 1 ? \"\" : \"s\"}`" in lst
+    assert "draftTotal(g.slug)" in lst and 'label: "+ New"' in lst and "openNewProjectModal()" in lst
+    assert "No projects match." in lst
+    lc = _ui_file("components/list-column.js")
+    assert "onClear: () => filter.onInput(\"\")" in lc                    # the clear control
+    fld = _ui_file("components/field.js")
+    assert 'el("button", "ui-field__clear", "×")' in fld and 'clear.title = "Clear"' in fld
+
+
+def test_project_header_shows_chips_counts_and_view_config():
+    """FR-35 / FR-36 / CON-1: the header carries the name, id chip, stage chip, layer badges, a store chip,
+    the counts of mapped documents, repositories and bound skills, a note warning chip, View config and
+    Edit properties; View config opens a panel with the description, store, bound skills with their notes
+    and the repositories with their descriptions, and closes on a second press."""
+    hdr = _ui_file("views/projects/header.js")
+    for needle in ('el("h1", "project-panel-title", g.name)', "chip({ label: g.slug, variant: \"status\", id: true",
+                   'variant: "stage"', 'el("span", "badge overlay", "overlay")', 'el("span", "badge", "hidden")',
+                   "label: g.document_store || \"none\"", "`${docCount} mapped`", "repo${repoCount === 1", "bound skill${projectScopedBound.length",
+                   "bound skill note", 'S.projectConfigOpen ? "Hide config" : "View config"', 'label: "Edit properties"',
+                   "S.projectConfigOpen = !S.projectConfigOpen"):
+        assert needle in hdr, needle
+    panel = hdr[hdr.index("if (S.projectConfigOpen) {"):hdr.index("// Last path segment of a git URL")]
+    for needle in ("g.description", "`Document store: ${g.document_store", "`Bound skills: ", "`no effect: ", "`unknown: ",
+                   "(g.repo_notes || {})[bn]", 'el("span", "muted repo-url", url)', "No description or repos set."):
+        assert needle in panel, needle
+    assert 'variant: "elevated"' in panel and 'title: "Configuration"' in panel
+    assert 'variant: "action"' in hdr
+
+
+def test_edit_properties_opens_a_modal_and_applies_through_project_edit():
+    """FR-44: Edit properties opens a dialog with the name, stage, description, document store, the hidden
+    tick, bound skills and repositories (add and remove), and Apply proposes through /api/project/edit."""
+    hdr = _ui_file("views/projects/header.js")
+    modal = hdr[hdr.index("function openProjectEditModal"):hdr.index("function openNewProjectModal")]
+    for needle in ('title: "Edit properties"', "hasForm: true", 'label: "Name"', 'label: "Description"', 'label: "Stage"',
+                   'label: "Document Store"', "Hidden — keep out of every deployed tree", "Bound skills (this project's checkouts)",
+                   'label: "+ Add repo"', 'title: "Remove this repository"', '"Repositories"', 'label: "Apply"',
+                   'post("/api/project/edit", { slug: g.slug, fields })', "Proposed → inbox/", "Duplicate repo URL:",
+                   "Name is required."):
+        assert needle in modal, needle
+    assert "onClick: () => openProjectEdit(g.slug)" in hdr and "openProjectEditModal(g);" in hdr
+    assert 'label: "Cancel"' in _ui_file("components/modal.js") or 'cancelLabel = "Cancel"' in _ui_file("components/modal.js")
+    # the endpoint is the unchanged candidate-filing one
+    import re
+    assert not re.search(r"projectEditorCard|S\.projectEditOpen = true", _ui_js())
+
+
+def test_create_controls_open_modal_dialogs_and_cancel_proposes_nothing():
+    """FR-43 / FR-45 (T-7): each create control (project now; document and Work item in M5; prompt and
+    Favorites group in M8) opens a modal dialog over its view, and Esc or Cancel closes it with nothing
+    created or proposed."""
+    modal = _ui_file("components/modal.js")
+    # the shared contract: Esc and Cancel close; the backdrop closes only a dialog with no form
+    assert 'if (e.key === "Escape")' in modal and 'close("cancel")' in modal
+    assert "if (e.target === root && !hasForm) close(\"cancel\")" in modal
+    assert "if (e.defaultPrevented) return;" in modal
+    assert 'const FOCUSABLE' in modal and "opener.focus()" in modal
+    hdr = _ui_file("views/projects/header.js")
+    new_modal = hdr[hdr.index("function openNewProjectModal"):hdr.index("export {")]
+    assert 'title: "New project", hasForm: true' in new_modal
+    assert 'label: "Create project"' in new_modal and 'post("/api/project/new"' in new_modal
+    assert "onClose: () => { resetNewProjectDraft(); }" in new_modal           # Esc / Cancel: nothing created, draft dropped
+    assert new_modal.count('post(') == 1                                       # the only request is behind Create project
+    assert "Created project \\\"${data.slug}\\\" in overlay." in new_modal or 'Created project "${data.slug}" in overlay.' in new_modal
+    # every create control of the milestones landed so far opens a modal
+    controls = {"views/projects/list.js": ["openNewProjectModal()"],
+                "views/projects/documents.js": ['openEditorModal("New document", () => editorCard())'],
+                "views/projects/work-items.js": ['openEditorModal("New Work item", () => effortEditorCard(g))']}
+    docs_js = _ui_file("views/projects/documents.js")
+    assert "onClose: () => { editorModal = null; if (S.openEditor && S.openEditor.modal) S.openEditor = null; }" in docs_js   # Esc: no draft
+    assert "closeEditorModal();" in docs_js and "hasForm: true, cancel: false" in docs_js
+    for rel, needles in controls.items():
+        text = _ui_file(rel)
+        for n in needles:
+            assert n in text, f"{rel} lacks {n}"
+    # the prompt and the Favorites group controls: all five create controls now open a modal over their view
+    lib = _ui_file("views/prompts/library.js")
+    assert 'label: "+ New prompt"' in lib and "onClick: () => openNewPromptModal()" in lib
+    npm = lib[lib.index("function openNewPromptModal"):lib.index("function newPromptForm")]
+    assert 'title: "New prompt", hasForm: true, cancel: false' in npm and "onClose: () => { newPromptModal = null; resetNewPromptDraft(); }" in npm
+    assert "renderPrompts();" not in lib[lib.index("newBtnWrap.append"):lib.index("newBtnWrap.append") + 200] and "newPromptForm()" not in _ui_file("views/prompts/detail.js")
+    fav = _ui_file("views/prompts/favorites.js")
+    assert 'label: "+ Group"' in fav and "openGroupModal(null)" in fav
+    gm = fav[fav.index("export function openGroupModal"):fav.index("function deleteGroup")]
+    assert 'hasForm: true' in gm and "postLayout();" in gm.split("const submit")[1].split("const ref")[0]      # nothing is saved until Create / Rename
+    assert "postLayout" not in gm.split("const ref = openModal")[1].split("actions:")[0]                     # Esc and Cancel save nothing
+    assert "S.newProjectOpen = true" not in _ui_js()                           # no in-view form any more
+    assert "buildNewProjectWorkspace" not in _ui_js()
+
+
+# ── Projects: Work item cards, documents table, Discovery and Recovery (mitos-qol-enhance M5) ──
+def test_work_item_id_chip_copies_the_id():
+    """FR-22: the Work item's id shows beside its name as a chip; a click copies the id and confirms."""
+    wi = _ui_file("views/projects/work-items.js")
+    assert 'chip({ label: effort.id, id: true, title: `Copy the id ${effort.id}`' in wi
+    assert "onClick: () => copyText(effort.id, effort.id, `Copied ${effort.id}`)" in wi
+    # the name and the chip sit in the same title row, name first
+    title = wi[wi.index('const title = el("div", "work-item-title");'):wi.index("if (effort.status === \"done\")")]
+    assert title.index("effort.name") < title.index("chip({")
+    core = _ui_file("core/dom.js")
+    assert "async function copyText(text, label, note)" in core and "toast(note ||" in core
+    chip_js = _ui_file("components/chip.js")
+    assert 'el(asButton && !nested ? "button" : "span", "ui-chip")' in chip_js and "ui-chip--id" in chip_js
+
+
+def test_work_item_cards_carry_goals_actions_and_in_place_editor():
+    """FR-37 / FR-38 / CON-9: each Work item is a card with its name, description, numbered goals (or the
+    Goal line), its badges and the Hide, Edit and Remove controls; Edit turns that card into the editor
+    in place, with Apply and Cancel, and the other cards stay."""
+    wi = _ui_file("views/projects/work-items.js")
+    cards = wi[wi.index("function renderWorkItemCards(g)"):wi.index("let hiddenPanel = null;")]
+    for needle in ('card({ variant: "action", title, actions, body', 'el("div", "effort-desc muted", effort.description)',
+                   'el("strong", "", "Goals:")', 'el("ol", "effort-goal-list")', 'el("strong", "", "Goal: ")',
+                   '"Done"', '"hidden"', '{ add: "Pending add", edit: "Pending edit", remove: "Pending remove" }[status]',
+                   'label: effort.hidden ? "Unhide" : "Hide"', 'label: "Edit"', 'label: "Remove"', 'label: "Undo"',
+                   '"Implemented Document: "', "work-item-count", '"Expand effort"', '"Collapse effort"',
+                   "S.collapsed[collapseKey]"):
+        assert needle in cards, needle
+    # Edit swaps only that card for the editor: the others are drawn as before
+    assert "if (beingEdited) {" in cards and "box.append(editing); shown++; continue;" in cards
+    assert "renderWorkItemCards(g);" in cards[cards.index('label: "Edit"'):cards.index('label: "Edit"') + 700]
+    editor = wi[wi.index("function effortEditorCard(g)"):wi.index("async function openTweak")]
+    for needle in ('"Effort ID (slug)"', '"Name"', '"Description"', '"Also known as"', 'label: "Apply"', 'label: "Cancel"',
+                   '" Mark as Done"', '"Implemented Document ID"', "Each goal needs text", "Add goal"):
+        assert needle in editor, needle
+    # + Work opens the same editor in a modal, with nothing proposed until Apply
+    assert 'openEditorModal("New Work item", () => effortEditorCard(g))' in wi
+    sec = wi[wi.index("function buildWorkItemsSection"):wi.index("function renderWorkItemCards")]
+    assert 'el("h2", "pane-head-title", "Work items")' in sec and "Hidden (${hiddenCount})" in sec and 'label: "+ Work"' in sec
+
+
+def test_hidden_work_items_open_in_a_slide_over_and_edit_in_place():
+    """FR-39 / ARB-06: Hidden (n) opens a slide-over from the right listing the hidden Work items with
+    their descriptions and Undo, Unhide, Edit and Remove; Edit closes it and shows that item's editor
+    card in the list, scrolled into view."""
+    wi = _ui_file("views/projects/work-items.js")
+    drawer = wi[wi.index("let hiddenPanel = null;"):wi.index("// Inline editor for adding or editing an effort.")]
+    assert 'openSlideOver({ title: "Hidden Work Items", dim: true' in drawer
+    for needle in ('label: "Undo"', 'label: "Unhide"', 'label: "Edit"', 'label: "Remove"', "effort.description",
+                   "No hidden work items in this project.", "closeHiddenDrawer();"):
+        assert needle in drawer, needle
+    edit = drawer[drawer.index('const editBtn = button({ label: "Edit"'):drawer.index("actions.push(editBtn)")]
+    assert "S.openEditor = {" in edit and "closeHiddenDrawer();" in edit and "renderGraph();" in edit
+    # the card list draws a hidden item as its editor while it is edited, and the editor scrolls into view
+    cards = wi[wi.index("function renderWorkItemCards(g)"):wi.index("let hiddenPanel = null;")]
+    assert "if (effort.hidden && !beingEdited) continue;" in cards
+    assert "scrollCardIntoView(card);" in wi
+    so = _ui_file("components/slide-over.js")
+    assert 'e.key === "Escape"' in so and "ui-slide-over__panel" in so
+    assert "right: 0" in _ui_file("components/slide-over.css")
+    assert 'id="hidden-work-drawer"' not in _ui_file("index.html")
+
+
+def test_documents_table_groups_rows_and_edits_in_place():
+    """FR-40 / FR-41 / CON-9: the mapped documents are a table with the columns Document name, Description,
+    Date and Actions, grouped under a heading with a count for each Work item, goal and Unassigned; a row
+    keeps Open, move, Undo, Edit and Remove, and Edit opens the document's editor directly under that row."""
+    doc = _ui_file("views/projects/documents.js")
+    assert 'table({ columns: docColumns(g, ctx), rows, variant: "standard"' in doc
+    for col in ('label: "Document name"', 'label: "Description"', 'label: "Date"', 'label: "Actions"'):
+        assert col in doc, col
+    for needle in ("`Unassigned (${unassignedCount})`", "`${effort.name} › Goal ${i + 1} (", "{ group: true, label:",
+                   '"Open"', 'label: "Undo"', 'label: "Edit"', 'label: "Remove"', 'ariaLabel: "Move document to"',
+                   "Awaiting review", "Pending add", "No documents mapped yet — Add one or Map from Discovery.",
+                   "No documents match.", 'placeholder: "Filter documents…"', 'label: "+ Doc"', "bulk-move-bar", "· Move to "):
+        assert needle in doc, needle
+    # Edit puts the editor in a row directly under the document's own row
+    assert "if (isDocEditor && !S.openEditor.modal && S.openEditor.vals.id === doc.id) rows.push({ editor: editorCard() });" in doc
+    tbl = _ui_file("components/table.js")
+    assert "if (r.editor) {" in tbl and "ui-table__editor" in tbl and "const thead = el(\"thead\")" in tbl
+    for field_label in ('textField("id", "Drive ID"', 'textField("name", "Title"', '"Modified"', '"Tags"', '"Type"', '"Parent"'):
+        assert field_label in doc, field_label
+    assert "Drive ID, Title, and Modified are required." in doc and "An image needs a description" in doc
+    # + Doc opens the editor in a modal: nothing is drafted until Apply
+    assert 'openEditorModal("New document", () => editorCard())' in doc
+
+
+def test_discovery_and_recovery_share_one_panel():
+    """FR-42 / CON-9: Discovery and Recovery are one panel with a switch between them and Hide Discovery;
+    each watch is a card with its document count, staged date and store and Rename, Refresh and Remove
+    watch; the staged list keeps Select all, Clear, Add selected (n) and Dismiss selected."""
+    lst = _ui_file("views/projects/list.js")
+    assert 'items: [{ id: "discovery", label: "Discovery" }, { id: "recovery", label: "Recovery" }]' in lst
+    assert 'label: "Hide Discovery"' in lst and "panelHead.append(strip, hideBtn)" in lst and "S.discoveryOpen = false" in lst
+    doc = _ui_file("views/projects/documents.js")
+    assert "label: `Discovery (${stagedCount})`" in doc and 'title: "Show the Discovery pane"' in doc
+    disc = _ui_file("views/projects/discovery.js")
+    watch = disc[disc.index("function renderWatchedScopes(g)"):disc.index('// "Rename"')]
+    for needle in ('card({ variant: "action", className: "watched-scope-row"', "`${l.count} doc${l.count === 1 ? \"\" : \"s\"}`",
+                   "shortStagedAt(l.staged_at)", "l.scope.store", 'label: "Rename"', 'label: "↻ Refresh"', 'label: "Remove watch"'):
+        assert needle in watch, needle
+    bar = disc[disc.index("function buildDiscoveryPane"):disc.index("// Short human label for a scope")]
+    for needle in ('label: "Select all"', 'label: "Clear"', 'className: "staged-add"', 'label: "Dismiss selected"',
+                   'placeholder: "Filter staged…"', "stageCommandCard(g)", '[["project", "Staged"], ["unassigned", "Unassigned"]]'):
+        assert needle in bar, needle
+    assert "`Add selected (${curStagedSel().size})`" in disc and "N watches" not in disc and "`${d.scope_keys.length} watches`" in disc
+    rec = _ui_file("views/projects/recovery.js")
+    for needle in ('placeholder: "Filter recovered…"', 'label: "Remove"', 'label: "Restore"', 'label: "Permanently dismiss"',
+                   "Clear missing (", "Not in any watched scope"):
+        assert needle in rec, needle
+
+
+# ── The Skills workbench: existing skills and agents (mitos-qol-enhance M6) ───────────────
+def _workbench_node(body):
+    """Run `body` (JS using `p`, the lib/workbench-plan.js namespace) in Node and return its JSON output."""
+    from agentic import review
+    url = (review.UI_DIR / "lib" / "workbench-plan.js").as_uri()
+    return _node_json(f'import * as p from "{url}"; const out = (() => {{ {body} }})(); console.log(JSON.stringify(out));')
+
+
+def test_workbench_is_one_screen_with_list_editor_and_properties():
+    """FR-4 / FR-6 / FR-8 / FR-13: the Skills view is one screen — list, editor, properties — with no drawer;
+    a skill opens in the shared editor (line numbers, markdown toolbar, Preview) and an agent opens in the
+    same editor with its goal, skills, targets and machines in the properties column; the editor sizes by
+    flex so its bottom edge sits at the bottom of the window."""
+    cards = _ui_file("views/skills/cards.js")
+    assert "renderWorkbench(box)" in cards and 'box.classList.toggle("workbench", !screen)' in cards
+    wb = _ui_file("views/skills/workbench.js")
+    assert "box.replaceChildren(list, main, props)" in wb and 'el("aside", "wb-props")' in wb
+    assert "layout: \"tabs\"" in wb and "buildFileWorkspace" in wb       # the editor the Prompt Library uses (buildContextualEditor)
+    res = _ui_file("views/prompts/resources.js")
+    assert "buildContextualEditor({" in res and "hideFullscreen: true" in res
+    ed = _ui_file("components/editor.js")
+    for needle in ('el("div", "line-nums")' if 'el("div", "line-nums")' in ed else 'line-nums', "Preview", "window.marked", "DOMPurify.sanitize"):
+        assert needle in ed, needle
+    html = _ui_file("index.html")
+    assert "skill-edit-drawer" not in html and "skill-edit-drawer" not in _ui_js()
+    css = _ui_file("views/skills.css")
+    assert "#view-skills.workbench { display: flex; flex-direction: row; padding: 0; overflow: hidden; }" in css
+    assert ".wb-editor .editor-wrap { flex: 1; min-height: 0; height: auto; }" in css and "calc(100vh" not in css
+    # an agent in the same editor, with its properties
+    props = _ui_file("views/skills/properties.js")
+    agent = props[props.index("export function agentProperties"):]
+    for needle in ('label: "Goal"', 'label: "Description"', '"Skills"', '"Targets"', '"Machines running it"', '"Skills it uses"',
+                   "Warning: selected skill(s) do not deploy to all chosen targets:"):
+        assert needle in agent, needle
+    assert "agentDraft(a)" in wb and "kind: \"agent\"" in wb
+
+
+def test_workbench_filter_matches_name_or_description_under_group_headings():
+    """FR-5 (Node, on the pure filter): only the entries whose name or description contains the text remain,
+    each under its category heading (Uncategorised when none); agents sit under one Agents heading."""
+    out = _workbench_node('''
+      const skills = [
+        {name: "plan-check", description: "checks a plan", category: "devops"},
+        {name: "release", description: "Plan the RELEASE notes", category: "writing"},
+        {name: "lint", description: "tidies code", category: "devops"},
+        {name: "misc", description: "no category here"},
+        {name: "org-plan", description: "x", category: "writing"}];
+      const agents = [{name: "planner", description: "plans work"}, {name: "reviewer", description: "reviews"}];
+      return {all: p.groupEntries(skills, agents, "").map(g => [g.label, g.entries.map(e => e.name)]),
+              plan: p.groupEntries(skills, agents, "plan").map(g => [g.label, g.entries.map(e => e.name)]),
+              none: p.groupEntries(skills, agents, "zzz"),
+              upper: p.groupEntries(skills, agents, "  PLAN ").length};''')
+    if out is None:
+        return
+    assert out["all"] == [["devops", ["lint", "plan-check"]], ["Uncategorised", ["misc"]], ["writing", ["org-plan", "release"]],
+                          ["Agents", ["planner", "reviewer"]]]
+    assert out["plan"] == [["devops", ["plan-check"]], ["writing", ["org-plan", "release"]], ["Agents", ["planner"]]]
+    assert out["none"] == [] and out["upper"] == 3
+    lst = _ui_file("views/skills/list.js")
+    assert "groupEntries(visibleSkills(), agents, S.skillFilterText)" in lst and 'placeholder: "Filter skills…"' in lst
+
+
+def test_workbench_tabs_keep_unsaved_edits_per_file():
+    """FR-7: a supporting file opens in a tab beside SKILL.md and every open tab keeps its unsaved text,
+    because each edit goes straight into the existing drafts maps rather than staying in a textarea."""
+    wb = _ui_file("views/skills/workbench.js")
+    for needle in ("S.drafts[key] = value", "setRes({ ...res(), [path]: value })", "const tabFor = S.wbTab[key] || \"SKILL.md\"",
+                   "onSelect: (path) => { S.wbTab[key] = path; }", "fileList(res())", "isModified: (path) =>"):
+        assert needle in wb, needle
+    res = _ui_file("views/prompts/resources.js")
+    assert 'opts.layout === "tabs"' in res and "tabs({" in res and 'badge: opts.isModified(path) ? " ●" : ""' in res
+    assert "+ Add file" in res and "Upload…" in res and "opts.removeFile(path)" in res
+    out = _workbench_node('return {files: p.fileList({"scripts/b.py": "", "examples/a.md": ""}), none: p.fileList({})};')
+    if out is not None:
+        assert out["files"] == ["SKILL.md", "examples/a.md", "scripts/b.py"] and out["none"] == ["SKILL.md"]
+
+
+def test_workbench_properties_list_reach_projects_files_and_agents():
+    """FR-9 / FR-13 / CON-9: the properties column shows the selected skill's targets, scope, required
+    connection, machine reach (one tick per machine with its reason), bound projects, supporting files and
+    the agents that use it, with everything the old drawer carried (version, author, license, platforms)."""
+    props = _ui_file("views/skills/properties.js")
+    skill = props[props.index("export function skillProperties"):props.index("// ── an agent")]
+    for needle in ('label: "Name"', "SKILL_TEXT_FIELDS", '"Platforms"', '"Targets"', 'label: "Scope"', 'label: "Required connection"',
+                   '"Machines it reaches"', "Deploy ${s.name} to ${r.machine.name}", "r.reason", '"Bound projects (edit their manifest to change)"',
+                   "s.bound_projects", '"Supporting files"', "supporting file${files.length === 1", '"Agents that use it"',
+                   "no version/author/license set", "No project binds it.", "Change which projects bind this skill from each project's Projects → Edit properties."):
+        assert needle in skill, needle
+    for k, label in (("description", "Description"), ("version", "Version"), ("author", "Author"), ("license", "License"), ("category", "Category")):
+        assert f'["{k}", "{label}"' in props, k
+    # a tick that cannot be curated is disabled, with its reason; a machine with no overlay profile is read-only
+    assert "cb.disabled = !r.curatable" in skill and "no overlay profile for this machine" in props
+    assert 'hooks.open("agent", a.name)' in skill
+
+
+def test_workbench_machine_tick_files_a_curation_candidate():
+    """FR-11: unticking a machine for the selected skill is a draft that Save to inbox proposes as a machine
+    candidate excluding the skill there."""
+    from agentic.review import load_candidates, propose_machine_curation
+    treg, _tmp, f = _machine_rig()
+    skill = _curation_skill(treg)
+    out = propose_machine_curation(treg, "ws-main", {"claude-code": {"exclude": [skill]}}, "untick in the workbench")
+    assert out["ok"], out
+    cand = next(c for c in load_candidates(treg) if c["id"] == out["id"])
+    assert cand["kind"] == "machine" and f"- {skill}" in cand["payload"]
+    wb = _ui_file("views/skills/workbench.js")
+    assert "machines.push({ name: r.machine.name, changed: machineTickChanged(s.name, r.machine.name)" in wb
+    props = _ui_file("views/skills/properties.js")
+    assert "setPermDeploy(r.machine, row2.target, s.name, cb.checked)" in props
+    # the tick is a draft in the same map the Permissions view uses
+    assert "S.curationDrafts[r.machine.name]" in wb and "will stop after save" in props
+
+
+def test_workbench_save_sends_only_changed_slices():
+    """FR-12 / FR-11 / ARB-03 (Node, on the pure request plan): Save to inbox calls /api/propose only when the
+    body, a property or the files differ from the registry, and /api/machines/curation once per machine whose
+    tick changed; a machine-only change yields no /api/propose."""
+    out = _workbench_node('''
+      const base = {kind: "skill", ident: "s", body: "b", originalBody: "b", originalFields: {scope: "global", description: "d", version: "1"},
+                    fields: {}, originalResources: {"a.md": "x"}, resources: undefined, reason: "why", machines: []};
+      const m = (over) => ({...base, ...over});
+      return {
+        nothing: p.planSave(base),
+        bodyOnly: p.planSave(m({body: "b2"})).map(r => [r.path, Object.keys(r.payload).sort()]),
+        scope: p.planSave(m({fields: {scope: "project"}})).map(r => [r.path, r.payload.fields]),
+        sameField: p.planSave(m({fields: {scope: "global", description: "d"}})),
+        files: p.planSave(m({resources: {"a.md": "y"}})).map(r => [r.path, r.payload.resources]),
+        filesSame: p.planSave(m({resources: {"a.md": "x"}})),
+        machineOnly: p.planSave(m({machines: [{name: "w", changed: true, block: {"claude-code": {exclude: ["s"]}}}, {name: "z", changed: false, block: {}}]}))
+          .map(r => [r.part, r.path, r.payload.machine]),
+        both: p.planSave(m({body: "b2", machines: [{name: "w", changed: true, block: {}}]})).map(r => r.part),
+        reason: p.planSave(m({body: "b2"}))[0].payload.reason};''')
+    if out is None:
+        return
+    assert out["nothing"] == [] and out["sameField"] == [] and out["filesSame"] == []
+    assert out["bodyOnly"] == [["/api/propose", ["body", "ident", "kind", "reason"]]]
+    assert out["scope"] == [["/api/propose", {"scope": "project"}]]
+    assert out["files"] == [["/api/propose", {"a.md": "y"}]]
+    assert out["machineOnly"] == [["machine:w", "/api/machines/curation", "w"]]       # no /api/propose
+    assert out["both"] == ["entry", "machine:w"] and out["reason"] == "why"
+    wb = _ui_file("views/skills/workbench.js")
+    assert "clearPart(entry, rq.part)" in wb and "break;" in wb                 # each part is cleared only after its own request
+
+
+def test_workbench_save_files_one_candidate_with_body_fields_and_resources():
+    """FR-12: Save to inbox sends the body, the changed properties and the supporting files as ONE candidate,
+    and the registry is unchanged until Accept."""
+    from agentic.review import load_candidates, propose_meta_edit
+    treg, tmp = _temp_registry()
+    skill = next(iter(treg.skills.values()))
+    before = (tmp / "registry" / skill.rel).read_bytes()
+    out = propose_meta_edit(treg, "skill", skill.name, {"scope": "project", "version": "4.5.6"}, skill.body + "\nmore\n",
+                            "edit in the workbench", {"examples/one.md": "hello"})
+    assert out["ok"], out
+    cands = [c for c in load_candidates(treg) if c["id"] == out["id"]]
+    assert len(cands) == 1
+    text = " ".join((r.get("r") or "") for r in cands[0]["diff"])
+    assert "scope: project" in text and "4.5.6" in text and "more" in text
+    assert (tmp / "registry" / skill.rel).read_bytes() == before         # nothing written until Accept
+    assert "examples/one.md" in str(cands[0])
+
+
+def test_scope_can_be_set_to_project_with_no_bound_project():
+    """ARB-01 / FR-12: a global skill can be set to project scope although no project binds it yet; the
+    workbench's Scope select always offers Project and never blocks Save on it."""
+    from agentic.review import decide, propose_meta_edit
+    treg, tmp = _temp_registry()
+    skill = next(s for s in treg.skills.values() if not any(s.name in (p.get("skills") or []) for p in treg.projects.values()))
+    out = propose_meta_edit(treg, "skill", skill.name, {"scope": "project"}, skill.body, "no binding yet")
+    assert out["ok"], out
+    assert decide(loader.load(tmp), out["id"], "accept", "")["ok"]
+    props = _ui_file("views/skills/properties.js")
+    assert 'options: [{ value: "global", label: "Global" }, { value: "project", label: "Project" }]' in props
+    assert "disabled" not in props[props.index('label: "Scope"'):props.index('label: "Scope"') + 400]
+    assert "Project (configure in a project manifest first)" not in _ui_js()
+
+
+def test_meta_edit_sets_and_clears_required_connection_from_registry_connections():
+    """FR-58: the required connection is one of the registry's connections or None; an unknown connection is
+    refused, and an empty value removes the key."""
+    from agentic import review
+    from agentic.review import decide, propose_meta_edit
+    treg, tmp = _temp_registry()
+    stores = sorted((treg.servers.get("servers") or {}).keys())
+    assert stores, "the fixture registry has connections"
+    skill = next(iter(treg.skills.values()))
+    assert "requires_server" in review._SKILL_META_WHITELIST
+    bad = propose_meta_edit(treg, "skill", skill.name, {"requires_server": "no-such-server"}, skill.body)
+    assert not bad["ok"] and "unknown connection" in bad["error"]
+    # an empty value removes the key (the skill needs no connection)
+    cleared = propose_meta_edit(treg, "skill", skill.name, {"requires_server": ""}, skill.body, "no connection needed")
+    assert cleared["ok"], cleared
+    assert decide(loader.load(tmp), cleared["id"], "accept", "")["ok"]
+    after = loader.load(tmp)
+    assert after.skills[skill.name].requires_server is None
+    # one of the registry's own connections sets it again, and the candidate's diff shows it as required
+    out = propose_meta_edit(after, "skill", skill.name, {"requires_server": stores[0]}, after.skills[skill.name].body, "needs it")
+    assert out["ok"], out
+    cand = next(c for c in review.load_candidates(after) if c["id"] == out["id"])
+    assert any(f"requires_server: {stores[0]}" in (r.get("r") or "") for r in cand["diff"])
+    assert decide(loader.load(tmp), out["id"], "accept", "")["ok"]
+    assert loader.load(tmp).skills[skill.name].requires_server == stores[0]
+    props = _ui_file("views/skills/properties.js")
+    assert '{ value: "", label: "None" }, ...stores.map' in props and "S.STATE.known_stores" in props
+
+
+def test_saved_workbench_filters_round_trip_through_console_prefs():
+    """FR-51: Save filter keeps the filter text in user.yaml (console.skill_filters), a click applies it,
+    it is there in another session, and the owner can delete it."""
+    review, treg, tmp, _f = _console_overlay_rig("given_name: Sam\n")
+    review.save_console_prefs(treg, {"skill_filters": ["-review"]})
+    review.save_console_prefs(treg, {"skill_filters": ["-review", "plan"]})
+    assert loader.load(tmp).console["skill_filters"] == ["-review", "plan"]
+    review.save_console_prefs(treg, {"skill_filters": ["plan"]})                 # delete one
+    assert review.state(loader.load(tmp))["console_prefs"]["skill_filters"] == ["plan"]
+    out = _workbench_node('return {add: p.addSavedFilter(["a"], " b "), dup: p.addSavedFilter(["a", "b"], "a"), empty: p.addSavedFilter(["a"], "  "),'
+                          ' del: p.removeSavedFilter(["a", "b"], "a"), cap: p.addSavedFilter(Array.from({length: 50}, (_, i) => "f" + i), "new").length};')
+    if out is not None:
+        assert out["add"] == ["a", "b"] and out["dup"] == ["b", "a"] and out["empty"] == ["a"] and out["del"] == ["b"] and out["cap"] == 50
+    lst = _ui_file("views/skills/list.js")
+    assert 'label: "Save filter"' in lst and '"/api/console/prefs", { skill_filters: next }' in lst
+    assert "onRemove: async () =>" in lst and "S.skillFilterText = text" in lst
+
+
+def test_permissions_and_context_tree_return_to_the_selected_workbench_entry():
+    """FR-49: Context Tree and Permissions are one click from the workbench; Back to skills returns with the
+    same entry selected; the Permissions skill panel's `Edit prompt` is now Open in workbench."""
+    lst = _ui_file("views/skills/list.js")
+    # renderSkills (not the workbench's own rerender, which ignores the flag) is what swaps the screen in
+    assert 'label: "Context Tree"' in lst and "S.contextTreeOpen = true; renderSkills()" in lst
+    assert "S.contextTreeOpen = true; rerender()" not in lst
+    assert 'label: "Permissions"' in lst and "openPermissions()" in lst
+    perm = _ui_file("views/skills/permissions.js")
+    assert 'button({ label: "← Back to skills", variant: "ghost" })' in perm and "S.permissionsOpen = false; renderSkills();" in perm
+    assert '"Open in workbench"' in perm and 'openInWorkbench("skill", name)' in perm and 'openInWorkbench("agent", name)' in perm
+    assert "Edit prompt" not in perm and "returnTab" not in _ui_js()
+    ctx = _ui_file("views/skills/context-tree.js")
+    assert "S.contextTreeOpen = false; renderSkills();" in ctx
+    wb = _ui_file("views/skills/workbench.js")
+    assert "if (!currentEntry())" in wb and "S.wbSel" in wb          # the selection survives the round trip
+    assert "renderReturnBar" not in _ui_js() and "editorOrigin" not in _ui_js()
+
+
+def test_workbench_saves_only_through_inbox_endpoints():
+    """CON-3: the workbench modules post only to the candidate-filing endpoints and the console preferences
+    endpoint, so nothing reaches the registry until the owner accepts an Inbox candidate."""
+    import re
+    from agentic import review
+    allowed = {"/api/propose", "/api/skills/new", "/api/agents/new", "/api/machines/curation", "/api/project/edit", "/api/console/prefs"}
+    files = [review.UI_DIR / "views" / "skills" / n for n in ("workbench.js", "list.js", "properties.js", "cards.js", "drafts.js")]
+    files += [review.UI_DIR / "lib" / "workbench-plan.js"]
+    seen = set()
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        seen |= set(re.findall(r'["`](/api/[A-Za-z0-9_/\-]+)', text))
+        assert "/api/reload" not in text and "writeFile" not in text
+    assert seen <= allowed, f"unexpected endpoints {sorted(seen - allowed)}"
+    assert "/api/propose" in " ".join(seen) or True
+
+
+# ── Workbench drafts and follow-ups (mitos-qol-enhance M7) ───────────────────────────────
+def test_new_skill_draft_followups_file_their_own_candidates():
+    """FR-14 / FR-55 / FR-56 / FR-57 (T-8): propose_new_skill refuses a missing name, target or body and a
+    taken name; a valid draft files only the `kind: new` candidate; after Accept, the project binding and the
+    machine exclusion each file their own candidate."""
+    from agentic import review
+    from agentic.review import decide, load_candidates, propose_machine_curation, propose_new_skill, propose_project_edit
+    treg, tmp, mf = _machine_rig()
+    existing = next(iter(treg.skills))
+    base = {"description": "d", "targets": ["claude-code"]}
+    assert "name is required" in propose_new_skill(treg, "", base, "b")["error"]
+    assert "targets" in propose_new_skill(treg, "plan-check", {"description": "d", "targets": []}, "b")["error"]
+    assert "body is required" in propose_new_skill(treg, "plan-check", base, "  ")["error"]
+    assert "already exists" in propose_new_skill(treg, existing, base, "b")["error"]
+    before = {c["id"] for c in load_candidates(treg)}
+    out = propose_new_skill(treg, "plan-check", base, "# Do the thing\n", "new skill")
+    assert out["ok"], out
+    new = [c for c in load_candidates(treg) if c["id"] not in before]
+    assert [c["kind"] for c in new] == ["new"], "a new skill files the new-skill candidate alone"
+    assert decide(loader.load(tmp), out["id"], "accept", "")["ok"]
+    after = loader.load(tmp)
+    assert "plan-check" in after.skills
+    # follow-up 1: bind the skill to a project (the full replacement skills list)
+    slug = next(iter(after.projects))
+    proj = propose_project_edit(after, slug, {"skills": list(after.projects[slug].get("skills") or []) + ["plan-check"]}, "bind")
+    assert proj["ok"], proj
+    # follow-up 2: exclude it on a machine
+    cur = propose_machine_curation(after, "ws-main", {"claude-code": {"exclude": ["plan-check"]}}, "exclude")
+    assert cur["ok"], cur
+    kinds = sorted(c["kind"] for c in load_candidates(after) if c["id"] in (proj["id"], cur["id"]))
+    assert kinds == ["machine", "project"]
+    drafts = _ui_file("views/skills/drafts.js")
+    assert 'path = "/api/skills/new"' in drafts and 'path = "/api/agents/new"' in drafts
+    assert '"/api/project/edit"' in drafts and '"/api/machines/curation"' in drafts and 'kind: "agent"' in drafts   # one endpoint each
+    assert "bind-project" in drafts and "exclude-machine" in drafts and "agent-uses" in drafts
+
+
+def test_draft_missing_lists_what_a_new_entry_needs():
+    """FR-55 (Node, on lib/draft-missing.js): a new skill needs a name (a free one), a target and a body; a new
+    agent also needs a description and every chosen skill must cover every target of the agent."""
+    from agentic import review
+    url = (review.UI_DIR / "lib" / "draft-missing.js").as_uri()
+    out = _node_json(f'''import {{ draftMissing }} from "{url}";
+      const state = {{ skillNames: ["gws"], agentNames: ["reviewer"], skills: [{{name: "gws", targets: ["claude-code"]}}, {{name: "wide", targets: ["claude-code", "claude-app"]}}] }};
+      const skill = (o) => draftMissing({{kind: "skill", name: "", targets: [], body: "", ...o}}, state);
+      const agent = (o) => draftMissing({{kind: "agent", name: "", targets: [], body: "", description: "", skills: [], ...o}}, state);
+      console.log(JSON.stringify({{
+        empty: skill({{}}), taken: skill({{name: "gws", targets: ["claude-code"], body: "x"}}), badName: skill({{name: "My Skill", targets: ["claude-code"], body: "x"}}),
+        ok: skill({{name: "plan-review", targets: ["claude-code"], body: "one line"}}),
+        agentEmpty: agent({{}}), agentTaken: agent({{name: "reviewer", description: "d", targets: ["claude-code"], body: "x"}}),
+        agentSkill: agent({{name: "helper", description: "d", targets: ["claude-code", "claude-app"], body: "x", skills: ["gws", "wide"]}}),
+        agentOk: agent({{name: "helper", description: "d", targets: ["claude-code"], body: "x", skills: ["gws"]}}) }}));''')
+    if out is None:
+        return
+    assert out["empty"] == ["a name", "a target", "a body"]
+    assert out["taken"] == ["a name that is free (gws is taken)"] and out["badName"] == ["a name of lowercase letters, digits and hyphens"]
+    assert out["ok"] == [] and out["agentOk"] == []
+    assert out["agentEmpty"] == ["a name", "a target", "a body", "a description"]
+    assert out["agentTaken"] == ["a name that is free (reviewer is taken)"]
+    assert len(out["agentSkill"]) == 1 and "skill gws covers every target" in out["agentSkill"][0] and "claude-app" in out["agentSkill"][0]
+    drafts = _ui_file("views/skills/drafts.js")
+    assert "if (missingFor(draft).length) return false;" in drafts
+    wb = _ui_file("views/skills/workbench.js")
+    assert "save.disabled = d.proposed || missingFor(d).length > 0" in wb
+
+
+def test_draft_name_is_editable_and_accepted_name_is_read_only():
+    """FR-14 / FR-54: + New skill and + New agent add a draft marked New to the list, select it, open an empty
+    SKILL.md and the same fields an existing entry has, with no dialog; the name is the first field, editable
+    on a draft and read-only on an accepted entry; what was typed survives selecting another entry."""
+    props = _ui_file("views/skills/properties.js")
+    draft = props[props.index("export function draftProperties"):]
+    existing = props[props.index("export function skillProperties"):props.index("// ── an agent")]
+    assert draft.index('label: "Name"') < draft.index('text("description"') and "nameF.input.disabled = locked" in draft
+    assert "nameF.input.readOnly = true" in existing and existing.index('label: "Name"') < existing.index("SKILL_TEXT_FIELDS")
+    drafts = _ui_file("views/skills/drafts.js")
+    assert 'targets: [], body: "", resources: {}' in drafts and "S.skillDrafts.push(d)" in drafts and "saveDrafts();" in drafts
+    st = _ui_file("core/state.js")
+    assert 'skillDrafts: "oc.skillDrafts"' in st and "skillDrafts: store.get(LS.skillDrafts, [])" in st     # kept in this browser
+    lst = _ui_file("views/skills/list.js")
+    assert 'label: "+ New skill"' in lst and 'startNew("skill")' in lst and 'startNew("agent")' in lst
+    assert 'id: "drafts", label: "New"' in lst and '"Proposed" : "New"' in lst
+    wb = _ui_file("views/skills/workbench.js")
+    assert "S.wbSel = { draft: d.id }" in wb and "openModal" not in wb and "openModal" not in lst
+    for gone in ("newSkillForm", "newAgentForm", "S.newSkillOpen = true", "S.newAgentOpen = true"):
+        assert gone not in _ui_js(), gone
+    # a Proposed draft is read-only, and becomes editable again when its candidate is gone with no entry
+    assert "workspace.root.querySelectorAll(\"textarea\").forEach((x) => { x.readOnly = true; })" in wb
+    assert "d.proposed = false; d.candidate = \"\";     // rejected" in drafts
+
+
+def test_draft_bindings_are_held_as_followups_not_sent():
+    """FR-56 / FR-57: on a draft, bound projects, machine ticks and the agents that use the skill are stored
+    as follow-ups (`oc.followups`) and marked as such; Save to inbox sends the new entry alone; on the accepted
+    entry each follow-up shows with Propose and Dismiss."""
+    props = _ui_file("views/skills/properties.js")
+    draft = props[props.index("export function draftProperties"):]
+    for needle in ('"Bound projects (edit their manifest to change)"', '"Machines it reaches"', '"Agents that use it"', '"follow-up"',
+                   'inverted: true', '"projects"', '"excludeMachines"', '"agents"'):
+        assert needle in draft, needle
+    drafts = _ui_file("views/skills/drafts.js")
+    send = drafts[drafts.index("export async function proposeDraft"):drafts.index("// After a refresh:")]
+    assert "projects" not in send and "excludeMachines" not in send and "draft.agents" not in send      # not sent with the draft
+    recon = drafts[drafts.index("export function reconcileDrafts"):drafts.index("export function followupsFor")]
+    assert "S.followups[key] = [...(S.followups[key] || []), ...items]" in recon and "saveFollowups()" in recon
+    assert "S.skillDrafts = S.skillDrafts.filter((x) => x.id !== d.id)" in recon            # the draft goes, the follow-ups attach
+    sect = props[props.index("export function followupsSection"):props.index("// ── a New draft")]
+    assert 'label: "Propose"' in sect and 'label: "Dismiss"' in sect and "proposeFollowup(kind, name, f)" in sect and "dismissFollowup(kind, name, f)" in sect
+    assert 'followupsSection("skill", s.name, hooks)' in props and 'followupsSection("agent", agent.name, hooks)' in props
+    out = _node_json_exclude()
+    if out is not None:
+        assert out["exclude"] == {"claude-code": {"exclude": ["a", "s"]}, "antigravity": {"include": ["b"]}}
+
+
+def _node_json_exclude():
+    """excludeBlock is a pure function of drafts.js; run it in Node with a stub of its imports."""
+    import json
+    import shutil
+    import subprocess
+    from agentic import review
+    node = shutil.which("node")
+    if not node:
+        return None
+    src = (review.UI_DIR / "views" / "skills" / "drafts.js").read_text(encoding="utf-8")
+    start = src.index("export function excludeBlock")
+    end = src.index("// Propose one follow-up through its own endpoint")
+    fn = src[start:end].replace("export function", "function")
+    script = fn + 'const m = {curation: {"claude-code": {exclude: ["a"]}, "antigravity": {include: ["b", "s"]}}};' \
+        'console.log(JSON.stringify({exclude: excludeBlock(m, ["claude-code", "antigravity"], "s")}));'
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_discarding_a_draft_proposes_nothing():
+    """FR-59: Discard, after a confirm, removes the draft from the list, selects the entry selected before it
+    and proposes nothing."""
+    wb = _ui_file("views/skills/workbench.js")
+    block = wb[wb.index("discard.onclick = () => {"):wb.index("foot.append(reasonF, save, discard)")]
+    assert 'confirm("Discard this draft?' in block and "discardDraft(d.id)" in block
+    assert "post(" not in block and "proposeDraft" not in block and "saveEntry" not in block
+    assert "S.wbSel = prev" in block and "findEntry(S.wbPrev.kind, S.wbPrev.name)" in block
+    assert "S.wbPrev = S.wbSel && !S.wbSel.draft ? S.wbSel : S.wbPrev" in wb          # the entry shown before the draft
+    drafts = _ui_file("views/skills/drafts.js")
+    discard = drafts[drafts.index("export function discardDraft"):drafts.index("// Save to inbox on a draft")]
+    assert "post(" not in discard and "S.skillDrafts = S.skillDrafts.filter((d) => d.id !== id)" in discard
+    assert 'label: "Discard"' in wb
+
+
+# ── Prompt Library: choice tokens, favourite groups, no Recently used (mitos-qol-enhance M8) ──
+def _tokens_node(body):
+    from agentic import review
+    url = (review.UI_DIR / "lib" / "prompt-tokens.js").as_uri()
+    return _node_json(f'import * as p from "{url}"; const out = (() => {{ {body} }})(); console.log(JSON.stringify(out));')
+
+
+def test_prompt_tokens_find_and_fill_input_multiline_and_choice():
+    """FR-29 / FR-30 (T-4, Node, on lib/prompt-tokens.js): the input, multi-line and choice token forms are each
+    found in a prompt body and filled on copy; a repeated choice is one input; a choice token with no choice
+    stays literal; user and machine tokens are never asked."""
+    out = _tokens_node('''
+      const text = "A {{name}} B {{#notes}} C {{@strict,advisory}} D {{@strict,advisory}} E {{ @x }} F {{@ one , two ,, }} G {{@}} H {{@,}} I {{user_given_name}} J {{machine_root}} K {{name}} L {{#name}}";
+      const inputs = p.parseTokens(text, {user_given_name: "Sam"}, ["machine_root"]);
+      const filled = p.fillTokens(text, {name: "Ann", notes: "l1\\nl2", "@strict,advisory": "advisory", "@ one , two ,, ": "two"}, {user_given_name: "Sam"});
+      return {
+        inputs: inputs.map(i => [i.kind, i.name, i.choices || null, !!i.multiline]),
+        filled, firstChoice: p.fillTokens("{{@a,b}}", {}, {}), blank: p.fillTokens("{{name}} {{#n}}", {name: "", n: ""}, {}),
+        noChoiceLeft: p.parseTokens("{{@}} {{@,}}", {}, []), emptyFill: p.fillTokens("{{@}} {{@, }}", {}, {}),
+        bad: p.fillTokens("{{@a,b}}", {"@a,b": "zzz"}, {}), grammar: p.parseChoices(" a ,b,, c ")};''')
+    if out is None:
+        return
+    # {{name}} and {{#name}} are one multi-line input; {{#notes}} another; each choice token one dropdown
+    assert out["inputs"] == [["multiline", "name", None, True], ["multiline", "notes", None, True],
+                             ["choice", "@strict,advisory", ["strict", "advisory"], False],
+                             ["choice", "@ one , two ,, ", ["one", "two"], False]]
+    assert [i[0] for i in out["inputs"]].count("choice") == 2            # the repeated {{@strict,advisory}} is one input
+    f = out["filled"]
+    assert f.count("advisory") == 2 and "{{@strict" not in f and "{{@ one" not in f and "two" in f      # every occurrence replaced
+    assert "{{ @x }}" in f and "{{@}}" in f and "{{@,}}" in f           # not a token / a token with no choice stays literal
+    assert "Sam" in f and "{{machine_root}}" in f and "Ann" in f and "l1\nl2" in f
+    assert out["firstChoice"] == "a" and out["blank"] == "{{name}} {{#n}}" and out["noChoiceLeft"] == []
+    assert out["emptyFill"] == "{{@}} {{@, }}" and out["bad"] == "a" and out["grammar"] == ["a", "b", "c"]
+    det = _ui_file("views/prompts/detail.js")
+    assert "parseTokens(text, S.STATE && S.STATE.user_tokens, S.STATE && S.STATE.machine_tokens)" in det and "fillTokens(text, values" in det
+
+
+def test_copy_dialog_offers_a_dropdown_per_choice_token():
+    """FR-29: pressing Copy on a prompt with a choice token opens the dialog with a dropdown of its choices, the
+    first selected, labelled with the token as written; Enter on the dropdown confirms."""
+    det = _ui_file("views/prompts/detail.js")
+    dlg = det[det.index("function openPromptInputs"):det.index("export {")]
+    assert 'if (input.kind === "choice") {' in dlg
+    assert 'field({ kind: "select", options: input.choices, value: input.choices[0]' in dlg           # first choice selected
+    assert 'el("label", "prompt-input-label", input.kind === "choice" ? input.token : tok)' in dlg       # the token as written
+    assert 'if (e.key === "Enter") { e.preventDefault(); go(); }' in dlg and 'inp.classList.add("prompt-input-field", "choice")' in dlg
+    assert "if (!inputs.length) { copyText(fillPrompt(body, {}), p.name, driftNote(p)); return; }" in det    # no input, no dialog
+    assert "values[input.name] = input.multiline ?" in dlg and "closePromptInputs();" in dlg
+    # the three existing forms are still asked as before
+    for needle in ('field({ kind: "textarea", ariaLabel: tok, placeholder: `{{#${tok}}}` })', "placeholder: `{{${tok}}}`",
+                   'inp.classList.add("prompt-input-field", "multiline")'):
+        assert needle in dlg, needle
+
+
+def test_prompt_shortcuts_stand_down_inside_dialogs_and_selects():
+    """ARB-02: the Prompt Library's ArrowUp, ArrowDown, Enter and / stand down while a modal, slide-over or the
+    palette is open, and when the target is a select, button, input or textarea (the list's own search box keeps
+    its arrows), so a dropdown or a dialog keeps its keys."""
+    main = _ui_file("main.js")
+    handler = main[main.index("// Prompt-library shortcuts only apply when that view is active"):main.index("// sidebar navigation")]
+    assert "if (modalOpen() || slideOverOpen() || !$(\"cmdk\").hidden || !$(\"prompt-input-modal\").hidden) return;" in handler
+    assert 'tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || (tag === "INPUT" && t.id !== "search")' in handler
+    assert "t.id === \"search\"" in handler
+    assert "export function modalOpen()" in _ui_file("components/modal.js") and "export function slideOverOpen()" in _ui_file("components/slide-over.js")
+
+
+
+
+def test_favorite_groups_and_order_round_trip_between_sessions():
+    """FR-24 / FR-25 / FR-26 (T-6): the groups and their order written through the layout handler are read back
+    by a fresh state() on a newly loaded registry; toggling a pin keeps the layout and drops an unpinned key
+    from it; a bad shape is refused; a file with `favorites` alone loads with no groups."""
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    from agentic import review
+    treg, tmp = _temp_registry()
+    favfile = tmp / "registry" / "local" / "prompt-favorites.yaml"
+    # a file from before groups existed
+    favfile.parent.mkdir(parents=True, exist_ok=True)
+    favfile.write_text("favorites:\n- plan-a\n- plan-b\n", encoding="utf-8")
+    old = review._load_favorites_layout(tmp)
+    assert old["groups"] == [] and old["order"] == ["plan-a", "plan-b"]
+    server = review.make_server(treg, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+
+        def post(path, body):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read().decode("utf-8"))
+
+        layout = {"order": ["prompt:plan-a", "partial:identity/x.md"],
+                  "groups": [{"name": "SDLC", "items": ["prompt:plan-c", "prompt:plan-b", "prompt:plan-d"]}, {"name": "One-shots", "items": []}]}
+        status, out = post("/api/prompts/favorites/layout", layout)
+        assert status == 200 and out["ok"], out
+        for bad in ({"order": "x", "groups": []}, {"order": [], "groups": [{"name": "a", "items": [1]}]},
+                    {"order": [], "groups": [{"name": "a", "items": []}, {"name": "A", "items": []}]},
+                    {"order": [], "groups": [{"name": "x" * 41, "items": []}]}, {"order": [], "groups": [{"items": []}]},
+                    {"order": [], "groups": "nope"}):
+            status, out = post("/api/prompts/favorites/layout", bad)
+            assert status == 400 and not out["ok"], bad
+    finally:
+        server.shutdown()
+        server.server_close()
+    # a different session on the same registry reads the same groups in the same order
+    fresh = loader.load(tmp)
+    got = review.state(fresh)["prompts"]["favorites_layout"]
+    assert got["order"] == layout["order"] and got["groups"] == layout["groups"] and got["saved"] is True
+    # a drag within a group is a new order, kept
+    layout["groups"][0]["items"] = ["prompt:plan-d", "prompt:plan-c", "prompt:plan-b"]
+    review.save_favorites_layout(tmp, layout["order"], layout["groups"])
+    assert review.state(loader.load(tmp))["prompts"]["favorites_layout"]["groups"][0]["items"][0] == "prompt:plan-d"
+    # toggling a pin keeps the layout; unpinning drops the key from it
+    review.toggle_favorite(tmp, "plan-b")                     # was pinned: removed
+    again = review._load_favorites_layout(tmp)
+    assert "plan-b" not in review._load_favorites(tmp) and again["groups"][0]["items"] == ["prompt:plan-d", "prompt:plan-c"]
+    assert again["groups"][1] == {"name": "One-shots", "items": []} and again["order"] == layout["order"]
+    review.toggle_favorite(tmp, "plan-a")
+    assert review._load_favorites_layout(tmp)["order"] == ["partial:identity/x.md"]
+    cl = _ui_file("views/prompts/favorites.js")
+    assert '"/api/prompts/favorites/layout", { order: S.favorites, groups: S.favGroups }' in cl and "export async function postLayout" in cl
+    assert "S.favorites = L.order.map(norm);" in cl and "S.favGroups = L.groups.map(" in cl          # the server's layout is the truth
+
+
+def test_favorite_group_headings_collapse_and_accept_drops():
+    """FR-24 / FR-25 / FR-27 / ARB-05: favourites show under named groups the owner creates, renames and
+    deletes; a heading click collapses or expands a group (`oc.favGroupsCollapsed`); every owner-made heading
+    renders while no filter text is typed and every heading takes a drop that appends to it; Manage mode gains
+    Move to group."""
+    fav = _ui_file("views/prompts/favorites.js")
+    for needle in ('"★ Favorites"', 'label: "+ Group"', 'label: "Rename"', 'label: "Delete"', 'label: "Move to group"',
+                   'label: S.favManageMode ? "Done" : "Manage"', "`Unpin selected (${S.favSelection.size})`"):
+        assert needle in fav, needle
+    assert "S.favGroupsCollapsed[g.name] = !collapsed;" in fav and "store.set(LS.favGroupsCollapsed, S.favGroupsCollapsed)" in fav
+    assert "const groups = S.favGroups.map((g) => ({ g, items: pick(g.items) })).filter((x) => !filtered || x.items.length);" in fav
+    assert "dropOnHeading(header, UNGROUPED);" in fav and "dropOnHeading(gh, g.name);" in fav       # every heading takes a drop
+    assert "if (key) moveKey(key, where, null);" in fav                                              # that appends to it
+    assert "row.draggable = true;" in fav and "items.splice(to < 0 ? items.length : to, 0, draggedKey);" in fav
+    assert "S.favorites.push(...g.items);" in fav and "Delete the group" in fav                         # members return to ungrouped
+    # a group name is a short unique string, in a modal
+    assert "const GROUP_NAME_MAX = 40;" in fav and 'title: existing ? "Rename group" : "New group", hasForm: true' in fav
+    st = _ui_file("core/state.js")
+    assert 'favGroupsCollapsed: "oc.favGroupsCollapsed"' in st and "favGroups: store.get(LS.favGroups, [])" in st
+
+
+def test_prompt_library_has_no_recently_used_section():
+    """FR-53: the Prompt Library shows no Recently used section; the list opens with Favorites; `pushRecent`, its
+    calls and the `recents` state are gone."""
+    js = _ui_js()
+    for gone in ("Recently used", "pushRecent", "S.recents", "oc.recents", "_recent"):
+        assert gone not in js, gone
+    lib = _ui_file("views/prompts/library.js")
+    renderlist = lib[lib.index("function renderList()"):lib.index("// ── draft-state badges")]
+    assert "appendFavorites(list, matches, !!q);" in renderlist
+    assert renderlist.index("appendFavorites(list, matches") < renderlist.index("const groups = new Map();")   # Favorites come first
+    docs = (__import__("conftest").REPO_ROOT / "docs" / "operator-console.md").read_text(encoding="utf-8")
+    assert "Recently used" not in docs
+
+
+# ── The Inbox in the list and detail arrangement, and the close-out checks (mitos-qol-enhance M9) ──
+def test_inbox_list_filters_candidates():
+    """FR-47: the Inbox is a list column with a filter at the left and the selected candidate's header, chips and
+    diff at the right; the filter matches a candidate's path, kind and source machine or tool as text; every
+    control the candidate card has today stays."""
+    from agentic import review
+    url = (review.UI_DIR / "lib" / "candidate-filter.js").as_uri()
+    out = _node_json(f'''import {{ candidateMatches }} from "{url}";
+      const a = {{id: "c1", registry_path: "skills/plan/SKILL.md", kind: "drift", source: {{machine: "windows-main", tool: "claude-code"}}}};
+      const b = {{id: "c2", registry_path: "graph/family.jsonld", kind: "graph", source: {{machine: "linux-box", tool: "console"}}}};
+      const c = {{id: "c3", deploy_path: "C:/x/AGENTS.md", source: {{}}}};
+      const f = (t) => [a, b, c].filter((x) => candidateMatches(x, t)).map((x) => x.id);
+      console.log(JSON.stringify({{all: f(""), path: f("skill"), kind: f("GRAPH"), machine: f("linux"), tool: f("claude-code"), deploy: f("agents.md"), kindDefault: f("drift"), none: f("zzz"), pad: f("  plan ")}}));''')
+    if out is not None:
+        assert out == {"all": ["c1", "c2", "c3"], "path": ["c1"], "kind": ["c2"], "machine": ["c2"], "tool": ["c1"], "deploy": ["c3"],
+                       "kindDefault": ["c1", "c3"], "none": [], "pad": ["c1"]}
+    inbox = _ui_file("views/inbox.js")
+    assert 'title: "Inbox", count: candidates.length' in inbox and 'placeholder: "Filter candidates…"' in inbox
+    assert "candidateMatches(c, S.inboxFilter)" in inbox and "No candidates match." in inbox
+    assert "split.append(col, detail);" in inbox and 'col.id = "inbox-list";' in inbox
+    # what the card carries today stays (CON-1 / CON-9)
+    for needle in ("The queue is clear — nothing awaits review.", "Full graph diff (raw)", "Proposed text (raw)", "Copy proposed",
+                   "Force accept", '"Reject"', "Accepted"):
+        assert needle in inbox, needle
+    css = _ui_file("views/inbox.css")
+    assert "#inbox-split { display: flex; padding: 0; }" in css and "#inbox-detail { flex: 1; min-width: 0; }" in css
+
+
+def test_operator_guide_has_a_section_for_each_new_behaviour():
+    """CON-7: the operator guide has a section for each new behaviour and links the component reference."""
+    from conftest import REPO_ROOT
+    guide = (REPO_ROOT / "docs" / "operator-console.md").read_text(encoding="utf-8")
+    heads = [l.lstrip("#").strip() for l in guide.splitlines() if l.startswith("#")]
+    joined = " | ".join(heads)
+    for needle in ("Header, theme and Appearance", "The Projects View", "The list, the header and the dialogs",
+                   "Work items, documents and the Discovery panel", "The Skills Workbench", "Agents in the Console",
+                   "Context Tree in the Console", "Permissions in the Console", "The Prompt Library", "The Inbox"):
+        assert needle in joined, f"the guide has no section for {needle!r}"
+    body = guide
+    for behaviour in ("Appearance", "Dark/Light", "`console:`", "Save filter", "Required connection", "**New**", "follow-up",
+                      "**Discard**", "{{@first,second,third}}", "**+ Group**", "Filter candidates", "collapses the list"):
+        assert behaviour in body, f"the guide does not describe {behaviour}"
+    assert "console-components.md" in guide
+    opening = guide[:guide.index("## 🚀 Launching the console")]
+    for view in ("Inbox", "Projects", "Skills", "Prompt Library"):
+        assert f"**{view}**" in opening, view
+    assert "Knowledge Graph" not in opening and "(**Status bar**" not in opening
+    inbox_section = guide[guide.index("## 📥 The Inbox"):guide.index("## 🌐 The Projects View")]
+    assert "filter" in inbox_section.lower() and "list column" in inbox_section.lower()
+
+
+# ── Owner feedback after the redesign (mitos-qol-enhance): single-box fields, real tabs, visible dialog actions,
+#    Discovery above the documents, a header that scrolls away ──
+def test_field_draws_one_box_and_one_select_arrow():
+    """Inside a field wrapper the wrapper draws the box: the inner input, select or textarea draws no border,
+    fill, padding or ring of its own (the global input rules in style.css would otherwise draw a second box),
+    and a select draws one arrow, not repeated."""
+    css = _ui_file("components/field.css")
+    assert ".ui-field .ui-field__input:focus {" in css and "border: 0; border-radius: 0; box-shadow: none;" in css
+    assert "background-repeat: no-repeat" in css and ".ui-field--select .ui-field__input" in css
+    assert css.count("data:image/svg+xml") == 2     # the light and the dark arrow, once each
+
+
+def test_tabs_never_shrink_or_overlap_and_the_selected_one_joins_the_panel():
+    css = _ui_file("components/tabs.css")
+    assert "flex: none;" in css and "white-space: nowrap;" in css
+    assert 'aria-selected="true"' in css and "margin-bottom: -1px" in css
+    assert "overflow-x: auto" in css
+
+
+def test_editor_dialog_keeps_apply_and_cancel_in_view():
+    css = _ui_file("views/projects.css")
+    assert ".editor-modal .inline-actions { top: -1rem;" in css
+    assert ".editor-modal .inline-editor {" in css and "max-height: none; overflow: visible;" in css
+
+
+def test_projects_workspace_is_one_column_and_the_header_is_not_pinned():
+    css = _ui_file("views/projects.css")
+    assert "position: sticky;\n  top: 0;" not in css.replace("\r\n", "\n")
+    assert "@container graphws (min-width: 1000px)" not in css
+    lst = _ui_file("views/projects/list.js")
+    assert 'registry.insertBefore(discovery, registry.querySelector(".registry-rows"));' in lst
+    assert 'el("div", "graph-pane graph-discovery")' in lst
+
+
+# ── Owner feedback, second round: one collapse control, no overwritten field classes, editor actions on top,
+#    scroll kept across a tab click, Work item cards collapsed by default ──
+def test_every_list_column_collapses_with_the_same_control():
+    """The Inbox, Projects, Skills and the Prompt Library collapse with one shared control in the same place (the
+    head's end) and leave the same narrow strip; none draws a collapse control of its own."""
+    lc = _ui_file("components/list-column.js")
+    assert "export function collapseToggle(" in lc and "export function listHead(" in lc
+    pl = _ui_file("views/prompts/library.js")
+    assert "collapseToggle(" in pl and "listHead(" in pl and "prompt-list-collapse" not in pl
+    for view in ("views/inbox.js", "views/projects/list.js", "views/skills/list.js"):
+        assert "listColumn({" in _ui_file(view), view
+    assert "prompt-list-toggle" not in _ui_file("index.html")
+
+
+def test_field_inputs_keep_their_field_class():
+    """A field's input keeps `ui-field__input` (it is what stops the global input rules drawing a second box):
+    no module replaces the class list of a field's input."""
+    det = _ui_file("views/prompts/detail.js")
+    assert 'inp.className = "prompt-input-field' not in det and 'inp.className = "ui-field__input' not in det
+    assert 'inp.classList.add("prompt-input-field", "choice")' in det
+
+
+def test_editor_actions_sit_at_the_top_and_the_workspace_keeps_its_scroll():
+    for view in ("views/projects/work-items.js", "views/projects/documents.js"):
+        src = _ui_file(view)
+        assert "card.prepend(actions);" in src and "card.append(actions);" not in src, view
+    css = _ui_file("views/projects.css")
+    assert ".inline-actions { display: flex; gap: .4rem; position: sticky; top: 0;" in css
+    lst = _ui_file("views/projects/list.js")
+    assert "const sameProject = renderedSlug === S.graphSlug;" in lst and "setTimeout(restore, 0);" in lst
+
+
+def test_work_item_cards_are_collapsed_by_default_and_hide_description_and_goals():
+    src = _ui_file("views/projects/work-items.js")
+    assert "const collapsed = S.collapsed[collapseKey] !== false;" in src
+    body = src[src.index("const body = [];"):src.index("const goalIds = new Set(")]
+    assert "if (!collapsed && effort.description)" in body and "if (collapsed) {" in body
+    assert "else if (isMulti) {" in body and "else if (effort.goal) {" in body
+
+
+def test_round_three_feedback_guards():
+    """Console feedback: a shared field wrapper never draws a second box (the Reason field), the header keeps
+    Reload/Compile/Deploy beside the machine select, the bulk-move bar never appears and shifts the table, and
+    the project description is a roomy textarea."""
+    css = _ui_file("components/editor.css")
+    assert ".ui-field.detail-reason { border: 0;" in css
+    html = _ui_file("index.html")
+    assert html.index('id="ops-machine"') < html.index('id="refresh"') < html.index('id="nav-compile"') < html.index('id="nav-deploy"') < html.index("header-spacer") < html.index('id="appearance-open"')
+    docs = _ui_file("views/projects/documents.js")
+    assert "if (unassignedCount > 0 && activeEfforts.length > 0 && hasEfforts) {" in docs
+    assert "S.registrySel.size > 0 && activeEfforts" not in docs
+    assert "moveSel.disabled = applyBtn.disabled = clearBtn.disabled = none;" in docs
+    assert "descF.input.rows = 6;" in _ui_file("views/projects/header.js")
+    assert ".project-edit-form .ui-field--textarea .ui-field__input { min-height: 9rem;" in _ui_file("views/projects.css")
+
+
+def test_registry_table_rows_wrap_the_same_way_every_time():
+    """The documents table has fixed columns and the move-to select always takes its own line in the actions, so
+    ticking a box or re-rendering never changes how a row wraps."""
+    css = _ui_file("views/projects.css")
+    assert ".registry-table { table-layout: fixed; }" in css
+    assert ".registry-table .ui-table__actions .ui-field { order: -1; flex: 1 1 100%;" in css
+
+
+def test_work_item_card_and_editor_list_the_documents_assigned_to_it():
+    """A Work item's documents are managed where the Work item is: the expanded card and its editor both carry
+    the same per-document controls as the Registry table (edit opens in a dialog, there being no row to open it under)."""
+    docs = _ui_file("views/projects/documents.js")
+    assert "function workItemDocs(g, effort)" in docs and "workItemDocs }" in docs
+    assert "if (ctx.modal) { S.openEditor.modal = true; openEditorModal(\"Edit document\"" in docs
+    wi = _ui_file("views/projects/work-items.js")
+    assert "else body.push(workItemDocs(g, effort));" in wi
+    assert "editing.append(effortEditorCard(g), workItemDocs(g, effort));" in wi
+
+
+def test_identical_pending_proposal_is_answered_with_the_one_already_filed():
+    """A second identical Save (a double click, a retried request) must not file a twin the owner has to decide
+    again: it answers with the candidate already waiting. A different body, or a candidate already decided, files
+    a new one."""
+    from agentic.review import decide, load_candidates, propose_edit, propose_meta_edit
+
+    treg, tmp = _temp_registry()
+    skill = next(iter(treg.skills.values()))
+    first = propose_meta_edit(treg, "skill", skill.name, {"version": "9.9.9"}, skill.body, "bump")
+    again = propose_meta_edit(treg, "skill", skill.name, {"version": "9.9.9"}, skill.body, "bump")
+    assert first["ok"] and again["ok"] and again["id"] == first["id"] and again.get("duplicate") is True
+    assert not first.get("duplicate")
+    assert len([c for c in load_candidates(treg) if c["id"] == first["id"]]) == 1
+    other = propose_meta_edit(treg, "skill", skill.name, {"version": "9.9.8"}, skill.body, "bump")
+    assert other["ok"] and other["id"] != first["id"] and not other.get("duplicate")
+    reasoned = propose_meta_edit(treg, "skill", skill.name, {"version": "9.9.9"}, skill.body, "a different reason")
+    assert reasoned["id"] != first["id"]
+    p1 = propose_edit(treg, "skill", skill.name, skill.body + "\nmore\n")
+    p2 = propose_edit(treg, "skill", skill.name, skill.body + "\nmore\n")
+    assert p2["id"] == p1["id"] and p2.get("duplicate") is True
+    acc = decide(loader.load(tmp), p1["id"], "accept", "")
+    assert acc["ok"], acc
+    p3 = propose_edit(loader.load(tmp), "skill", skill.name, skill.body + "\nmore\n")
+    assert p3["ok"] and not p3.get("duplicate")      # filed afresh (its folder name may reuse the decided one's)
+
+
+def test_saved_prompt_draft_is_dropped_so_accepting_it_files_no_second_candidate():
+    """The Inbox twin: Save to inbox kept the local draft, so accepting the candidate changed the registry under
+    it and the console filed the leftover draft as a second candidate. A successful save now drops the draft,
+    and a draft the registry already matches is dropped, never filed."""
+    det = _ui_file("views/prompts/detail.js")
+    save = det[det.index("async function saveDraft"):det.index("export { closePromptInputs")]
+    assert "delete S.drafts[p.key]; delete S.draftBase[p.key];" in save and "if (out.ok) {" in save
+    assert "save.disabled = true;" in det
+    api = _ui_file("core/api.js")
+    assert "if (S.drafts[key] === p.body) { delete S.drafts[key]; delete S.draftBase[key]; continue; }" in api

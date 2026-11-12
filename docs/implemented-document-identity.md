@@ -135,7 +135,7 @@ bytes, forever (pinned by a snapshot test in its own repo). It has no opinion ab
 whether the effort id names anything real; that is Mitos's graph to know, not this repo's.
 
 **Mitos** treats the fragment strictly as a hint, never an authority. When an operator opens the
-"map to effort" flow for a Discovery document (the Knowledge Graph tab's Tweak & map), the console
+"map to effort" flow for a Discovery document (the Projects view's Tweak & map), the console
 scans the staged document's content for this block. If it parses, and the named effort id exists
 in that project's current graph, the effort dropdown is prefilled with the suggestion — the
 operator still confirms or changes it before Propose. A block that fails to parse, or names an id

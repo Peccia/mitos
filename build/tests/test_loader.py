@@ -1611,3 +1611,57 @@ def test_project_scope_follows_target_spec():
     except RegistryError as exc:
         assert "project-scoped skill surface" in str(exc)
 
+
+
+# ── user.yaml `console:` block (mitos-qol-enhance M3) ────────────────────────────────────
+def test_user_yaml_console_block_loads_and_never_becomes_a_token():
+    """FR-16 / CON-4 (T-5): a `console:` block in either layer loads (overlay over core, key by key), is
+    not an identity key, and never becomes a {{user_*}} template token or reaches a deployed file."""
+    from agentic import render
+    _treg, tmp = _temp_registry()
+    (tmp / "registry" / "user.yaml").write_text(
+        "given_name: Core\nconsole:\n  theme: light\n  appearance:\n    dark: {border: '#111111', primary: '#222222'}\n",
+        encoding="utf-8")
+    local = tmp / "registry" / "local"
+    local.mkdir(parents=True, exist_ok=True)
+    (local / "user.yaml").write_text(
+        "given_name: Sam\nconsole:\n  theme: dark\n  appearance:\n    dark: {border: '#ABCDEF', border_strength: 30}\n"
+        "  skill_filters: ['-review']\n", encoding="utf-8")
+    reg2 = loader.load(tmp)
+    assert reg2.console["theme"] == "dark"                                       # overlay wins
+    assert reg2.console["appearance"]["dark"] == {"border": "#abcdef", "primary": "#222222", "border_strength": 30}
+    assert reg2.console["skill_filters"] == ["-review"]
+    assert "console" not in reg2.user and reg2.user["given_name"] == "Sam"
+    assert not any("console" in w for w in reg2.warnings)
+    assert "console" not in render.user_token_map(reg2)
+    assert render.expand_placeholders(reg2, "{{user_console}} {{console}}") == "{{user_console}} {{console}}"
+    assert loader.KNOWN_USER_KEYS == {"given_name", "full_name", "email", "location"}
+
+
+def test_malformed_console_block_warns_and_still_loads():
+    """CON-4: a malformed `console:` block, an unknown sub-key or a bad value is a load warning and
+    that part is dropped; the registry still loads (unlike an unknown identity key, which raises)."""
+    _treg, tmp = _temp_registry()
+    local = tmp / "registry" / "local"
+    local.mkdir(parents=True, exist_ok=True)
+    user_file = local / "user.yaml"
+    user_file.write_text("given_name: Sam\nconsole: nonsense\n", encoding="utf-8")
+    reg2 = loader.load(tmp)
+    assert reg2.console == {} and reg2.user["given_name"] == "Sam"
+    assert any("console" in w and "mapping" in w for w in reg2.warnings)
+    user_file.write_text(
+        "given_name: Sam\nconsole:\n  theme: purple\n  bogus: 1\n  appearance:\n    dark: {border: red, border_strength: 500, primary: '#123456', shadow: x}\n"
+        "    sepia: {border: '#000000'}\n  skill_filters: [ok, 5]\n", encoding="utf-8")
+    reg3 = loader.load(tmp)
+    assert reg3.console == {"appearance": {"dark": {"primary": "#123456"}}, "skill_filters": ["ok"]}
+    warned = " ".join(reg3.warnings)
+    for needle in ("console.theme", "console.bogus", "border_strength", "console.appearance.dark.border", "shadow",
+                   "sepia", "skill_filters"):
+        assert needle in warned, needle
+    # identity validation is unchanged
+    user_file.write_text("given_name: Sam\nbogus_key: y\nconsole: {theme: dark}\n", encoding="utf-8")
+    try:
+        loader.load(tmp)
+        raise AssertionError("an unknown identity key must still raise")
+    except loader.RegistryError as e:
+        assert "bogus_key" in str(e)

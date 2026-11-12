@@ -30,7 +30,7 @@ A skill's `scope:` frontmatter key picks which one Mitos deploys to (mirrors the
 `claude-app` has no project-scoped skill surface at all — it ignores `scope`
 entirely and always stages globally.
 
-Set/edit `scope` via the Operator Console's Skills tab (each skill card's **Scope** section) or directly in the skill's `SKILL.md` frontmatter. Which *projects* bind a
+Set/edit `scope` via the Operator Console's Skills view (select the skill, then the **Scope** select in the properties column) or directly in the skill's `SKILL.md` frontmatter. Which *projects* bind a
 `scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
 
 

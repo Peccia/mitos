@@ -74,7 +74,7 @@ def stage_listing(reg: Registry, connector: WorkspaceConnector, slug: str,
     blocked by it (see staging.overlapping_listings).
 
     The special slug ``"unassigned"`` is accepted so callers can stage without binding to a
-    project first — the console will surface these documents in the Knowledge Graph tab as a
+    project first — the console will surface these documents in the Projects view as a
     shared pool the user manually routes into whichever project they choose.
 
     For all other slugs, membership in reg.projects is enforced so the written filename is

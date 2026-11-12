@@ -23,7 +23,7 @@ file, update the table below.
 
 Both ship as UMD builds that assign a global (`window.marked`, `window.DOMPurify`)
 when loaded via a classic `<script>` tag — no import map, no `type="module"`, no
-bundler. Loaded in `index.html` immediately before `app.js`.
+bundler. Loaded in `index.html` before the console modules.
 
 `marked` renders Markdown to HTML for the Contextual Editor's preview pane. It replaced
 snarkdown in 0.1.6: snarkdown's indented-block rule matches ahead of its list rule, so a
@@ -34,6 +34,8 @@ GFM tables and task lists, which the preview now styles.
 marked does no sanitizing of its own (removed upstream in v5) — that is DOMPurify's job:
 `DOMPurify.sanitize()` is applied to its output before it ever touches `innerHTML` —
 the one deliberate, narrowly-scoped exception to the console's textContent-only rule
-(see the header comment in `app.js`). A trailing `//# sourceMappingURL=...` comment was stripped
+(see the header comment in `main.js`). A trailing `//# sourceMappingURL=...` comment was stripped
 from `dompurify.min.js` since the corresponding `.map` file isn't vendored; the pinned
 `marked.min.js` build ships without one.
+
+The console's own modules (`main.js` and the folders beside it) load as ES modules after these two classic scripts, so `window.marked` and `window.DOMPurify` exist before any module runs.

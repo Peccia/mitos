@@ -179,7 +179,7 @@ project manifests and identity. No changes to the public-track repo are needed.
    ```bash
    python build/compile.py review
    ```
-   → Knowledge Graph tab → select the project → tick the documents you want → **Propose
+   → Projects view → select the project → tick the documents you want → **Propose
    selected** → accept the inbox candidate → `registry/graph/<slug>.jsonld` is written.
 
 Alternatively, skip `--stage` to propose all enumerated files at once:

@@ -1,0 +1,20 @@
+/* Shared list column — components/list-column.js: a title with its count, a filter with a clear
+   control, a collapse control, and a grouped body. The collapsed state leaves only an expand control. */
+.ui-list-column { display: flex; flex-direction: column; min-height: 0; width: 300px; flex: none; background: var(--rail); border-right: 1px solid var(--line); }
+.ui-list-column.is-collapsed { width: 3rem; align-items: center; padding-top: .75rem; }
+.ui-list-column__head { display: flex; align-items: center; gap: var(--space-sm); padding: .75rem; border-bottom: 1px solid var(--line); }
+.ui-list-column__title { flex: 1; min-width: 0; font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); }
+.ui-list-column__count { color: var(--label); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); }
+.ui-list-column__collapse {
+  min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 1px solid var(--line); border-radius: var(--rounded);
+  background: var(--card); color: var(--text-2); cursor: pointer;
+}
+.ui-list-column__collapse:hover { color: var(--text); background: var(--hover); }
+.ui-list-column__collapse:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-list-column__filter { padding: .5rem .75rem; }
+.ui-list-column__body { flex: 1; min-height: 0; overflow: auto; padding: .25rem 0; }
+.ui-list-column__group { padding: .5rem .75rem .25rem; color: var(--label); font: var(--type-label-sm-weight) var(--type-label-sm-size)/var(--type-label-sm-line) var(--type-label-sm-family); letter-spacing: var(--type-label-sm-track); text-transform: uppercase; }
+.ui-list-column__row { display: flex; align-items: center; gap: var(--space-sm); width: 100%; min-height: var(--ctrl-md); padding: .25rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.ui-list-column__row:hover { background: var(--hover); }
+.ui-list-column__row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ui-list-column__row[aria-current="true"] { background: var(--primary-tint); border-left-color: var(--primary); }

@@ -1,14 +1,16 @@
 # Mitos Operator Console Guide
 
-The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. Nothing it does reaches the registry until you accept it in the Inbox.
+The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Nothing it does reaches the registry until you accept it in the Inbox.
 
 Run the console to:
 1. Review and accept self-improvement proposals or drift from your tools (**Inbox**).
-2. Curate and map workspace files into your projects' knowledge graphs (**Knowledge Graph**).
+2. Curate and map workspace files into your projects' knowledge graphs (**Projects**).
 3. Browse, create, and edit skills, including their supporting files (**Skills**).
 4. Search, compose, and copy-paste registry prompts for one-shot chat sessions (**Prompt Library**).
 5. Compile the registry and deploy to a machine directly, with a plan preview before you
-   confirm and a live log of what ran (**Status bar**, above every tab).
+   confirm and a live log of what ran (the **header**, above every view).
+
+The shared components, design tokens and type roles the console draws from are listed in [console-components.md](console-components.md).
 
 ---
 
@@ -30,16 +32,40 @@ build/.venv/Scripts/python.exe build/compile.py review
 
 ---
 
-## ⚙️ The Status Bar: Compile & Deploy
+## ⚙️ Header, theme and Appearance
 
-A slim bar sits above every tab: a **Compile** badge (green "Compiled" when `dist/` matches
-the current registry, orange "Compile needed" otherwise) and a machine selector for the
-**Deploy** button. Both actions also live as icon buttons in the sidebar footer, next to
-Reload.
+One header sits above every view. At the left it names the console and the current view
+(`mitos / skills`); then the **Compile** badge (green "Compiled" when `dist/` matches the current
+registry, orange "Compile needed" otherwise) and the machine selector for the **Deploy** button; at the
+right **Reload**, **Compile** and **Deploy**, then **Appearance** and the **Dark/Light** toggle. The sidebar
+keeps the four view icons, the pending count and the registry root.
 
-- **Compile** (⚙ icon) runs the registry render into `dist/` and opens the log drawer with
+- **Dark/Light** switches every view between the two palettes of the design system and saves the choice in
+  your overlay `registry/local/user.yaml`, so a restart or a different browser opens the same theme. Until
+  you press it the console follows the system setting.
+- **Appearance** opens a panel from the right (it does not dim the view): a colour for the border, a
+  strength for it, and the four accents (primary, secondary, pending, error), for the theme you are in. Every
+  change shows at once; **Save** keeps it, **Cancel** returns to what was saved, **Reset** loads the design
+  system's defaults (Save then stores nothing for that theme). The dark and the light theme keep separate
+  values.
+- Both are stored in a `console:` block of the overlay `user.yaml`:
+
+  ```yaml
+  console:
+    theme: dark                 # dark | light; absent = follow the system setting
+    appearance:
+      dark: {border: "#94a3b8", border_strength: 14, primary: "#38bdf8"}   # only what you changed
+      light: {border: "#e2e8f0"}
+    skill_filters: ["-review"]  # saved Skills filters
+  ```
+
+  The block is read leniently: a malformed part is a load warning and is dropped, so a style setting can
+  never stop the registry loading, compiling or deploying. It is never a `{{user_*}}` token and never
+  appears in a deployed file.
+
+- **Compile** runs the registry render into `dist/` and opens the log drawer with
   the result — the same work `compile.py compile` does from the CLI.
-- **Deploy** (↓ icon) first shows a **plan preview**: every output's classification
+- **Deploy** first shows a **plan preview**: every output's classification
   (`create`/`unchanged`/`drift`/`conflict`/…), orphans, skill warnings, and repo clones for
   the selected machine — exactly what `deploy --dry-run` would print. Protected drift is
   flagged but never silently bypassed: the console never sends `--force`, so a blocked file
@@ -61,9 +87,11 @@ callout banner appears across the top of the console:
 
 ---
 
-## 📥 The Inbox Tab: Drift & Candidate Review
+## 📥 The Inbox View: Drift & Candidate Review
 
 When a self-improving tool refines its own copy of a skill, or when you edit a deployed file, the changes are captured in your overlay inbox (`registry/local/inbox/`) as **candidates**.
+
+The Inbox is a **list column** at the left and the selected candidate at the right, like the other views: the column's title carries the pending count, a **Filter candidates…** box (with a clear control) narrows the rows by a candidate's path, kind and source machine or tool as text, and **‹** collapses the column (this browser remembers it). The selected candidate's header, chips and diff fill the rest.
 
 
 ### 🔍 Diffs & Review
@@ -82,23 +110,72 @@ When a self-improving tool refines its own copy of a skill, or when you edit a d
 
 ---
 
-## 🌐 The Knowledge Graph Tab: Document Curation
+## 🌐 The Projects View: Document Curation
 
-The **Knowledge Graph** tab is Stage 3 of mapping your workspace documents into schema.org JSON-LD indexes.
+The **Projects** view is Stage 3 of mapping your workspace documents into schema.org JSON-LD indexes.
+
+### 🧭 The list, the header and the dialogs
+
+- **The project list** is a column at the left: the title **Projects** with the project count, a filter
+  box with a clear control (**×**), each project's document count (and draft count), and **+ New**. The
+  **‹** control collapses the list and gives its width to the project; **›** brings it back, and the choice
+  is remembered in this browser (`localStorage`).
+- **The project header** names the project, its id chip (the slug), its stage chip, the `overlay` and
+  `hidden` badges and a chip for its document store, then one line of counts: documents mapped,
+  repositories and bound skills. A **bound skill note** chip appears when a bound skill has no effect (a
+  global skill) or is unknown, and opens View config. **View config** and **Edit properties** sit at the right.
+- **View config** opens a panel under the header with the project's description, its document store, its
+  bound skills (with the *no effect* and *unknown* notes) and its linked repositories with each repository's
+  description; press it again to close the panel.
+- **Edit properties** opens a dialog with the project's name, stage, description, document store, the
+  hidden tick, its bound skills and its repositories (add and remove), with **Cancel** and **Apply**. Apply
+  proposes a `kind: project` candidate to the Inbox, exactly as before.
+- **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the
+  open project still visible behind it: slug, display name and document store. **Create project** scaffolds
+  the manifest in your overlay. **Esc** or **Cancel** closes any dialog and leaves the view behind it as it
+  was; a click on the backdrop closes only a dialog that holds no form.
+
+### 🧱 Work items, documents and the Discovery panel
+
+- **Work item cards.** Under the project header, the **Work items** heading carries **Hidden (n)** and
+  **+ Work**, and each Work item is a card: its name, its **id chip**, its description, its numbered goals
+  (or the single *Goal* line), the *Done*, `hidden` and pending badges, its document count, the
+  *Implemented Document* once it is done, and **Hide** (or **Unhide**), **Edit** and **Remove** at the right
+  (plus **Undo** while a change is drafted). A card is collapsed when you first see it, showing only its title, id, badges, actions and document count; the caret expands it to the description and goals.
+- **Copy a Work item's id.** Click the id chip beside the name: the id (for example `mitos-qol-enhance`) is
+  copied to the clipboard and a message says so.
+- **Edit in place.** **Edit** turns that card into the Work item's editor (id, name, description, aliases,
+  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Apply** and **Cancel**; the other cards
+  stay where they were. **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
+  closes them and nothing is drafted.
+- **Hidden (n)** opens a slide-over from the right listing the hidden Work items with their descriptions and
+  **Undo**, **Unhide**, **Edit** and **Remove**. **Edit** closes it and shows that Work item's editor card in
+  the list, scrolled into view (a hidden Work item has a card only while it is being edited).
+- **The documents table.** Below the cards, **Registry** lists the mapped documents in a table with the
+  columns *Document name*, *Description*, *Date* and *Actions*, grouped under a heading with its count for
+  each Work item, each goal (`Work item › Goal n`) and *Unassigned*. Each row keeps **Open**, the move
+  selector, **Undo**, **Edit** and **Remove**; **Edit** opens the document's editor (Drive ID, title,
+  modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**,
+  and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
+  **Apply**.
+- **Discovery and Recovery** are one panel: a switch between them, **Hide Discovery** (when it is hidden,
+  **Discovery (n)** above the table brings it back), a card for each watch with its document count, staged
+  date and store and **Rename**, **↻ Refresh** and **Remove watch**, the staged-document filter, **Select
+  all**, **Clear**, **Add selected (n)** and **Dismiss selected**.
 
 ### 📋 Using the Curation Checklist
 1. First, stage your document list using the connector CLI (see [Connectors & Document Stores Guide](connectors/README.md)):
    ```bash
    python build/mitos.py connect --project <project-slug> --stage
    ```
-2. Open the **Knowledge Graph** tab and select your project from the list. (The shipped
+2. Open the **Projects** view and select your project from the list. (The shipped
    `example: true` sample projects appear here only on a fresh clone — as soon as your
    overlay defines its own projects they step aside, the same convention the compiler
    and the Prompt Library apply.)
 3. The console lists all staged files (either from the project-scoped staging file or the unassigned staging pool `unassigned.json`). Files that are already mapped are automatically filtered out.
 4. Select the checkboxes for the authoritative documents you want to provide to your agents (e.g. project specifications, designs, or logs).
-5. Click **Propose selected**. This writes a `kind: graph` candidate into your Inbox.
-6. Navigate to the **Inbox** tab, review the candidate's canonical JSON-LD diff, and click **Accept**. This writes or updates `registry/local/graph/<project-slug>.jsonld`, which renders into the project's `AGENTS.md` and `AGENTS_DETAILS.md` on your next deploy.
+5. Click **Add selected (n)**. The documents join the draft in the dock at the foot of the view; **Propose all to inbox** there writes a `kind: graph` candidate into your Inbox (**Propose & accept now** also accepts it).
+6. Navigate to the **Inbox** view, review the candidate's canonical JSON-LD diff, and click **Accept**. This writes or updates `registry/local/graph/<project-slug>.jsonld`, which renders into the project's `AGENTS.md` and `AGENTS_DETAILS.md` on your next deploy.
 
 ### 🖼️ Document type and images
 The document editor carries a **Type** dropdown over the supported kinds (`document`,
@@ -115,7 +192,7 @@ preserved when the editor omits it).
 
 ### 🗂️ Discovery and Recovery
 
-The left column is tabbed: **Discovery** (staged files not yet mapped — the checklist above) and
+The panel sits in the Registry, under its header and above the documents table, with a switch between **Discovery** (staged files not yet mapped — the checklist above) and
 **Recovery** (files dismissed from Discovery, or auto-dismissed when an accepted removal drops
 them from the graph). A staged file's own **Dismiss** action (per-row, or **Dismiss selected**
 for a batch) moves it to Recovery instead of proposing it — useful for staged noise (screenshots,
@@ -178,7 +255,7 @@ The effort editor's **Goal** box has a `+`. It breaks the goal out into a number
 just its text; `+` below the list adds one, `×` removes one, and with a single goal left the editor
 returns to the one box. A document can be filed under a goal: the document editor's Parent
 dropdown, a row's move select and the bulk **Move to** bar list `Work › Goal n`. Removing a goal
-returns its documents to the Work item, and the Knowledge Graph tab shows them there as soon as the
+returns its documents to the Work item, and the Projects view shows them there as soon as the
 removal is in the draft. A goal edit is a `kind: graph` candidate like any other; its Inbox card
 shows `Effort <id>: goals n → m` and `k document(s) return to the Work item`.
 
@@ -207,44 +284,72 @@ change without writing the graph.
 
 ---
 
-## 🧩 The Skills Tab: Skill Cards
+## 🧩 The Skills Workbench
 
-The **Skills** tab is a card grid over every skill in your registry — one card per skill, with
-its description and target chips (which tools it deploys to).
+The **Skills** view is one screen for the skills and agents in your registry: a **list** at the left, the
+**editor** of the selected entry in the middle and its **properties** at the right. Nothing opens in a
+drawer and nothing jumps to the Prompt Library; the editor is the same one the Prompt Library uses (line
+numbers, the markdown toolbar, **Preview**) and fills the height of the window under the header.
 
-The grid opens **scoped to your machines**: only skills a machine in your registry would
-actually deploy. That is the same question `deploy` answers, so both gates apply — a skill's
-`targets:` *and* its `requires_server:` connection. Switch the **All** chip to browse the whole registry.
+- **The list** groups the skills under their `category` (*Uncategorised* when none) and puts the agents
+  under one **Agents** heading. The filter matches a name or a description (case-insensitive) and keeps the
+  matches under their headings. **Save filter** keeps the filter text so one click applies it again (the
+  saved filters sit under the box as chips, **×** deletes one; they are kept in your overlay `user.yaml`,
+  `console.skill_filters`, so a different browser shows the same ones). A draft shows its **E** or **M**
+  badge; hover a row for its description, targets and scope. The list collapses with **‹**.
+- **Scoped to your machines.** The list opens with only the skills a machine in your registry would
+  actually deploy — the question `deploy` answers, so a skill's `targets:` *and* its `requires_server:`
+  connection both count. **All** shows the whole registry; the target chips beside it come from the targets
+  your machines *declare*. A fresh clone with no machine profile shows everything.
+- **The editor** opens `SKILL.md` and gives every supporting file (`examples/`, `scripts/`, …, deployed
+  alongside it and bundled into claude.ai zips) its own **tab**; each tab keeps its unsaved edits. **+ Add
+  file** takes a path under one of those folders; **Upload…** reads UTF-8 text files and routes each to
+  `scripts/` (`.py`/`.js`/`.sh`/`.ps1`) or `examples/`; binary files are refused. At the foot, **Save to
+  inbox** (with an optional reason) proposes the entry's body, its changed properties and the full
+  replacement set of supporting files as **one** Inbox candidate, only when one of them changed; **Revert**
+  discards the local edits. The registry is untouched until you Accept the candidate.
+- **The properties column** shows the selected skill's name (read-only), description, version, author,
+  license, platforms, category, **targets**, **scope** (Project is always offered; the bound-projects text is
+  a hint, not a block), **Required connection** (None, or one of the registry's connections), **machine
+  reach**, **bound projects**, **supporting files** and **the agents that use it** (each opens that agent).
+  An agent shows its description, goal, skills (with the *do not deploy to all chosen targets* warning),
+  targets and the machines that run it.
+- **Machine reach** has one tick per machine with the reason it reaches the skill or not. Changing a tick is
+  a draft; Save to inbox proposes a `kind: machine` candidate for each machine whose tick changed (and files
+  no skill candidate if only a tick changed). A machine with no overlay profile, and a row no curation
+  applies to, show their tick disabled with the reason.
+- **Context Tree** and **Permissions** sit beside the filter, one click away; **Back to skills** returns
+  with the same entry selected. In the Permissions skill panel **Open in workbench** (and **Edit targets**,
+  **Edit scope**, **Edit agent**) opens the entry here.
+- **New skills and agents start as drafts.** **+ New skill** or **+ New agent** adds a draft entry marked
+  **New** under a **New** heading of the list and opens it on the same screen (no dialog): an empty
+  `SKILL.md` (or the agent's file), and the same properties an existing entry has, with the **Name** as the
+  first field — editable on a draft, read-only once the entry is accepted. A draft is kept in this browser
+  (`localStorage`), so what you typed is still there after you select another entry and come back.
+- **What a draft still needs.** The properties column lists each missing item — a name (a name already taken
+  is shown as taken), a target and a body; for an agent also a description and each chosen skill that does
+  not cover every target of the agent — and **Save to inbox** stays unavailable until the list is empty.
+  Saving proposes the new entry alone (`kind: new`; a skill always lands in your private overlay,
+  `registry/local/skills/<name>/SKILL.md`) and marks the draft **Proposed** and read-only; if the candidate is
+  rejected the draft becomes editable again, and once the entry exists in the registry the draft goes away.
+- **Follow-ups.** Nothing can name a skill the registry does not have yet, so on a draft the **bound
+  projects**, the **machines** (an unticked machine) and the **agents that use the skill** are choices held
+  as follow-ups (marked as such, not sent with the draft). After you accept the entry, selecting it shows each
+  follow-up (*bind to project X*, *exclude on machine Y*, *used by agent Z*) with **Propose**, which files that
+  one candidate and removes the follow-up, and **Dismiss**. Follow-ups live in the browser that held the draft.
+- **Discard** (after a confirm) removes a draft, selects the entry that was selected before it, and proposes
+  nothing.
 
-The per-target chips beside it come from the targets your machines *declare*, not every adapter
-Mitos supports: a filter that can only ever empty the list isn't a filter. A fresh clone with
-no machine profile yet shows everything. The card face carries only what *distinguishes* one skill from another;
-every skill's uniform detail lives in one reusable **properties drawer** that slides in from the
-right (**Properties**, or Esc to close). Version/author/license/platforms are rarely-consulted
-provenance, so they sit there as a single compact line rather than a grid of cards.
-
-- **Edit prompt →** (card or drawer): Opens the skill's body and its authoring metadata —
-  description, version, category, and target checkboxes — in the Contextual Editor (Prompt
-  Library). Saving proposes a `kind: drift` candidate into the Inbox. A skill's *structural*
-  placement — its supporting files — is edited in the full-size editor (below), not here.
-- **Edit files →** (drawer): Opens the **full-size file editor** — a file list beside one editor,
-  listing `SKILL.md` (its body) and every supporting file (`examples/`, `scripts/`, … deployed
-  alongside `SKILL.md` and bundled into claude.ai zips). Switching files keeps what you typed.
-  **+ Add file** takes a path under one of those folders; **Upload…** reads UTF-8 text files and
-  auto-routes each to `scripts/` (`.py`/`.js`/`.sh`/`.ps1`) or `examples/` (everything else);
-  binary files are rejected with a warning. **Save to inbox** proposes `SKILL.md` and the **full
-  replacement set** of supporting files as one candidate — leave the files untouched to propose
-  no change to them; delete every one to remove them all on accept. **Revert** discards the
-  edits; **Close** goes back to the skill and keeps them.
-- **+ New skill**: A one-screen form — name (slug), description, category, target checkboxes,
-  and a Supporting Files editor — feeding into the
-  Contextual Editor for the body. Creating proposes a `kind: new` candidate; nothing is written to
-  `registry/` until you Accept it in the Inbox, and it always lands in your private overlay
-  (`registry/local/skills/<name>/SKILL.md`), never core.
+Where the old Skills surfaces went: the card (description, target chips, scope) is the list row's tooltip
+and the properties column; the drawer's version, author, license, platforms, supporting-files count, scope and
+bound projects are the properties column and the file tabs; the full-size file screen (file list, Edited
+marks, + Add file, Upload, Delete, reason, Save to inbox, Revert) is the file tabs and the footer; the agents
+grid and the Edit agent form are the agent's entry, its properties and the footer; and the Permissions
+panel's *Edit prompt →* is **Open in workbench**.
 
 ### 🌲 Context Tree in the Console
 
-On the Skills tab, the **Context Tree** button toggles a visual browser for machines that deploy `context-tree`:
+In the Skills workbench, the **Context Tree** button opens a visual browser for machines that deploy `context-tree`:
 - **Machine Selector**: Switch between machines configured with `context-tree` to see their planned directory trees.
 - **Tree Explorer**: Inspect the deployed context tree with the folder common to every file collapsed, normally the project roster `AGENTS.md` and one folder per project, each file's full deploy path in its path chip. View rendered file contents and verify navigation hierarchies before deploying.
 
@@ -269,26 +374,27 @@ edit to `registry/local/`, use **Reload from disk**.
 
 ### 🤖 Agents in the Console
 
-The Skills toolbar includes an **Agents** view toggle to manage subagent personas across supported harnesses:
+Agents are listed under the **Agents** heading of the workbench list (the same filter applies to their name,
+description and goal) and open in the same editor, with their properties at the right:
 
-- **Agents View & Grid**: Clicking **Agents** swaps the grid from skills to agent cards, sharing the search input to filter agents by name, description, or goal.
-- **Agent Cards**: Each card displays the agent's name, description, **Goal** (intended outcome), assigned skills (each clickable to view that skill's card and drawer), and the machines where the agent is active.
-- **+ New agent / Edit agent**: Forms providing inputs for portable fields (`name`, `description`, `goal`, `skills`) and named harness blocks (e.g. `claude-code: {tools: [...], model: ...}`). **Edit agent** hosts the same full-size editor as a skill's files, listing the agent's one `<name>.md`; **Save agent**, **Revert** (restores the registry copy) and **Cancel** (keeps your draft).
-- **Skill Compatibility Warning**: The skills picker checks whether selected skills deploy to all targeted harnesses and displays inline warnings if a chosen skill is missing from any target.
-- **Draft Preservation**: Like skill forms, agent forms maintain in-memory drafts that survive re-renders and tab switches until saved or cancelled.
-- **Inbox Proposal Flow**: Submitting writes a `kind: new` or `kind: drift` candidate to `registry/local/inbox/`. Once proposed, review the candidate's diff in the **Inbox** tab and click **Accept** to write or update `registry/local/agents/<name>.md`.
+- **Agent entry**: the agent's definition file in the editor; **Description**, **Goal** (intended outcome),
+  **Targets**, **Skills** and the machines where it is active in the properties column.
+- **Skill Compatibility Warning**: the skills picker checks whether selected skills deploy to all targeted harnesses and shows an inline warning if a chosen skill is missing from any target.
+- **Draft Preservation**: an agent's edits are kept in memory until saved or reverted, across re-renders and tab switches.
+- **+ New agent**: a draft entry on the workbench (name, description, goal, targets, skills, body), proposing a `kind: new` candidate.
+- **Inbox Proposal Flow**: Save to inbox writes a `kind: drift` candidate (or `kind: new` for a draft) to `registry/local/inbox/`. Review the diff in the **Inbox** and **Accept** to write or update `registry/local/agents/<name>.md`.
 
 ---
 
-## 📚 The Prompt Library Tab: One-Shot Composition
+## 📚 The Prompt Library View: One-Shot Composition
 
 The **Prompt Library** acts as a scratchpad and library for one-shot chat sessions in tools that Mitos does not deploy directly to (like standard web/desktop chat interfaces).
 
-- **Browse & Filter**: Access all authored Skills, first-class Prompts, and Partials (identity/context) from your registry. Like the Skills tab, the Library opens **scoped to your machines** — a coding-harness box isn't handed context-tree partials (`projects-index.md`, `operating-rules.md`) if it doesn't deploy them; the **All** chip reveals them. The scope pair only appears when something is actually being withheld. Kind/category chips reflect what the active scope contains, so a chip never yields an empty list. A prompt with no `targets:` is console-only by design and always shows. The list-scoped filter box narrows what's visible in the current tab. Example-project context partials are listed only on a fresh clone — once your overlay defines its own projects they step aside, like everywhere else in Mitos.
+- **Browse & Filter**: Access all authored Skills, first-class Prompts, and Partials (identity/context) from your registry. Like the Skills view, the Library opens **scoped to your machines** — a coding-harness box isn't handed context-tree partials (`projects-index.md`, `operating-rules.md`) if it doesn't deploy them; the **All** chip reveals them. The scope pair only appears when something is actually being withheld. Kind/category chips reflect what the active scope contains, so a chip never yields an empty list. A prompt with no `targets:` is console-only by design and always shows. The list-scoped filter box narrows what's visible in the current tab. The **‹** control at the end of the list's head collapses it, like every other list column: a narrow strip keeps **›**, the prompt beside it takes the width, and this browser remembers it. Example-project context partials are listed only on a fresh clone — once your overlay defines its own projects they step aside, like everywhere else in Mitos.
 - **Find anything (Ctrl/⌘K)**: Opens a command palette that searches every skill, prompt, and partial at once, from any tab — pick a result to jump straight to it in the Prompt Library.
-- **Favorites**: Toggle the star icon to pin a skill or prompt to your favorites list (drag to reorder, or use **Manage** for batch-unpin). Pins persist to `registry/local/prompt-favorites.yaml` and sync across sessions/devices.
-- **Fillable inputs on copy**: A prompt body may carry `{{tokens}}`. Mitos-owned tokens are handled for you — the personalization tokens (`{{user_given_name}}`, `{{user_email}}`, …) are substituted from `user.yaml` exactly as a deploy would expand them, and the machine-scoped ones (`{{project_root}}`, `{{skills_root}}`, `{{returns_root}}`, `{{returns_container}}`, `{{connection}}`) are left literal, since a copied prompt goes to a chat app rather than a machine. **Every other `{{token}}` is treated as a fillable input**: copying opens a small modal asking for each one, then puts the filled text on your clipboard. Leave a field blank to keep its `{{token}}` literal, so an incomplete prompt is visibly incomplete rather than silently missing a word. A prompt with no custom tokens copies immediately, with no modal. Write **`{{#name}}`** instead of `{{name}}` for a **multi-line** field (Enter types a newline; copy with the button): both forms share one field and fill every occurrence. `{{#name}}` is console-only — a deploy never matches it, so a deployed prompt keeps it as written.
+- **Favorites** open the list (no section of recently copied prompts sits above them). Toggle the star icon to pin a skill or prompt. Pins show under **★ Favorites** in your dragged order and under **named groups** you create: **+ Group** opens a dialog for the name, a group's **Rename** and **Delete** sit on its heading (deleting returns its favourites to the ungrouped list), and a click on a heading collapses or expands the group (this browser remembers). Drag a favourite within its group, into another group, or onto the **★ Favorites** heading; every heading takes a drop, and an empty group shows while no filter text is typed. **Manage** gives checkboxes with **Unpin selected** and **Move to group**. The groups and their order are saved in `registry/local/prompt-favorites.yaml` (`order` and `groups`), so every browser on the same registry shows the same ones.
+- **Fillable inputs on copy**: A prompt body may carry `{{tokens}}`. Mitos-owned tokens are handled for you — the personalization tokens (`{{user_given_name}}`, `{{user_email}}`, …) are substituted from `user.yaml` exactly as a deploy would expand them, and the machine-scoped ones (`{{project_root}}`, `{{skills_root}}`, `{{returns_root}}`, `{{returns_container}}`, `{{connection}}`) are left literal, since a copied prompt goes to a chat app rather than a machine. **Every other `{{token}}` is treated as a fillable input**: copying opens a small modal asking for each one, then puts the filled text on your clipboard. Leave a field blank to keep its `{{token}}` literal, so an incomplete prompt is visibly incomplete rather than silently missing a word. A prompt with no custom tokens copies immediately, with no modal. Write **`{{#name}}`** instead of `{{name}}` for a **multi-line** field (Enter types a newline; copy with the button): both forms share one field and fill every occurrence. `{{#name}}` is console-only — a deploy never matches it, so a deployed prompt keeps it as written. Write **`{{@first,second,third}}`** for a **choice**: copying shows a **dropdown** of the choices with the first one selected, and every occurrence of that token is replaced by the choice you pick (Enter on the dropdown confirms). Choices are separated by commas and trimmed; a token with no choice left stays literal. It is console-only too: a deploy leaves `{{@…}}` as written.
 - **Contextual Editor**: Select an item to edit it — a line-numbered textarea with a markdown toolbar (Bold/Italic/Code/Link/Heading/List) and a sanitized live preview toggle.
-- **+ New prompt**: Click the button above the prompt list to scaffold a brand-new prompt. Fill in its name, description, version, category, target checkboxes, and body. Creating it proposes a `kind: new` candidate; nothing is written to `registry/` until you Accept it in the Inbox, and it always lands in your private overlay (`registry/local/prompts/<name>.md`). This is for *brand-new* prompts, whereas **Save to inbox** edits an *existing* one.
+- **+ New prompt**: Click the button above the prompt list to open a dialog that scaffolds a brand-new prompt (**Esc** or **Cancel** closes it with nothing proposed). Fill in its name, description, version, category, target checkboxes, and body. Creating it proposes a `kind: new` candidate; nothing is written to `registry/` until you Accept it in the Inbox, and it always lands in your private overlay (`registry/local/prompts/<name>.md`). This is for *brand-new* prompts, whereas **Save to inbox** edits an *existing* one.
 - **Unsaved drafts**: An edit you have not saved stays in your browser, along with the registry text it started from. When that registry text changes (a prompt updated on disk, a deploy, **Reload from disk**), the next load or refresh files the draft to the Inbox as a candidate, shown beside the current text, and removes it from the browser. **Copy** then puts the current registry text on your clipboard and says your older draft is waiting in the Inbox, for as long as that Inbox item is open. Accept or reject the item there.
 - **Save to inbox**: If you refine an existing prompt and want to save it as a permanent registry asset, type a short reasoning note and click **Save to inbox**. It will land in the **Inbox** tab as a new candidate for review.

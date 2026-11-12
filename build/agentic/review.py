@@ -70,7 +70,7 @@ def load_candidates(reg: Registry) -> list[dict]:
                    if payload_file else "")
         current, proposed, acceptable, note = _bodies(reg, meta, payload)
         # For graph candidates, surface the target project, the document IDs the fragment
-        # proposes, and the IDs it removes, so the Knowledge Graph tab can flag in-flight
+        # proposes, and the IDs it removes, so the Projects view can flag in-flight
         # documents without parsing the jsonld (and its IRI scheme) client-side. Empty for
         # non-graph candidates.
         project, doc_ids, removal_ids, effort_ids, effort_removal_ids = \
@@ -1101,6 +1101,39 @@ def _write_candidate(reg: Registry, slug: str, meta: dict, payload_filename: str
     return folder.name
 
 
+_DUP_META_KEYS = ("registry_path", "kind", "verbatim", "note", "reason", "registry_base_hash",
+                  "resources_provided", "resources_base_hash")
+
+
+def _identical_pending(reg: Registry, meta: dict, payload_filename: str, payload_text: str,
+                       resources: dict[str, str] | None = None) -> str | None:
+    """The id of a candidate still waiting in the inbox that says exactly what this one would (same
+    file, same note and reason, same base, same text, same supporting files), else None. A second Save
+    click, or a retried request, then answers with the candidate that is already there instead of filing
+    a twin the owner has to decide again. A decided candidate's folder is gone, so only pending ones
+    match; a candidate whose base or text differs in any way is never treated as a duplicate."""
+    inbox = loader.inbox_dir(reg)
+    if not inbox.is_dir():
+        return None
+    norm = lambda s: str(s).replace("\r\n", "\n")
+    want_res = {k: norm(v) for k, v in (resources or {}).items()}
+    for folder in sorted(inbox.iterdir()):
+        mp, pp = folder / "meta.yaml", folder / payload_filename
+        if not (folder.is_dir() and mp.is_file() and pp.is_file()):
+            continue
+        try:
+            old = yaml.safe_load(mp.read_text(encoding="utf-8")) or {}
+            same = (isinstance(old, dict)
+                    and all(old.get(k) == meta.get(k) for k in _DUP_META_KEYS)
+                    and norm(pp.read_text(encoding="utf-8")) == norm(payload_text)
+                    and {k: norm(v) for k, v in _candidate_resources(folder).items()} == want_res)
+        except (OSError, yaml.YAMLError):
+            continue
+        if same:
+            return folder.name
+    return None
+
+
 def _effort_goals_from_payload(eid: str, prior, goal: str, goals) -> tuple[str, tuple, str]:
     """(goal, goals, error) for one effort of a graph proposal. `goals` is preserve-when-absent
     (a caller that never sends it, such as `graph --complete-effort`, keeps the Work item's
@@ -1302,7 +1335,7 @@ def propose_graph_change(reg: Registry, slug: str, documents: list[dict],
     return {"ok": True, "id": cid, "registry_path": graph_rel}
 
 
-# ── project manifest editing (the Knowledge Graph tab's Project panel) ─────────
+# ── project manifest editing (the Projects view's Project panel) ─────────
 def _project_manifest_fields(proj: dict) -> dict:
     """The persisted-YAML view of a project manifest — every key except the
     loader-computed `_is_local` tag (see loader._load_projects)."""
@@ -1571,6 +1604,9 @@ def propose_edit(reg: Registry, kind: str, ident: str, body: str,
     }
     if reason:
         meta["reason"] = reason
+    twin = _identical_pending(reg, meta, PurePosixPath(registry_path).name, body)
+    if twin:
+        return {"ok": True, "id": twin, "registry_path": registry_path, "duplicate": True}
     cid = _write_candidate(reg, _slug_path(registry_path), meta,
                            PurePosixPath(registry_path).name, body)
     return {"ok": True, "id": cid, "registry_path": registry_path}
@@ -1583,7 +1619,7 @@ def propose_edit(reg: Registry, kind: str, ident: str, body: str,
 # passes through untouched — _validate_meta_fields only ever overlays whitelisted keys
 # onto a copy of the current frontmatter, it never drops unknown ones.
 _SKILL_META_WHITELIST = {"description", "version", "author", "license", "platforms",
-                         "targets", "category", "scope"}
+                         "targets", "category", "scope", "requires_server"}
 _PROMPT_META_WHITELIST = {"description", "version", "category", "targets"}
 _AGENT_META_WHITELIST = {"description", "goal", "skills", "targets"}
 
@@ -1625,6 +1661,16 @@ def _validate_meta_fields(kind: str, current_fm: dict, fields: dict,
             if not isinstance(val, list) or not val:
                 return {}, "platforms must be a non-empty list"
             merged["platforms"] = [str(p) for p in val]
+        elif key == "requires_server" and kind == "skill":
+            # the skill's required connection: one of the registry's own servers, or empty = none
+            name = str(val or "").strip()
+            if not name:
+                merged.pop("requires_server", None)
+            else:
+                known = set(((reg.servers or {}).get("servers") or {}).keys()) if reg is not None else set()
+                if name not in known:
+                    return {}, f"unknown connection {name!r} — known: {sorted(known)}"
+                merged["requires_server"] = name
         elif key == "skills" and kind == "agent":
             if not isinstance(val, list) or not val or not all(isinstance(s, str) and s.strip() for s in val):
                 return {}, "skills must be a non-empty list of skill names"
@@ -1737,6 +1783,10 @@ def propose_meta_edit(reg: Registry, kind: str, ident: str, fields: dict, body: 
         meta["resources_provided"] = True
         if dest.is_file():
             meta["resources_base_hash"] = _disk_resources_hash(dest)
+    twin = _identical_pending(reg, meta, PurePosixPath(registry_path).name, payload,
+                              resources if kind == "skill" else None)
+    if twin:
+        return {"ok": True, "id": twin, "registry_path": registry_path, "duplicate": True}
     try:
         cid = _write_candidate(reg, _slug_path(registry_path), meta,
                                PurePosixPath(registry_path).name, payload,
@@ -2180,36 +2230,110 @@ def agents_index(reg: Registry) -> dict:
 _FAVORITES_FILE = "registry/local/prompt-favorites.yaml"
 
 
-def _load_favorites(root) -> list[str]:
-    """Prompt names the user has pinned, persisted in registry/local/prompt-favorites.yaml."""
+def _read_favorites_file(root) -> dict:
     p = (root / _FAVORITES_FILE) if root else None
     if not p or not p.is_file():
-        return []
+        return {}
     try:
         data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        favs = data.get("favorites", [])
-        return [str(f) for f in favs] if isinstance(favs, list) else []
+        return data if isinstance(data, dict) else {}
     except Exception:
-        return []
+        return {}
+
+
+def _load_favorites(root) -> list[str]:
+    """Prompt names the user has pinned, persisted in registry/local/prompt-favorites.yaml."""
+    favs = _read_favorites_file(root).get("favorites", [])
+    return [str(f) for f in favs] if isinstance(favs, list) else []
+
+
+_FAV_GROUP_NAME_MAX = 40
+
+
+def _clean_layout(order, groups) -> tuple[list[str], list[dict]]:
+    """The favourites layout as stored: `order` is the ungrouped list of client keys, `groups` the named
+    groups, each `{name, items: [key, ...]}`. Raises ValueError on a bad shape."""
+    if not isinstance(order, list) or not all(isinstance(k, str) for k in order):
+        raise ValueError("order must be a list of strings")
+    if not isinstance(groups, list):
+        raise ValueError("groups must be a list")
+    seen: set[str] = set()
+    out_groups: list[dict] = []
+    for g in groups:
+        if not isinstance(g, dict):
+            raise ValueError("each group must be a mapping with a name and items")
+        name = g.get("name")
+        items = g.get("items", [])
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("a group needs a name")
+        name = name.strip()
+        if len(name) > _FAV_GROUP_NAME_MAX:
+            raise ValueError(f"a group name is at most {_FAV_GROUP_NAME_MAX} characters")
+        if name.lower() in seen:
+            raise ValueError(f"duplicate group name {name!r}")
+        seen.add(name.lower())
+        if not isinstance(items, list) or not all(isinstance(k, str) for k in items):
+            raise ValueError(f"the items of group {name!r} must be a list of strings")
+        out_groups.append({"name": name, "items": list(items)})
+    return list(order), out_groups
+
+
+def _load_favorites_layout(root) -> dict:
+    """The saved favourites layout. A file with `favorites` alone (written before groups existed) loads with
+    no groups and an ungrouped order equal to that list."""
+    data = _read_favorites_file(root)
+    favs = _load_favorites(root)
+    try:
+        order, groups = _clean_layout(data.get("order", favs) if "order" in data else favs, data.get("groups", []) or [])
+    except ValueError:
+        order, groups = favs, []
+    return {"order": order, "groups": groups, "saved": ("order" in data or "groups" in data)}
+
+
+def _write_favorites_file(root, data: dict) -> None:
+    p = root / _FAVORITES_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
 def _save_favorites(root, names: list[str]) -> None:
-    """Write the favorites list back to registry/local/prompt-favorites.yaml."""
-    p = root / _FAVORITES_FILE
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(
-        yaml.safe_dump({"favorites": sorted(set(names))}, allow_unicode=True),
-        encoding="utf-8")
+    """Write the favorites name set back to registry/local/prompt-favorites.yaml, keeping the layout."""
+    data = _read_favorites_file(root)
+    data["favorites"] = sorted(set(names))
+    _write_favorites_file(root, data)
+
+
+def save_favorites_layout(root, order, groups) -> dict:
+    """Save the favourites' groups and their order (POST /api/prompts/favorites/layout). Raises ValueError
+    on a bad shape; keeps the `favorites` name set as it is."""
+    order, groups = _clean_layout(order, groups)
+    data = _read_favorites_file(root)
+    data.setdefault("favorites", sorted(set(_load_favorites(root))))
+    data["order"] = order
+    data["groups"] = groups
+    _write_favorites_file(root, data)
+    return _load_favorites_layout(root)
 
 
 def toggle_favorite(root, name: str) -> list[str]:
-    """Add or remove a prompt name from favorites. Returns the updated list."""
+    """Add or remove a prompt name from favorites. Returns the updated list. The layout is kept, and an
+    unpinned name is dropped from it."""
     favs = _load_favorites(root)
-    if name in favs:
+    removed = name in favs
+    if removed:
         favs = [f for f in favs if f != name]
     else:
         favs = favs + [name]
-    _save_favorites(root, favs)
+    data = _read_favorites_file(root)
+    data["favorites"] = sorted(set(favs))
+    if removed:
+        gone = {name, f"skill:{name}", f"prompt:{name}"}
+        if isinstance(data.get("order"), list):
+            data["order"] = [k for k in data["order"] if k not in gone]
+        if isinstance(data.get("groups"), list):
+            data["groups"] = [{**g, "items": [k for k in (g.get("items") or []) if k not in gone]}
+                              for g in data["groups"] if isinstance(g, dict)]
+    _write_favorites_file(root, data)
     return sorted(set(favs))
 
 
@@ -2310,7 +2434,7 @@ def prompt_index(reg: Registry) -> dict:
         # projects whose manifest `skills:` list names this skill — the read-only
         # "where does scope: project actually apply" view (renderSkillScopeSection).
         # Projects bind skills via each project's manifest YAML or the console's
-        # Project panel (Knowledge Graph → Edit properties → Bound skills).
+        # Project panel (Projects → Edit properties → Bound skills).
         "bound_projects": sorted(slug for slug, proj in reg.projects.items()
                                  if s.name in (proj.get("skills") or [])),
         "deploys_here": s.name in live_skills,
@@ -2325,7 +2449,9 @@ def prompt_index(reg: Registry) -> dict:
         "deploys_here": p.rel in live_partials,
     } for p in sorted(reg.partials.values(), key=lambda p: p.rel)
         if _partial_logical(p.rel) not in hidden_partials]
-    return {"prompts": prompts, "skills": skills, "partials": partials}
+    return {"prompts": prompts, "skills": skills, "partials": partials,
+            # the favourites' groups and their order (registry/local/prompt-favorites.yaml), shared by every browser
+            "favorites_layout": _load_favorites_layout(reg.root)}
 
 
 def _read_staging(path: Path, slug: str, is_unassigned: bool) -> dict:
@@ -2567,7 +2693,7 @@ def load_staged(reg: Registry, slug: str, pool: str = "") -> dict:
     path = staging / f"{slug}.json"
     if not path.is_file():
         # Fall back to the unassigned pool so that a projectless sync is surfaced in the
-        # Knowledge Graph tab even before the user binds documents to a project.
+        # Projects view even before the user binds documents to a project.
         if not unassigned.is_file():
             return {"ok": True, "slug": slug, "documents": [], "listings": [],
                     "is_unassigned": False}
@@ -2828,7 +2954,7 @@ def rename_watch(reg: Registry, slug: str, pool: str = "", scope_key: str = "",
 
 
 def graph_index(reg: Registry) -> list[dict]:
-    """Every project with its current document mappings — the Knowledge Graph tab's data.
+    """Every project with its current document mappings — the Projects view's data.
     Projects without a graph yet appear empty (you can still propose their first docs).
 
     When local projects exist (the user's overlay), core template projects step aside —
@@ -2927,6 +3053,86 @@ def org_tree(reg: Registry, machine_name: str) -> dict:
     return {"ok": True, "machine": machine_name, "tree": to_list(root)}
 
 
+# ── console preferences (theme, appearance, saved skill filters) ───────────────────
+_CONSOLE_PATCH_KEYS = {"theme", "appearance", "skill_filters"}
+
+
+def _validate_console_patch(patch) -> dict:
+    """Strict check of a POST /api/console/prefs body. Returns {key: value} to apply, where an
+    `appearance` theme set to None means delete that theme. Raises ValueError (nothing written)
+    on any bad value."""
+    if not isinstance(patch, dict) or not patch:
+        raise ValueError("send at least one of theme, appearance, skill_filters")
+    unknown = sorted(set(patch) - _CONSOLE_PATCH_KEYS)
+    if unknown:
+        raise ValueError(f"unknown preference(s) {unknown} — known: {sorted(_CONSOLE_PATCH_KEYS)}")
+    apply: dict = {}
+    problems: list[str] = []
+    check: dict = {}
+    for key, val in patch.items():
+        if key == "appearance":
+            if not isinstance(val, dict):
+                raise ValueError("appearance must be a mapping of theme -> values (or null)")
+            deletes = {th for th, v in val.items() if v is None and th in loader.CONSOLE_THEMES}
+            check["appearance"] = {th: v for th, v in val.items() if v is not None}
+            apply["appearance_delete"] = deletes
+        else:
+            check[key] = val
+    clean, problems = loader.clean_console(check)
+    if problems:
+        raise ValueError("; ".join(problems))
+    if "appearance" in check and set(check["appearance"]) != set(clean.get("appearance", {})):
+        raise ValueError("appearance values must not be empty")
+    apply.update(clean)
+    return apply
+
+
+def save_console_prefs(reg: Registry, patch: dict) -> dict:
+    """Replace only the `console:` key of registry/local/user.yaml (a ruamel round trip: comments
+    and the identity keys stay, the file is created if absent), then refresh the cached
+    registry's `console`. `appearance.<theme>` replaces that theme's stored values; `null`
+    deletes the theme. Returns the merged console preferences. Never touches the registry
+    proper (invariant 3 is about candidates; this is the owner's own overlay preference file)."""
+    apply = _validate_console_patch(patch)
+    path = reg.root / "registry" / loader.LOCAL_OVERLAY / "user.yaml"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    doc = commands._ruamel.load(text) if text.strip() else None
+    if doc is None:
+        from ruamel.yaml.comments import CommentedMap
+        doc = CommentedMap()
+    existing, _ = loader.clean_console(json.loads(json.dumps(doc.get("console"))) if doc.get("console") is not None else None)
+    new = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in existing.items()}
+    if "theme" in apply:
+        new["theme"] = apply["theme"]
+    if "skill_filters" in apply:
+        if apply["skill_filters"]:
+            new["skill_filters"] = apply["skill_filters"]
+        else:
+            new.pop("skill_filters", None)
+    if "appearance" in apply or apply.get("appearance_delete"):
+        app = dict(new.get("appearance") or {})
+        for theme in apply.get("appearance_delete", ()):
+            app.pop(theme, None)
+        for theme, vals in (apply.get("appearance") or {}).items():
+            app[theme] = vals
+        if app:
+            new["appearance"] = app
+        else:
+            new.pop("appearance", None)
+    if new:
+        doc["console"] = new
+    elif "console" in doc:
+        del doc["console"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        commands._ruamel.dump(doc, fh)
+    reg_dir = reg.root / "registry"
+    _, _, core_console = loader._load_user(reg_dir, "registry/user.yaml")
+    _, _, overlay_console = loader._load_user(reg_dir / loader.LOCAL_OVERLAY, "registry/local/user.yaml")
+    reg.console = loader.merge_console(core_console, overlay_console)
+    return reg.console
+
+
 def state(reg: Registry) -> dict:
     from . import graph as graphmod
     return {
@@ -2937,6 +3143,9 @@ def state(reg: Registry) -> dict:
         "graphs": graph_index(reg),
         # Available document stores (servers defined in connections/servers.yaml and overlay)
         "known_stores": sorted((reg.servers.get("servers") or {}).keys()),
+        # operator-console preferences from the overlay user.yaml `console:` block (theme, per-theme
+        # appearance, saved skill filters) — presentation only, never a token and never deployed
+        "console_prefs": dict(reg.console or {}),
         # the fixed target-adapter set (reg.target_names) — the metadata panel's
         # targets checkboxes read this instead of hardcoding their own copy.
         "known_targets": sorted(reg.target_names),
@@ -3123,9 +3332,11 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                 return self._json(200 if result.get("ok") else 400, result)
             name = "index.html" if self.path in ("/", "") else self.path.lstrip("/")
             file = (UI_DIR / name)
-            # static assets only, from review_ui/ itself — nothing else is reachable
+            # static assets only, from review_ui/ and its subfolders (the ES modules) —
+            # nothing outside UI_DIR is reachable, and only the allow-listed suffixes
+            ui_root = UI_DIR.resolve()
             if (file.suffix not in _CONTENT_TYPES or not file.is_file()
-                    or file.resolve().parent != UI_DIR.resolve()):
+                    or not file.resolve().is_relative_to(ui_root)):
                 return self._json(404, {"ok": False, "error": "not found"})
             data = file.read_bytes()
             self.send_response(200)
@@ -3143,6 +3354,7 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                                   "/api/project/edit", "/api/project/new",
                                   "/api/machines/curation",
                                   "/api/reload",
+                                  "/api/console/prefs", "/api/prompts/favorites/layout",
                                   "/api/prompts/favorite", "/api/prompts/new", "/api/skills/new",
                                   "/api/agents/new",
                                   "/api/ops/compile",
@@ -3188,6 +3400,20 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
             if self.path == "/api/ops/deploy/apply":
                 result = run_deploy_apply(holder["reg"], str(body.get("machine", "")))
                 return self._json(200 if result.get("ok") else 409, result)
+            if self.path == "/api/console/prefs":
+                # theme / appearance / saved filters -> the overlay user.yaml `console:` block
+                try:
+                    prefs = save_console_prefs(holder["reg"], body)
+                except ValueError as e:
+                    return self._json(400, {"ok": False, "error": str(e)})
+                return self._json(200, {"ok": True, "console_prefs": prefs})
+            if self.path == "/api/prompts/favorites/layout":
+                # the favourites' groups and order -> the overlay prompt-favorites.yaml
+                try:
+                    layout = save_favorites_layout(holder["reg"].root, body.get("order"), body.get("groups"))
+                except ValueError as e:
+                    return self._json(400, {"ok": False, "error": str(e)})
+                return self._json(200, {"ok": True, "layout": layout})
             if self.path == "/api/prompts/favorite":
                 # toggle a prompt/skill name in the user's favorites list
                 name = str(body.get("name", ""))
@@ -3257,7 +3483,7 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                 return self._json(200 if result.get("ok") else 400, result)
             if self.path == "/api/project/edit":
                 # propose a project identity/repo edit as a kind:project candidate —
-                # only writes inbox/ (the Knowledge Graph tab's Project panel)
+                # only writes inbox/ (the Projects view's Project panel)
                 fields = body.get("fields")
                 result = propose_project_edit(
                     holder["reg"], str(body.get("slug", "")),

@@ -1,0 +1,18 @@
+/* Shared table — components/table.js. Variants: standard, interactive (rows are buttons), selectable (a checkbox column). */
+.ui-table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: var(--rounded-lg); overflow: hidden; }
+.ui-table th {
+  padding: .5rem .75rem; text-align: left; background: var(--rail); color: var(--label);
+  border-bottom: 1px solid var(--line);
+  font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family);
+  letter-spacing: var(--type-label-md-track); text-transform: uppercase;
+}
+.ui-table td { padding: .5rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--text); }
+.ui-table tr:last-child td { border-bottom: 0; }
+.ui-table--interactive tbody tr { cursor: pointer; }
+.ui-table--interactive tbody tr:hover, .ui-table--selectable tbody tr:hover { background: var(--hover); }
+.ui-table tbody tr:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ui-table tr.is-selected { background: var(--primary-tint); }
+.ui-table__select { width: 2rem; }
+.ui-table__select input { min-height: 1rem; min-width: 1rem; }
+.ui-table__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); justify-content: flex-end; }
+.ui-table__group td { background: var(--rail); color: var(--text-2); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); }

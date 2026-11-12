@@ -1,0 +1,16 @@
+/* Shared card — components/card.js. Variants: elevated (a flyout surface), action (a header with
+   controls at the right), interactive (the whole card is a button). */
+.ui-card {
+  display: flex; flex-direction: column; gap: var(--space-sm);
+  padding: var(--gutter);
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--rounded-lg);
+  color: var(--text);
+}
+.ui-card--elevated { background: var(--flyout); box-shadow: var(--shadow-flyout); }
+.ui-card__head { display: flex; align-items: flex-start; gap: var(--space-sm); }
+.ui-card__title { flex: 1; min-width: 0; font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); letter-spacing: var(--type-headline-sm-track); }
+.ui-card__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-left: auto; }
+.ui-card__body { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
+.ui-card--interactive { cursor: pointer; text-align: left; font: inherit; width: 100%; transition: border-color .12s ease, background .12s ease; }
+.ui-card--interactive:hover { border-color: var(--primary); background: var(--hover); }
+.ui-card--interactive:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); }
