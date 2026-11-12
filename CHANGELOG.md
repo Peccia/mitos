@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Console: a redesigned interface. One header sits above every view (`mitos / <view>`, the compile state, the machine selector, **Reload**, **Compile**, **Deploy**), and every view draws its buttons, cards, chips, fields, tables and dialogs from one set of shared components, listed in [docs/console-components.md](docs/console-components.md).
+- Console: a **Dark/Light** toggle and an **Appearance** panel (border colour, border strength and the four accent colours, kept separately for each theme, with **Reset**). Both are saved in a `console:` block of your overlay `registry/local/user.yaml`, so a restart or another browser shows the same look. The block is read leniently and never reaches a deployed file.
+- Console: the **Skills workbench**. Skills and agents share one screen: a grouped, filterable list, the Prompt Library's editor with a tab for each supporting file, and a properties column (targets, scope, required connection, machine reach, bound projects, the agents that use a skill). **+ New skill** and **+ New agent** start a draft on the same screen, which lists what it still needs before **Save to inbox** is available; project, machine and agent choices made on a draft become one-click follow-ups after you accept it. Filters can be saved.
+- Console: in the Projects view, Work items are cards with an id chip that copies the id on click, editors open in place, **View config** shows a project's settings under its header, and new projects, documents, Work items, prompts and Favorites groups are created in a dialog over the view.
+- Console: Favorites can be sorted into named groups that collapse, reorder by drag and are saved in `registry/local/prompt-favorites.yaml` (`order`, `groups`), so every browser on the registry shows the same ones.
+- Console: a prompt body may carry a choice token, `{{@first,second,third}}`. **Copy** shows a dropdown with the first choice selected and replaces every occurrence with your pick. A deploy leaves the token as written.
+- Console: the project list, the prompt list, the Skills list and the Inbox list each collapse to give their width to the content beside them.
+
+### Changed
+- The console's **Knowledge Graph** view is now named **Projects**, in the console and throughout the docs.
+- The console UI is split into ES modules under `build/review_ui/` (`core/`, `components/`, `shell/`, `views/`); the single `app.js` is gone. It is still plain ES modules and hand-written CSS, with no build step.
+- The skill cards, the properties drawer, the full-size file screen and the agents grid are replaced by the Skills workbench. Everything they showed is on the workbench; [docs/operator-console.md](docs/operator-console.md) says where each piece went.
+
 ### Removed
+- The Prompt Library's **Recently used** section. The list opens with Favorites.
 - The `agentic_context_root` path key and the generated reference tree it deployed (a root `AGENTS.md` plus `Projects/<slug>/`, the layout 0.2.0 retired everywhere else). A machine profile that still sets the key now stops the load and names `context_root` as the replacement: switch the key, keep `context-tree` in `targets:`, then run `deploy --machine <name> --prune` to remove the old files. Repo checkouts are kept where they are; new clones land in `Projects/<Name>/`. `machines/example-windows.yaml` now uses `context_root`.
 - The Google client libraries from `pyproject.toml`'s `connectors` extra. No connector imports them; Google Workspace is reached through its MCP server (`requests`).
 

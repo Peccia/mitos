@@ -52,7 +52,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 
 | Folder | Holds | Overrides the core by… |
 |---|---|---|
-| `user.yaml` | Field-level merged over the core's neutral defaults: identity (`given_name`/`full_name`/`email`/`location`) | field key |
+| `user.yaml` | Field-level merged over the core's neutral defaults: identity (`given_name`/`full_name`/`email`/`location`), plus the console's own `console:` preferences block | field key |
 | `identity/` | Personas and your "about me" — name, form of address | filename (e.g. `who-i-am.md`) |
 | `context/` | Domain and project background prose the agents read | partial path |
 | `skills/<name>/SKILL.md` | Your own skills, or overrides of a core skill | skill name |
@@ -93,9 +93,13 @@ location: Your City, State
 
 Every key is optional; an unset key falls back to the core `registry/user.yaml`
 default (`given_name: User`, `full_name: Mitos User`, `email: user@example.com`,
-`location: Your City, State`). Any key
-outside this exact set is a hard error at compile time — the schema is intentionally
-closed (`loader.KNOWN_USER_KEYS`).
+`location: Your City, State`). Any other key
+is a hard error at compile time — the schema is intentionally
+closed (`loader.KNOWN_USER_KEYS`) — with one exception: a `console:` block, which the
+operator console writes to your overlay file (theme, per-theme appearance, saved Skills
+filters). It is read leniently (`loader.clean_console`: a malformed part is a load warning
+and is dropped, never an error), is never a `{{user_*}}` token and never reaches a deployed
+file. See [the operator console guide](../docs/operator-console.md).
 
 > [!WARNING]
 > **Retired keys:** `default_deliverables` is retired — if present, the loader warns and names the line to delete. A leftover line for the retired planning-harness flag is now an unknown key and **stops the load** — the error names it; delete the line. The planning harness lives in a separate repository and consumes Mitos context exports.

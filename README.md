@@ -469,8 +469,8 @@ a concise added/changed/removed document summary first, full line diff behind a 
 re-running `connect` on a whole store doesn't bury what's new under unchanged lines),
 **Projects** (propose
 document mappings, and describe each effort's goal and status), **Skills**
-(browse, create, and edit skills as cards, with a full-size editor for each skill's supporting
-files, and a **Permissions** view of what reaches each machine), and **Prompt Library** (browse, copy, and
+(one workbench for skills and agents: a filterable list, an editor with a tab for each supporting
+file, and a properties column, plus a **Permissions** view of what reaches each machine), and **Prompt Library** (browse, copy, and
 compose your registry prose for one-shot use in any chat app — plus a Ctrl/⌘K command
 palette that searches all of it). It edits the working tree and never commits
 — `git status` shows you exactly what changed. A header above every view can also trigger **Compile**

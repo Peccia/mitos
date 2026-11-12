@@ -186,7 +186,7 @@ def _overlay_readme(backend: str) -> str:
             "here with the same logical path/name as a core file replaces it; new files are "
             "added; core-only files remain.\n\n"
             "Your own skills live in `skills/<name>/SKILL.md` here — author them by hand or "
-            "from the console's Skills tab (`python build/compile.py review`).\n\n"
+            "from the console's Skills view (`python build/compile.py review`).\n\n"
             + store_note)
 
 

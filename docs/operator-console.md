@@ -37,7 +37,7 @@ build/.venv/Scripts/python.exe build/compile.py review
 One header sits above every view. At the left it names the console and the current view
 (`mitos / skills`); then the **Compile** badge (green "Compiled" when `dist/` matches the current
 registry, orange "Compile needed" otherwise) and the machine selector for the **Deploy** button; at the
-right **Appearance**, the **Dark/Light** toggle, and **Reload**, **Compile** and **Deploy**. The sidebar
+right **Reload**, **Compile** and **Deploy**, then **Appearance** and the **Dark/Light** toggle. The sidebar
 keeps the four view icons, the pending count and the registry root.
 
 - **Dark/Light** switches every view between the two palettes of the design system and saves the choice in
@@ -87,7 +87,7 @@ callout banner appears across the top of the console:
 
 ---
 
-## 📥 The Inbox Tab: Drift & Candidate Review
+## 📥 The Inbox View: Drift & Candidate Review
 
 When a self-improving tool refines its own copy of a skill, or when you edit a deployed file, the changes are captured in your overlay inbox (`registry/local/inbox/`) as **candidates**.
 
@@ -174,8 +174,8 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
    and the Prompt Library apply.)
 3. The console lists all staged files (either from the project-scoped staging file or the unassigned staging pool `unassigned.json`). Files that are already mapped are automatically filtered out.
 4. Select the checkboxes for the authoritative documents you want to provide to your agents (e.g. project specifications, designs, or logs).
-5. Click **Propose selected**. This writes a `kind: graph` candidate into your Inbox.
-6. Navigate to the **Inbox** tab, review the candidate's canonical JSON-LD diff, and click **Accept**. This writes or updates `registry/local/graph/<project-slug>.jsonld`, which renders into the project's `AGENTS.md` and `AGENTS_DETAILS.md` on your next deploy.
+5. Click **Add selected (n)**. The documents join the draft in the dock at the foot of the view; **Propose all to inbox** there writes a `kind: graph` candidate into your Inbox (**Propose & accept now** also accepts it).
+6. Navigate to the **Inbox** view, review the candidate's canonical JSON-LD diff, and click **Accept**. This writes or updates `registry/local/graph/<project-slug>.jsonld`, which renders into the project's `AGENTS.md` and `AGENTS_DETAILS.md` on your next deploy.
 
 ### 🖼️ Document type and images
 The document editor carries a **Type** dropdown over the supported kinds (`document`,
@@ -192,7 +192,7 @@ preserved when the editor omits it).
 
 ### 🗂️ Discovery and Recovery
 
-The drawer sits in the Registry, under its header and above the documents table, and is tabbed: **Discovery** (staged files not yet mapped — the checklist above) and
+The panel sits in the Registry, under its header and above the documents table, with a switch between **Discovery** (staged files not yet mapped — the checklist above) and
 **Recovery** (files dismissed from Discovery, or auto-dismissed when an accepted removal drops
 them from the graph). A staged file's own **Dismiss** action (per-row, or **Dismiss selected**
 for a batch) moves it to Recovery instead of proposing it — useful for staged noise (screenshots,
@@ -386,11 +386,11 @@ description and goal) and open in the same editor, with their properties at the 
 
 ---
 
-## 📚 The Prompt Library Tab: One-Shot Composition
+## 📚 The Prompt Library View: One-Shot Composition
 
 The **Prompt Library** acts as a scratchpad and library for one-shot chat sessions in tools that Mitos does not deploy directly to (like standard web/desktop chat interfaces).
 
-- **Browse & Filter**: Access all authored Skills, first-class Prompts, and Partials (identity/context) from your registry. Like the Skills tab, the Library opens **scoped to your machines** — a coding-harness box isn't handed context-tree partials (`projects-index.md`, `operating-rules.md`) if it doesn't deploy them; the **All** chip reveals them. The scope pair only appears when something is actually being withheld. Kind/category chips reflect what the active scope contains, so a chip never yields an empty list. A prompt with no `targets:` is console-only by design and always shows. The list-scoped filter box narrows what's visible in the current tab. The **‹** control at the end of the list's head collapses it, like every other list column: a narrow strip keeps **›**, the prompt beside it takes the width, and this browser remembers it. Example-project context partials are listed only on a fresh clone — once your overlay defines its own projects they step aside, like everywhere else in Mitos.
+- **Browse & Filter**: Access all authored Skills, first-class Prompts, and Partials (identity/context) from your registry. Like the Skills view, the Library opens **scoped to your machines** — a coding-harness box isn't handed context-tree partials (`projects-index.md`, `operating-rules.md`) if it doesn't deploy them; the **All** chip reveals them. The scope pair only appears when something is actually being withheld. Kind/category chips reflect what the active scope contains, so a chip never yields an empty list. A prompt with no `targets:` is console-only by design and always shows. The list-scoped filter box narrows what's visible in the current tab. The **‹** control at the end of the list's head collapses it, like every other list column: a narrow strip keeps **›**, the prompt beside it takes the width, and this browser remembers it. Example-project context partials are listed only on a fresh clone — once your overlay defines its own projects they step aside, like everywhere else in Mitos.
 - **Find anything (Ctrl/⌘K)**: Opens a command palette that searches every skill, prompt, and partial at once, from any tab — pick a result to jump straight to it in the Prompt Library.
 - **Favorites** open the list (no section of recently copied prompts sits above them). Toggle the star icon to pin a skill or prompt. Pins show under **★ Favorites** in your dragged order and under **named groups** you create: **+ Group** opens a dialog for the name, a group's **Rename** and **Delete** sit on its heading (deleting returns its favourites to the ungrouped list), and a click on a heading collapses or expands the group (this browser remembers). Drag a favourite within its group, into another group, or onto the **★ Favorites** heading; every heading takes a drop, and an empty group shows while no filter text is typed. **Manage** gives checkboxes with **Unpin selected** and **Move to group**. The groups and their order are saved in `registry/local/prompt-favorites.yaml` (`order` and `groups`), so every browser on the same registry shows the same ones.
 - **Fillable inputs on copy**: A prompt body may carry `{{tokens}}`. Mitos-owned tokens are handled for you — the personalization tokens (`{{user_given_name}}`, `{{user_email}}`, …) are substituted from `user.yaml` exactly as a deploy would expand them, and the machine-scoped ones (`{{project_root}}`, `{{skills_root}}`, `{{returns_root}}`, `{{returns_container}}`, `{{connection}}`) are left literal, since a copied prompt goes to a chat app rather than a machine. **Every other `{{token}}` is treated as a fillable input**: copying opens a small modal asking for each one, then puts the filled text on your clipboard. Leave a field blank to keep its `{{token}}` literal, so an incomplete prompt is visibly incomplete rather than silently missing a word. A prompt with no custom tokens copies immediately, with no modal. Write **`{{#name}}`** instead of `{{name}}` for a **multi-line** field (Enter types a newline; copy with the button): both forms share one field and fill every occurrence. `{{#name}}` is console-only — a deploy never matches it, so a deployed prompt keeps it as written. Write **`{{@first,second,third}}`** for a **choice**: copying shows a **dropdown** of the choices with the first one selected, and every occurrence of that token is replaced by the choice you pick (Enter on the dropdown confirms). Choices are separated by commas and trimmed; a token with no choice left stays literal. It is console-only too: a deploy leaves `{{@…}}` as written.

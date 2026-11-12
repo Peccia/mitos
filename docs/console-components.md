@@ -4,8 +4,9 @@ The operator console ([operator-console.md](operator-console.md)) is plain ES mo
 no build step, no framework. Every view draws its buttons, cards, chips, input fields, tables, dialogs and
 tabs from the shared components below, so a control looks and behaves the same in the Projects view, the
 Skills workbench, the Prompt Library and the Inbox. The style comes from the design system note
-(`clew/references/mitos_ui_redesign/mitos_design_system.md`) and its component sheets, used as a reference
-for style and arrangement rather than copied.
+and component sheets the redesign was drawn from, used as a reference for style and arrangement rather
+than copied. Those working files are not part of this repository: the tokens, type roles and components
+on this page are the reference.
 
 Each component is one module in `build/review_ui/components/` (a factory that returns a DOM element) and
 one stylesheet beside it, linked from `index.html` after `style.css`. Every interactive component keeps a

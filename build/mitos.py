@@ -155,7 +155,7 @@ def _init_scaffold_fresh(initmod, has_local: bool) -> int:
     else:
         print("\nAdd your own skills:")
         print("  - registry/local/skills/<name>/SKILL.md (your overlay, gitignored), or")
-        print("  - the console's Skills tab: python build/compile.py review")
+        print("  - the console's Skills view: python build/compile.py review")
         print("  See README.md's \"How skills reach a tool\" and docs/authoring-capabilities.md; "
               "set each skill's `targets:` to the harnesses you picked above.")
     print(f"\nThen: python build/compile.py compile && "
