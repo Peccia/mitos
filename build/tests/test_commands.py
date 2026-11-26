@@ -225,8 +225,11 @@ def test_lane_deploy_preserves_other_lanes_lock():
     files2 = lock2["machines"]["example-windows"]["files"]
     for p in content_paths:
         assert files2.get(p) == files[p], f"content lock entry lost: {p}"
-    conn_paths = [p for p in files2 if p.endswith("mcp_config.json")]
-    assert conn_paths, "connections lane should still lock its own outputs"
+    # the connections lane still ran: its merges re-applied into the sandbox (a merge output
+    # is not recorded in the lock — entry-level lock records are a later milestone)
+    from agentic.io import safe_rel
+    for conn in ("~/.claude.json", "~/.gemini/config/mcp_config.json"):
+        assert (root / safe_rel(conn)).is_file(), f"connections lane lost {conn}"
 
 def test_json_merge_preserves_user_entries():
     import json as _json
@@ -235,7 +238,8 @@ def test_json_merge_preserves_user_entries():
     from agentic.commands import _apply_json_merge
     from agentic.io import safe_rel
     perm = next(o for o in planner.plan_machine(reg, "example-windows")
-                if o.kind == "json_merge")
+                if o.kind == "json_merge" and o.target == "antigravity"
+                and o.deploy_path.endswith("/config.json"))
     root = Path(tempfile.mkdtemp(prefix="ae-jsonmerge-"))
     tgt = root / safe_rel(perm.target_file)
     tgt.parent.mkdir(parents=True)
@@ -1252,3 +1256,54 @@ def test_prune_from_the_v020_layout_removes_only_the_root_file_and_assistant():
     assert (root / safe_rel(f"{ctx}/Projects/AGENTS.md")).is_file()
     assert (root / safe_rel(f"{ctx}/Projects/Example Project/AGENTS.md")).is_file()
     assert (root / safe_rel(f"{ctx}/Projects/Example Project/repo/README.md")).is_file()
+
+
+def test_json_merge_skips_unchanged_and_survives_invalid_json():
+    """The merge into a live harness config is skipped when it changes nothing (the file is
+    not rewritten), replaces a null/scalar intermediate with a mapping, and leaves a file that
+    is not valid JSON byte-identical while the deploy goes on to save its lockfile."""
+    import contextlib
+    import io
+    import json as _json
+    import os
+    import tempfile
+
+    from agentic.commands import _apply_json_merge, cmd_deploy
+    from agentic.io import safe_rel
+    from agentic.planner import Output
+    from conftest import _mcp_rig
+
+    root = Path(tempfile.mkdtemp(prefix="ae-merge-"))
+    o = Output(target="t", kind="json_merge", deploy_path="~/cfg.json", dist_rel="x",
+               content=_json.dumps({"mcpServers": {"a": {"url": "u"}}}), drift_policy="protect",
+               owned_keys=["mcpServers.a"], target_file="~/cfg.json")
+    tgt = root / safe_rel("~/cfg.json")
+    assert _apply_json_merge(o, root) and tgt.is_file()          # absent target: created
+    os.utime(tgt, (1_000_000_000, 1_000_000_000))
+    assert _apply_json_merge(o, root)                            # unchanged: no write
+    assert tgt.stat().st_mtime == 1_000_000_000, "an unchanged merge must not rewrite the file"
+
+    tgt.write_text('{"mcpServers": null, "keep": 1}', encoding="utf-8")
+    assert _apply_json_merge(o, root)                            # null intermediate: replaced
+    assert _json.loads(tgt.read_text(encoding="utf-8")) == {
+        "mcpServers": {"a": {"url": "u"}}, "keep": 1}
+
+    tgt.write_text("{not json", encoding="utf-8")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert _apply_json_merge(o, root) is False
+    assert tgt.read_text(encoding="utf-8") == "{not json" and "cfg.json" in out.getvalue()
+
+    # through a real deploy: the invalid file is reported and left alone, the lockfile is saved
+    r, tmp = _mcp_rig({"svc": {"description": "S", "url": "http://localhost:9100/mcp"}}, "svc")
+    home = (tmp / "home").as_posix()
+    sandbox = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    bad = sandbox / safe_rel(f"{home}/.claude.json")
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{oops", encoding="utf-8")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert cmd_deploy(r, "pm", dry_run=False, force=False, root=sandbox) == 0
+    assert bad.read_text(encoding="utf-8") == "{oops"
+    assert ".claude.json is not valid JSON" in out.getvalue()
+    assert (sandbox / ".deploy-lock.json").is_file()

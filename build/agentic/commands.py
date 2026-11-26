@@ -24,7 +24,7 @@ from ruamel.yaml import YAML
 
 from . import loader, lockfile, planner, render, selfdoc, sshkey
 from .io import (dump_json, expand, safe_rel, sha256, write_bytes, write_text,
-                 zip_bytes, zip_bytes_multiple)
+                 write_text_atomic, zip_bytes, zip_bytes_multiple)
 from .loader import Registry
 from .planner import CloneSpec, Output, plan_clones, plan_machine, skill_deploy_warnings
 
@@ -178,6 +178,7 @@ def cmd_compile(reg: Registry, dist_dir: Path, only_target: str | None = None) -
                 "hash": sha256(payload),
                 "sources": o.sources,
                 "owned_keys": o.owned_keys,
+                "owned_prefixes": o.owned_prefixes,
                 "target_file": o.target_file,
             })
         dump_json(dist_dir / machine_name / "manifest.json",
@@ -1206,9 +1207,15 @@ def _find_output(reg: Registry, resolved: Path):
 def _apply_json_merge(o: Output, root: Path | None = None) -> bool:
     """Splice owned key paths into a tool-owned JSON file, preserving everything else.
 
-    With `owned_prefix` set and an owned LIST value, ownership narrows further: only
-    entries starting with the prefix are replaced (the compiler's own grants); all
+    With `owned_prefixes` set and an owned LIST value, ownership narrows further: only
+    entries starting with one of the prefixes are replaced (the compiler's own grants); all
     other entries are the user's and survive untouched.
+
+    The target is a live file another program reads and writes (Claude Code's
+    ~/.claude.json, a harness config), so the merge is built in memory, skipped when it
+    changes nothing, and written through a temp file + `os.replace` — never in place. A
+    live file that is not valid JSON is reported and left untouched (False): rewriting it
+    would destroy whatever the user was in the middle of editing.
     """
     tgt = _dest(o.target_file, root)
     new_doc = json.loads(o.content)
@@ -1216,7 +1223,15 @@ def _apply_json_merge(o: Output, root: Path | None = None) -> bool:
         write_text(tgt, o.content)
         print(f"  created {o.target_file} (merge target was absent)")
         return True
-    live = json.loads(tgt.read_text(encoding="utf-8"))
+    try:
+        live = json.loads(tgt.read_text(encoding="utf-8"))
+        if not isinstance(live, dict):
+            raise ValueError("top level is not an object")
+    except (ValueError, OSError):
+        print(f"  warn: {o.target_file} is not valid JSON — left untouched; "
+              f"fix or remove it, then deploy again")
+        return False
+    before = json.dumps(live, sort_keys=True)
     for dotted in o.owned_keys:
         keys = dotted.split(".")
         new_val = new_doc
@@ -1224,15 +1239,24 @@ def _apply_json_merge(o: Output, root: Path | None = None) -> bool:
             new_val = new_val[k]
         node = live
         for k in keys[:-1]:
-            node = node.setdefault(k, {})
+            if not isinstance(node.get(k), dict):
+                node[k] = {}                # absent, null or a scalar: replace with a mapping
+            node = node[k]
         leaf = keys[-1]
-        if o.owned_prefix and isinstance(new_val, list):
-            kept = [e for e in (node.get(leaf) or [])
-                    if not str(e).startswith(o.owned_prefix)]
+        if o.owned_prefixes and isinstance(new_val, list):
+            current = node.get(leaf)
+            kept = [e for e in (current if isinstance(current, list) else [])
+                    if not any(str(e).startswith(p) for p in o.owned_prefixes)]
             node[leaf] = kept + new_val
         else:
             node[leaf] = new_val
-    write_text(tgt, json.dumps(live, indent=2, ensure_ascii=False) + "\n")
+    if json.dumps(live, sort_keys=True) == before:
+        return True                         # already as the registry says — leave the file alone
+    try:
+        write_text_atomic(tgt, json.dumps(live, indent=2, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"  warn: could not update {o.target_file}: {e} — left as it was; deploy again")
+        return False
     print(f"  merged {o.owned_keys} into {o.target_file}")
     return True
 

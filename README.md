@@ -157,9 +157,9 @@ materializes.
 
 | `targets:` | What deploys |
 |---|---|
-| `claude-code` | Per-project `CLAUDE.md` + `AGENTS.md` and skills in `.claude/skills/`. |
+| `claude-code` | Per-project `CLAUDE.md` + `AGENTS.md`, skills in `.claude/skills/`, and the machine's MCP servers in `~/.claude.json`. |
 | `antigravity` | MCP wiring and global or project-scoped skills. Covers Antigravity IDE and CLI. Antigravity reads the `AGENTS.md` that `claude-code` or `context-tree` deploys; this target writes none. |
-| `claude-app` | Skill `.zip`s staged for upload to your claude.ai account, plus an `npx mcp-remote` bridge for Claude Desktop. |
+| `claude-app` | Skill `.zip`s staged for upload to your claude.ai account, plus an `npx mcp-remote` bridge for each MCP server on Claude Desktop. |
 | `context-tree` | A project tree: `Projects/AGENTS.md` (the roster) plus one folder per project with its documents and repos, readable by any harness. |
 
 The harness question is a multi-select: each target has its own deploy paths, so any non-empty

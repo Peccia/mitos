@@ -1026,7 +1026,7 @@ def test_document_store_validation_accepts_list():
     import copy
     from agentic.loader import _validate
     rig = copy.deepcopy(reg)
-    rig.servers["servers"]["fake2"] = {"description": "Second store — for tests."}
+    rig.servers["servers"]["fake2"] = {"description": "Second store — for tests.", "url": "http://localhost:9000/mcp"}
     rig.projects["example-project"]["document_store"] = ["gws", "fake2"]
     _validate(rig)  # must not raise
 
@@ -1089,7 +1089,7 @@ def test_machine_document_store_validation_accepts_list():
     import copy
     from agentic.loader import _validate
     rig = copy.deepcopy(reg)
-    rig.servers["servers"]["fake2"] = {"description": "Second store — for tests."}
+    rig.servers["servers"]["fake2"] = {"description": "Second store — for tests.", "url": "http://localhost:9000/mcp"}
     rig.machines["rig"] = {
         "name": "rig", "os": "windows", "targets": ["claude-code"],
         "document_store": ["gws", "fake2"],
@@ -1665,3 +1665,41 @@ def test_malformed_console_block_warns_and_still_loads():
         raise AssertionError("an unknown identity key must still raise")
     except loader.RegistryError as e:
         assert "bogus_key" in str(e)
+
+
+def test_server_schema_validation_alias_transport_and_headers():
+    """FR-6, FR-7, FR-8: a server is reached by `url` or started by `command` (exactly one,
+    `args` a list of strings), and the entry name its harness entries use — its `alias`, else
+    its key — is letters, digits, hyphens and underscores only and unique per machine."""
+    import copy
+    from conftest import raises
+    from agentic.loader import RegistryError, _validate
+
+    def rig_with(**servers):
+        r = copy.deepcopy(reg)
+        r.servers["servers"] = {**r.servers["servers"], **servers}     # keep core's own servers
+        r.machines["example-windows"]["document_store"] = list(servers)
+        return r
+
+    url = {"url": "http://localhost:9100/mcp"}
+    cmd = {"command": "my-server", "args": ["--flag"]}
+    _validate(rig_with(a=url, b=cmd, c={**url, "alias": "c-alias_2"}))      # all valid
+
+    for label, servers, needle in (
+        ("alias with a dot", {"a": {**url, "alias": "a.b"}}, "a.b"),
+        ("alias with a space", {"a": {**url, "alias": "a b"}}, "a b"),
+        ("alias not a string", {"a": {**url, "alias": 3}}, "alias must be a string"),
+        ("dotted key, no alias", {"a.b": url}, "a.b"),
+        ("both url and command", {"a": {**url, "command": "x"}}, "exactly one"),
+        ("neither url nor command", {"a": {"description": "d"}}, "exactly one"),
+        ("args not a list", {"a": {**cmd, "args": "--flag"}}, "args must be a list"),
+        ("args not strings", {"a": {**cmd, "args": ["ok", 3]}}, "args must be a list"),
+        ("duplicate entry names", {"a": {**url, "alias": "same"}, "b": {**cmd, "alias": "same"}}, "same"),
+        ("alias collides with a key", {"a": {**url, "alias": "b"}, "b": cmd}, "'b'"),
+    ):
+        with raises(RegistryError) as e:
+            _validate(rig_with(**servers))
+        assert needle in str(e.value), f"{label}: {e.value}"
+    with raises(RegistryError) as e:                     # the error names machine and both servers
+        _validate(rig_with(a={**url, "alias": "same"}, b={**cmd, "alias": "same"}))
+    assert "example-windows" in str(e.value) and "'a'" in str(e.value) and "'b'" in str(e.value)

@@ -1211,6 +1211,19 @@ def _validate(reg: Registry) -> None:
         if ds is not None:
             known = set(reg.servers.get("servers") or {}) | {"none"}
             _check_document_store(f"machine {name}", ds, known)
+            # every wired server lands in the harness configs under its entry name, and two
+            # servers under one name would overwrite each other there
+            entries: dict[str, str] = {}
+            for key in document_stores(ds):
+                if key == "none":
+                    continue
+                srv = (reg.servers.get("servers") or {}).get(key) or {}
+                entry = srv.get("alias") or key
+                if entry in entries:
+                    raise RegistryError(
+                        f"machine {name}: servers {entries[entry]!r} and {key!r} both wire "
+                        f"into the harness configs as {entry!r} — give one of them an `alias:`")
+                entries[entry] = key
         paths = m.get("paths") or {}
         if "assistant_root" in paths:
             raise RegistryError(f"machine {name}: path 'assistant_root' is retired — use 'context_root'")
@@ -1394,6 +1407,30 @@ def _validate(reg: Registry) -> None:
     if "servers" not in reg.servers:
         raise RegistryError("connections/servers.yaml: missing top-level 'servers'")
     for name, server in (reg.servers.get("servers") or {}).items():
+        # How the server is reached and what its harness entries are called. A server is wired
+        # into several harness configs under ONE entry name — its `alias`, else its key — which
+        # the merge splits on dots and which two servers must not share, so the name is
+        # restricted here; and it is either reached by address (`url`) or started locally
+        # (`command`, with optional `args`), never both.
+        alias = server.get("alias")
+        if alias is not None and not isinstance(alias, str):
+            raise RegistryError(f"servers.{name}: alias must be a string")
+        entry = alias or name
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", entry):
+            raise RegistryError(
+                f"servers.{name}: its harness entry name {entry!r} (the alias, else the key) "
+                f"may hold only letters, digits, hyphens and underscores — set `alias:` to a "
+                f"valid name")
+        if bool(server.get("url")) == bool(server.get("command")):
+            raise RegistryError(
+                f"servers.{name}: set exactly one of 'url' (a server reached by address) or "
+                f"'command' (a server started from a local command)")
+        if server.get("command") and not isinstance(server["command"], str):
+            raise RegistryError(f"servers.{name}: command must be a string")
+        args = server.get("args")
+        if args is not None and (not isinstance(args, list)
+                                 or not all(isinstance(a, str) for a in args)):
+            raise RegistryError(f"servers.{name}: args must be a list of strings")
         bad = set(server.get("urls") or {}) - set(reg.machines)
         if bad:
             raise RegistryError(f"servers.{name}: urls reference unknown machine(s) "

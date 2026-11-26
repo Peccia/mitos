@@ -20,8 +20,8 @@ Claude Code consumes), so Mitos treats it like the other harnesses — one skill
 | **Context** | ✅ Full | `AGENTS.md` files written to project/context roots (via `context-tree` target) |
 | **Skills** | ✅ Full | Agent Skills standard folders (`<name>/SKILL.md` + supporting files), global or project scope — see [Skill scope](#skill-scope-global-vs-project) below |
 | **Prompts** | ❌ Retired | The flat `prompt-<name>.md` lane was removed — Antigravity's skill discovery only reads `<folder>/SKILL.md`, so those files were never visible to it. Discoverable content belongs in a skill; prompts stay console-only |
-| **MCP Config** | ✅ Confirmed | `mcp_config.json` under `antigravity_config` — confirmed shared across Antigravity 2.0/IDE/CLI |
-| **Tool Permissions** | ⚠️ Unverified | `config.json` merge — see the caveat below |
+| **MCP Config** | ✅ Confirmed | `mcp_config.json` under `antigravity_config` — confirmed shared across Antigravity 2.0/IDE/CLI. Every server a machine names in `document_store:` is merged in under its entry name (the server's `alias`, else its key): `url` + `serverUrl` for a URL server, `command`/`args`/`env` for a server started from a command. Only `mcpServers.<entry>` is Mitos's; a server you added by hand is kept |
+| **Tool Permissions** | ⚠️ Unverified | `config.json` merge of `mcp(<entry>/<tool>)` grants for every wired server — see the caveat below |
 
 > **Permissions file caveat (2026-07-08):** the `config.json` / `userSettings.globalPermissionGrants.allow`
 > structure this target emits does not match any documented Gemini CLI or Antigravity CLI schema

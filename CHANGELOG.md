@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Every MCP server a machine names in `document_store:` is wired into Claude Code, Claude Desktop and Antigravity, not only a server named `gws`. Each lands under its entry name — the server's new optional `alias:`, else its key — as a URL entry or, for a server that starts from a local `command` (with `args`), as that command. Claude Code is wired once per machine into its user-scope `~/.claude.json` (set `claude_code_config` to move the file), so every project opened there lists the servers and no checkout gains an `.mcp.json`. Mitos pre-approves no tool in Claude Code; restart open Claude Code sessions after a connections deploy.
+- `servers.yaml` validation: a server is reached by `url` or started from a `command` (exactly one), `args` is a list of strings, and the entry name (`alias`, else the key) is letters, digits, hyphens and underscores, unique among one machine's servers.
+
 ### Changed
+- The MCP merges are entry-level. Claude Desktop's `claude_desktop_config.json` and Antigravity's `mcp_config.json` no longer have the whole `mcpServers` key (or the whole file) replaced: Mitos owns only `mcpServers.<entry>` for each wired server, so a server you added by hand survives a deploy. The merge is written through a temp file, skipped when nothing changes, and a config file that is not valid JSON is reported and left untouched.
+- A server's `alias` replaces the `server_alias:` field of the `claude-app` and `antigravity` targets, which is removed. A server that carried the old fixed alias keeps its entry name by setting `alias:` on the server (core's gws entry carries `alias: gws-mcp-local` until it is removed).
 - Prompts are console-only. A prompt has no targets and no deployment: it is used from the console's Prompt Library, and no deploy writes a prompt into any harness. The `claude-code` target's `prompts:` lane and the `.claude/commands/` slash commands it wrote are gone; `registry/prompts/example-prompt.md` and [docs/authoring-capabilities.md](docs/authoring-capabilities.md) describe a prompt without targets. The console's prompt forms (**+ New prompt** and the metadata panel) no longer show a Targets field; a skill still does.
 - A prompt that still declares `targets:` and a project manifest that still lists `prompts:` compile with a notice (`'targets' is retired…`, `'prompts:' is retired and ignored…`) and are otherwise ignored. Delete them; run `deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
 

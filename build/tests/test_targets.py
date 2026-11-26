@@ -7,7 +7,7 @@ from pathlib import Path
 from conftest import raises as conftest_raises
 from conftest import (
     REPO_ROOT, reg, loader, planner, render, classify_output,
-    _inbox, _temp_registry, _doc, _write_graph,
+    _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
 )
@@ -57,8 +57,15 @@ def test_lint_node_markdown_ignores_headings_in_code_fences():
     assert _lint("x/AGENTS.md", body) == []
 
 
+def _wired(server: dict, entry: str, key: str = "srv") -> dict:
+    """The one-server map the MCP renderers take: server key -> a resolved copy of the
+    definition carrying its harness `entry` name (see planner.wired_servers)."""
+    return {key: {**server, "entry": entry}}
+
+
 def test_antigravity_grants_normalized():
-    grants = render.antigravity_permission_grants(reg.servers["servers"]["gws"], "gws-mcp-local")
+    grants = render.antigravity_permission_grants(
+        _wired(reg.servers["servers"]["gws"], "gws-mcp-local", "gws"))
     allow = grants["userSettings"]["globalPermissionGrants"]["allow"]
     assert "mcp(gws-mcp-local/search_drive_files)" in allow
     # normalization dropped the extended-tier tools Antigravity used to grant
@@ -293,7 +300,7 @@ def test_multi_store_project_renders_one_connection_section_per_store():
     rig = copy.deepcopy(reg)
     rig.machines["example-windows"]["targets"] = ["claude-code", "context-tree"]
     rig.projects["mitos"]["local_path"]["example-windows"] = "Mitos"
-    rig.servers["servers"]["fake2"] = {"description": "Fake Store — a second test store."}
+    rig.servers["servers"]["fake2"] = {"description": "Fake Store — a second test store.", "url": "http://localhost:9000/mcp"}
     rig.projects["mitos"]["document_store"] = ["gws", "fake2"]
     rig.graphs["mitos"] = graphmod.ProjectGraph(
         slug="mitos", name="Mitos", description="test description",
@@ -1588,14 +1595,15 @@ def test_claude_app_desktop_mcp_config_planned():
     mcp_outs = [o for o in outputs if o.target == "claude-app" and o.kind == "json_merge"]
     assert mcp_outs, "no claude-app MCP output"
     o = mcp_outs[0]
-    assert o.owned_keys == ["mcpServers"]
+    gws = r.servers["servers"]["gws"]
+    assert o.owned_keys == [f"mcpServers.{gws['alias']}"]
     assert o.target_file == o.deploy_path
     assert o.lane == "connections"
     assert "claude_desktop_config.json" in o.deploy_path
     import json
     parsed = json.loads(o.content)
     assert "mcpServers" in parsed
-    alias = r.targets["claude-app"]["server_alias"]
+    alias = gws["alias"]
     assert alias in parsed["mcpServers"]
     # example-windows is os: windows -> npx is bridged via `cmd /c` (Electron can't
     # spawn the .cmd shim directly). gws is streamable-http, so it gets the bridge.
@@ -1621,7 +1629,7 @@ def test_claude_app_bridge_pins_exact_version():
     assert not MCP_REMOTE_SPEC.endswith("@latest")
     server = {"url": "http://x/mcp", "transport": "streamable-http"}
     for os_name in ("windows", "linux", "darwin"):
-        args = claude_desktop_mcp_config(server, "a", os_name=os_name)["mcpServers"]["a"]["args"]
+        args = claude_desktop_mcp_config(_wired(server, "a"), os_name=os_name)["mcpServers"]["a"]["args"]
         assert MCP_REMOTE_SPEC in args, "bridge must reference the pinned spec"
         assert "mcp-remote" not in args, "bare/floating package name must not appear"
 
@@ -1630,12 +1638,12 @@ def test_claude_app_desktop_render():
     `--transport http-only` (no SSE fallback) AND `--allow-http` (http opt-in), OS-aware."""
     from agentic.render import claude_desktop_mcp_config, MCP_REMOTE_SPEC
     server = {"url": "http://localhost:8000/mcp", "transport": "streamable-http", "tools": {}}
-    win = claude_desktop_mcp_config(server, "my-alias", os_name="windows")
+    win = claude_desktop_mcp_config(_wired(server, "my-alias"), os_name="windows")
     assert win == {"mcpServers": {"my-alias": {
         "command": "cmd",
         "args": ["/c", "npx", "-y", MCP_REMOTE_SPEC, "http://localhost:8000/mcp",
                  "--transport", "http-only", "--allow-http"]}}}
-    nix = claude_desktop_mcp_config(server, "my-alias", os_name="linux")
+    nix = claude_desktop_mcp_config(_wired(server, "my-alias"), os_name="linux")
     assert nix == {"mcpServers": {"my-alias": {
         "command": "npx",
         "args": ["-y", MCP_REMOTE_SPEC, "http://localhost:8000/mcp",
@@ -1645,7 +1653,7 @@ def test_claude_app_desktop_render_https_no_allow_http():
     """An https server gets no --allow-http (only plain http needs the opt-in)."""
     from agentic.render import claude_desktop_mcp_config
     server = {"url": "https://remote.example/mcp", "transport": "streamable-http"}
-    args = claude_desktop_mcp_config(server, "a", os_name="linux")["mcpServers"]["a"]["args"]
+    args = claude_desktop_mcp_config(_wired(server, "a"), os_name="linux")["mcpServers"]["a"]["args"]
     assert "--allow-http" not in args
     assert args[-2:] == ["--transport", "http-only"]
 
@@ -1653,14 +1661,14 @@ def test_claude_app_desktop_render_sse_transport():
     """An SSE server forces --transport sse-only."""
     from agentic.render import claude_desktop_mcp_config
     server = {"url": "https://remote.example/sse", "transport": "sse"}
-    args = claude_desktop_mcp_config(server, "a", os_name="linux")["mcpServers"]["a"]["args"]
+    args = claude_desktop_mcp_config(_wired(server, "a"), os_name="linux")["mcpServers"]["a"]["args"]
     assert args[-2:] == ["--transport", "sse-only"]
 
 def test_claude_app_desktop_render_stdio_passthrough():
     """A native stdio server (command/args) is passed through unbridged."""
     from agentic.render import claude_desktop_mcp_config
     server = {"command": "my-server", "args": ["--flag"], "transport": "stdio"}
-    result = claude_desktop_mcp_config(server, "my-alias", os_name="windows")
+    result = claude_desktop_mcp_config(_wired(server, "my-alias"), os_name="windows")
     assert result == {"mcpServers": {"my-alias": {"command": "my-server", "args": ["--flag"]}}}
 
 def test_claude_app_in_known_targets():
@@ -2626,7 +2634,16 @@ def test_overlay_agent_target_golden():
     adir.mkdir(parents=True, exist_ok=True)
     (adir / "sample-agent.md").write_text(agent_md, encoding="utf-8")
 
+    # the gws definition an owner's overlay holds (alias set): the mcp.json below stays keyed
+    # by the server's own name, never its alias
+    odir = tmp / "registry" / "local" / "connections"
+    odir.mkdir(parents=True, exist_ok=True)
+    (odir / "servers.yaml").write_text(
+        (fixture_dir / "connections" / "servers.yaml").read_text(encoding="utf-8"),
+        encoding="utf-8")
+
     fresh = loader.load(tmp)
+    assert fresh.servers["servers"]["gws"]["alias"] == "gws-mcp-local"
     outs = planner.plan_machine(fresh, "rig")
 
     golden_dir = fixture_dir / "golden"
@@ -2809,3 +2826,101 @@ def test_compile_and_deploy_plan_with_console_prefs_emit_none_of_them():
                 assert needle not in content, f"{needle!r} reached {out.deploy_path}"
             planned += 1
     assert planned > 0
+
+
+def test_deploy_wires_url_and_command_servers_into_three_harnesses():
+    """FR-6, FR-7, FR-8, FR-11, FR-22 (T-3): a sandboxed deploy with two user-defined servers —
+    one reached by URL (an `alias`, no headers: an OAuth server) and one started by a command —
+    wires both into Claude Code, Claude Desktop and Antigravity under their entry names."""
+    import json
+    import tempfile
+
+    from agentic.commands import cmd_deploy
+    from agentic.io import safe_rel
+    servers = {
+        "svc-url": {"description": "URL server", "url": "http://localhost:9100/mcp",
+                    "alias": "url-entry", "tools": {"a": ["ping", "echo"]}},
+        "svc-cmd": {"description": "Command server", "command": "my-server",
+                    "args": ["--flag", "x"], "tools": {"a": ["run"]}},
+    }
+    r, tmp = _mcp_rig(servers, ["svc-url", "svc-cmd"])
+    home = (tmp / "home").as_posix()
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+
+    def read(path):
+        return json.loads((root / safe_rel(path)).read_text(encoding="utf-8"))["mcpServers"]
+
+    code = read(f"{home}/.claude.json")
+    assert code["url-entry"] == {"type": "http", "url": "http://localhost:9100/mcp"}
+    assert code["svc-cmd"] == {"type": "stdio", "command": "my-server", "args": ["--flag", "x"]}
+    desktop = read(f"{home}/Claude/claude_desktop_config.json")
+    assert desktop["url-entry"]["command"] in ("cmd", "npx")
+    assert "http://localhost:9100/mcp" in desktop["url-entry"]["args"]
+    assert desktop["svc-cmd"] == {"command": "my-server", "args": ["--flag", "x"]}
+    anti = read(f"{home}/.gemini/config/mcp_config.json")
+    assert anti["url-entry"] == {"url": "http://localhost:9100/mcp",
+                                 "serverUrl": "http://localhost:9100/mcp"}
+    assert anti["svc-cmd"] == {"command": "my-server", "args": ["--flag", "x"]}
+    grants = json.loads((root / safe_rel(f"{home}/.gemini/config/config.json"))
+                        .read_text(encoding="utf-8"))["userSettings"]["globalPermissionGrants"]["allow"]
+    assert grants == ["mcp(url-entry/ping)", "mcp(url-entry/echo)", "mcp(svc-cmd/run)"]
+    # an OAuth server carries no secret in any harness: nothing but the address
+    for cfg in (code, anti):
+        assert "headers" not in cfg["url-entry"] and "env" not in cfg["url-entry"]
+
+
+def test_claude_code_mcp_wired_once_per_machine():
+    """FR-23 (T-11): a machine with two project checkouts writes the server once, into Claude
+    Code's machine-wide config, and no MCP file into either checkout."""
+    import json
+    import tempfile
+
+    from agentic.commands import cmd_deploy
+    servers = {"svc": {"description": "S", "url": "http://localhost:9100/mcp"}}
+    r, tmp = _mcp_rig(servers, "svc", targets=("claude-code",),
+                      checkouts=("example-project", "mitos"))
+    outs = planner.plan_machine(r, "pm")
+    mcp = [o for o in outs if o.target == "claude-code" and o.lane == "connections"]
+    assert len(mcp) == 1 and mcp[0].kind == "json_merge", [o.deploy_path for o in mcp]
+    assert mcp[0].deploy_path.endswith("/.claude.json")
+    claude_md = [o.deploy_path for o in outs if o.deploy_path.endswith("/CLAUDE.md")]
+    assert len(claude_md) == 2, f"two checkouts expected: {claude_md}"
+
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+    written = list(root.rglob(".claude.json"))
+    assert len(written) == 1
+    assert list(json.loads(written[0].read_text(encoding="utf-8"))["mcpServers"]) == ["svc"]
+    assert not list(root.rglob(".mcp.json")), "no checkout gains an MCP file of its own"
+    assert len(list(root.rglob("CLAUDE.md"))) == 2
+
+
+def test_agent_mcp_json_keeps_server_name_keys():
+    """CON-3 (T-7): a harness target's mcp.json stays keyed by the server's own name — never its
+    `alias` — with the same bytes as before; a command server renders `command`/`args` and no
+    `headers` or `env`, even when its definition has them."""
+    import json
+
+    import yaml as _y
+    treg, tmp = _temp_registry()
+    odir = tmp / "registry" / "local" / "connections"
+    odir.mkdir(parents=True, exist_ok=True)
+    fixture = Path(__file__).parent / "fixtures" / "overlay-agent" / "connections" / "servers.yaml"
+    defs = _y.safe_load(fixture.read_text(encoding="utf-8"))
+    defs["servers"]["svc-cmd"] = {
+        "description": "C", "command": "my-server", "args": ["--flag"],
+        "headers": {"X-Test": "${SECRET}"}, "env": {"KEY": "${SECRET}"}, "tools": {"a": ["run"]}}
+    (odir / "servers.yaml").write_text(_y.safe_dump(defs), encoding="utf-8")
+    rig_file = tmp / "machines" / "rig.yaml"
+    rig_cfg = _y.safe_load(rig_file.read_text(encoding="utf-8"))
+    rig_cfg["document_store"] = ["gws", "svc-cmd"]
+    rig_file.write_text(_y.safe_dump(rig_cfg), encoding="utf-8")
+    fresh = loader.load(tmp)
+    mcp = next(o for o in planner.plan_machine(fresh, "rig") if o.deploy_path.endswith("/mcp.json"))
+    cfg = json.loads(mcp.content)["mcpServers"]
+    assert list(cfg) == ["gws", "svc-cmd"], "keyed by server key, not by alias"
+    assert cfg["gws"]["url"] == "http://localhost:8000/mcp" and "gws-mcp-local" not in mcp.content
+    assert cfg["svc-cmd"] == {"command": "my-server", "args": ["--flag"], "transport": "stdio",
+                              "tools": ["run"]}
+    assert "headers" not in mcp.content and "env" not in mcp.content and "SECRET" not in mcp.content

@@ -260,6 +260,44 @@ def _temp_registry():
     (tmp / "machines" / "rig.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
     return loader.load(tmp), tmp
 
+def _mcp_rig(servers: dict, store, *, targets=("claude-code", "antigravity", "claude-app"),
+             checkouts=("example-project",), extra_paths: dict | None = None):
+    """A temp registry whose machine `pm` wires MCP `servers` into the harness `targets`.
+
+    `servers` (server key -> definition) is written to the overlay's
+    `registry/local/connections/servers.yaml`; `store` is the machine's `document_store:`
+    (a key or a list). `checkouts` names core project manifests that get a checkout on
+    `pm`. Every harness config path lives under the temp `home/`, so a sandbox deploy
+    (`cmd_deploy(..., root=...)`) or the test's own seeded files cannot touch the real
+    machine. Returns `(registry, tmp)`; `tmp / "home"` is the machine's home."""
+    import yaml as _y
+
+    from agentic.commands import _local_os
+    _r, tmp = _temp_registry()
+    home = (tmp / "home").as_posix()
+    conn = tmp / "registry" / "local" / "connections"
+    conn.mkdir(parents=True, exist_ok=True)
+    (conn / "servers.yaml").write_text(_y.safe_dump({"servers": servers}), encoding="utf-8")
+    paths = {"projects_root": f"{home}/Projects",
+             "claude_code_skills": f"{home}/.claude/skills",
+             "claude_code_agents": f"{home}/.claude/agents",
+             "claude_code_config": f"{home}/.claude.json",
+             "antigravity_config": f"{home}/.gemini/config",
+             "antigravity_skills": f"{home}/.gemini/config/skills",
+             "claude_skills_staging": f"{home}/ClaudeSkills",
+             "claude_desktop_config": f"{home}/Claude/claude_desktop_config.json",
+             **(extra_paths or {})}
+    profile = {"name": "pm", "os": _local_os(), "targets": list(targets),
+               "document_store": store, "paths": paths}
+    (tmp / "machines" / "pm.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
+    for slug in checkouts:
+        manifest = tmp / "registry" / "projects" / f"{slug}.yaml"
+        data = _y.safe_load(manifest.read_text(encoding="utf-8"))
+        data.setdefault("local_path", {})["pm"] = slug
+        manifest.write_text(_y.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return loader.load(tmp), tmp
+
+
 def _plant_overlay_target(tmp: Path, name: str = "overlay-harness") -> Path:
     dest_dir = tmp / "registry" / "local" / "targets"
     dest_dir.mkdir(parents=True, exist_ok=True)

@@ -8,6 +8,7 @@
 servers:
   gws:
     description: Google Workspace suite — the source of truth for user data.
+    alias: gws-mcp-local               # the entry name Claude Desktop and Antigravity list it under
     repo: https://github.com/taylorwilsdon/google_workspace_mcp
     setup_docs: docs/connectors/google-workspace.md
     transport: streamable-http

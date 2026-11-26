@@ -44,8 +44,10 @@ class Output:
     owned_keys: list[str] = field(default_factory=list)   # merge kinds: owned key paths
     target_file: str = ""           # yaml_merge/json_merge: live file to splice into
     env_local: str = ""             # env: repo-relative overlay path, merged at deploy time
-    owned_prefix: str = ""          # json_merge: within an owned LIST, own only entries
-                                    # with this prefix (others are user-owned, preserved)
+    owned_prefixes: list[str] = field(default_factory=list)
+                                    # json_merge: within an owned LIST, own only entries
+                                    # starting with one of these prefixes (others are
+                                    # user-owned, preserved)
     lane: str = "content"           # "content" (registry prose) | "connections" (MCP
                                     # wiring + env) — deploy/diff filter on --lane
     zip_member: str = ""            # zip: archive member path (e.g. "<name>/SKILL.md");
@@ -80,7 +82,7 @@ def _visible_projects(reg: Registry) -> Registry:
                    graphs={s: g for s, g in reg.graphs.items() if s not in hidden})
 
 
-def plan_machine(reg: Registry, machine_name: str) -> list[Output]:
+def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) -> list[Output]:
     if machine_name in getattr(reg, "skipped_machines", {}):
         bad_targets = reg.skipped_machines[machine_name]
         t = bad_targets[0] if bad_targets else "unknown"
@@ -90,19 +92,21 @@ def plan_machine(reg: Registry, machine_name: str) -> list[Output]:
     if machine is None:
         raise KeyError(f"unknown machine: {machine_name}")
     paths = machine.get("paths", {})
+    # the MCP servers this machine wires, resolved once and shared by every harness planner
+    servers, _gaps = wired_servers(reg, machine_name, secrets)
     outputs: list[Output] = []
     for target in machine.get("targets", []):
         spec = reg.targets[target]
         if target == "context-tree":
             outputs += _plan_context_tree(reg, machine_name, spec, paths)
         elif target == "claude-code":
-            outputs += _plan_claude_code(reg, machine_name, spec, paths)
+            outputs += _plan_claude_code(reg, machine_name, spec, paths, servers)
         elif target == "antigravity":
-            outputs += _plan_antigravity(reg, machine_name, spec, paths)
+            outputs += _plan_antigravity(reg, machine_name, spec, paths, servers)
         elif target == "claude-app":
-            outputs += _plan_claude_app(reg, machine_name, spec, paths)
+            outputs += _plan_claude_app(reg, machine_name, spec, paths, servers)
         else:
-            outputs += _plan_generic(reg, machine_name, spec, paths)
+            outputs += _plan_generic(reg, machine_name, spec, paths, servers)
     outputs += _plan_env(reg, machine_name, paths)
     outputs += _plan_context_tree_mounts(reg, machine_name)
 
@@ -234,7 +238,7 @@ def _expand_output(reg: Registry, o: Output, machine_paths: dict | None = None,
 
 
 # ── claude-app (claude.ai account surface — web + Desktop) ───────────────────────
-def _plan_claude_app(reg, machine_name, spec, paths) -> list[Output]:
+def _plan_claude_app(reg, machine_name, spec, paths, servers=None) -> list[Output]:
     """The Claude consumer app — one account surface shared by claude.ai web and the
     Desktop app. Skills and connectors set on the account appear in both. This target
     emits two independent, opt-in-by-path-key kinds:
@@ -247,8 +251,9 @@ def _plan_claude_app(reg, machine_name, spec, paths) -> list[Output]:
       • MCP (connections lane): the account Connectors UI accepts remote servers by
         URL but only over https, so a LAN/HTTP server can't be added there. As a
         Desktop-only workaround we splice an `npx mcp-remote` stdio bridge into
-        `claude_desktop_config.json` (when `claude_desktop_config` is set), owning just
-        the `mcpServers` key so Desktop's own preferences survive.
+        `claude_desktop_config.json` (when `claude_desktop_config` is set), one entry per
+        server the machine wires, owning just `mcpServers.<entry>` for each — Desktop's own
+        preferences and any server the user added by hand survive.
 
     Each half is independent: a web-only machine sets `claude_skills_staging` only; a
     Desktop machine sets both keys.
@@ -282,15 +287,13 @@ def _plan_claude_app(reg, machine_name, spec, paths) -> list[Output]:
     # — Desktop MCP config (LAN/HTTP workaround) —
     mc = spec.get("mcp_config") or {}
     dest = paths.get(mc.get("deploy_to_key", "claude_desktop_config"))
-    gws = _gws(reg, machine_name) if (mc and dest) else None
-    if gws:
-        alias = spec["server_alias"]
+    if servers and mc and dest:
         outputs.append(Output(
             target="claude-app", kind="json_merge", deploy_path=dest,
             dist_rel=f"claude-app/{safe_rel(dest)}",
             content=_json(render.claude_desktop_mcp_config(
-                gws, alias, os_name=reg.machines[machine_name].get("os", ""))),
-            owned_keys=["mcpServers"], target_file=dest,
+                servers, os_name=reg.machines[machine_name].get("os", ""))),
+            owned_keys=_entry_keys(servers), target_file=dest,
             drift_policy=mc.get("drift_policy", "protect"), lane="connections",
             sources=["connections/servers.yaml"],
         ))
@@ -734,39 +737,38 @@ def _local(reg: Registry, machine_name: str, proj: dict) -> str | None:
     return resolve_local_path(machine_name, reg.machines[machine_name], raw)
 
 
-def _gws(reg: Registry, machine_name: str) -> dict | None:
-    """The gws server definition with its URL resolved for the consuming machine
-    (the server is hosted on the assistant laptop; other machines reach it over LAN).
+def wired_servers(reg: Registry, machine_name: str,
+                  secrets: dict | None = None) -> tuple[dict[str, dict], list]:
+    """Every MCP server this machine wires, keyed by server key: each non-`none` name in the
+    machine's `document_store:` that `connections/servers.yaml` defines, as a copy of its
+    definition with `url` resolved for this machine (`urls:` — a host reaches a server
+    running elsewhere over the LAN) and `entry` set to the name its harness entries use (the
+    server's `alias`, else its key). One list serves Claude Code, Claude Desktop, Antigravity
+    and a harness target's mcp.json, so a machine claims exactly the connections it declares — a
+    machine with none gets no MCP wiring in any harness.
 
-    None when this machine never declared the connection in its `document_store:` — a
-    box with no Google Workspace must not get a gws server spliced into its harness
-    config, any more than it gets the gws SKILL.md (_selected_skills). Same signal both
-    times: the machine profile states which connections it actually has."""
-    if "gws" not in document_stores(reg.machines[machine_name].get("document_store")):
-        return None
-    server = dict(reg.servers["servers"]["gws"])
-    server["url"] = (server.get("urls") or {}).get(machine_name, server["url"])
-    return server
-
-
-def _agent_servers(reg: Registry, machine_name: str) -> dict:
-    """Every MCP server this machine's assistant is wired to, keyed by server name — the
-    whole `mcp.json` a harness target reads (design §3.1). Generalizes _gws from one hard-coded
-    server to the machine's full `document_store:` list, resolving each server's per-machine
-    URL the same way. `none`/unset yields {} (no mcp.json). A one-store machine yields
-    {"gws": <server>} — identical in effect to what the single-server _gws did."""
+    Returns `(servers, gaps)`. `gaps` names secrets a server needs and the machine's local
+    secrets lack; it is always empty until a deploy plans with secrets."""
     machine = reg.machines[machine_name]
-    servers: dict = {}
-    for name in document_stores(machine.get("document_store")):
-        if name == "none":
+    definitions = reg.servers.get("servers") or {}
+    servers: dict[str, dict] = {}
+    for key in document_stores(machine.get("document_store")):
+        if key == "none":
             continue
-        src = (reg.servers.get("servers") or {}).get(name)
-        if not src:
+        source = definitions.get(key)
+        if not source:
             continue
-        server = dict(src)
-        server["url"] = (server.get("urls") or {}).get(machine_name, server["url"])
-        servers[name] = server
-    return servers
+        server = dict(source)
+        if server.get("url"):
+            server["url"] = (server.get("urls") or {}).get(machine_name, server["url"])
+        server["entry"] = server.get("alias") or key
+        servers[key] = server
+    return servers, []
+
+
+def _entry_keys(servers: dict[str, dict]) -> list[str]:
+    """The dotted `mcpServers.<entry>` keys a merge owns for these servers."""
+    return [f"mcpServers.{server['entry']}" for server in servers.values()]
 
 
 # ── agents-md ────────────────────────────────────────────────────────────────
@@ -1066,7 +1068,8 @@ def _roster_folder(local: str, root: str) -> str:
     return folder
 
 
-def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict) -> list[Output]:
+def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict,
+                  servers: dict | None = None) -> list[Output]:
     """Generic target planner covering context_file, skills (with subdir pattern
     and frontmatter full|minimal), agents, and mcp (mcp_servers_json).
     Used by overlay targets and any target without a dedicated planner function.
@@ -1173,7 +1176,6 @@ def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict) -> 
     if mcp:
         deploy_to_key = mcp.get("deploy_to_key")
         root_dir = paths.get(deploy_to_key) if deploy_to_key else None
-        servers = _agent_servers(reg, machine_name)
         if root_dir and servers:
             deploy_path = f"{root_dir.rstrip('/')}/{mcp['filename']}"
             render_fn_name = mcp.get("render", "mcp_servers_json")
@@ -1190,7 +1192,7 @@ def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict) -> 
 
 
 # ── claude-code ──────────────────────────────────────────────────────────────
-def _plan_claude_code(reg, machine_name, spec, paths) -> list[Output]:
+def _plan_claude_code(reg, machine_name, spec, paths, servers=None) -> list[Output]:
     outputs: list[Output] = []
     machine = reg.machines[machine_name]
     is_context_tree_machine = hosts_context_tree(machine)
@@ -1336,6 +1338,23 @@ def _plan_claude_code(reg, machine_name, spec, paths) -> list[Output]:
             ))
             outputs += _skill_resource_outputs(skill, resources, "claude-code",
                                                base_dir, policy)
+    # MCP servers — wired ONCE for the whole machine into Claude Code's user-scope config
+    # (~/.claude.json, `mcpServers`), so every project opened on this machine lists them and
+    # no checkout gains an .mcp.json. A merge owning only `mcpServers.<entry>` per server:
+    # the file also holds Claude Code's own state and any server the user added by hand.
+    # No tool pre-approval — Claude Code asks the first time each tool is used.
+    mc = spec.get("mcp_config") or {}
+    if servers and mc:
+        dest = paths.get(mc.get("deploy_to_key", "claude_code_config")) or mc.get("default")
+        if dest:
+            outputs.append(Output(
+                target="claude-code", kind="json_merge", deploy_path=dest,
+                dist_rel=f"claude-code/{safe_rel(dest)}",
+                content=_json(render.claude_code_mcp_config(servers)),
+                owned_keys=_entry_keys(servers), target_file=dest,
+                drift_policy=mc.get("drift_policy", "protect"), lane="connections",
+                sources=["connections/servers.yaml"],
+            ))
     # agents — global scope only: ~/.claude/agents/<name>.md
     ag = spec.get("agents")
     global_agents_dir = paths.get(ag.get("deploy_to_key", "claude_code_agents")) if ag else None
@@ -1360,34 +1379,35 @@ def _plan_claude_code(reg, machine_name, spec, paths) -> list[Output]:
 
 
 # ── antigravity ────────────────────────────────────────────────────────────────
-def _plan_antigravity(reg, machine_name, spec, paths) -> list[Output]:
+def _plan_antigravity(reg, machine_name, spec, paths, servers=None) -> list[Output]:
     outputs: list[Output] = []
-    alias = spec["server_alias"]
-    gws = _gws(reg, machine_name)
     cfg_dir = paths.get("antigravity_config")
-    if cfg_dir and gws:
+    if cfg_dir and servers:
+        # mcp_config.json and config.json are the TOOL's files — surgical merges (invariant
+        # #7), not whole-file writes: Mitos owns only `mcpServers.<entry>` per wired server
+        # and, inside the allow list, only the `mcp(<entry>/…)` grants; a server or a
+        # `command(...)` grant the user added by hand is never touched.
         mc = spec["mcp_config"]
         deploy_path = f"{cfg_dir.rstrip('/')}/{mc['filename']}"
         outputs.append(Output(
-            target="antigravity", kind="json", deploy_path=deploy_path,
+            target="antigravity", kind="json_merge", deploy_path=deploy_path,
             dist_rel=f"antigravity/{safe_rel(deploy_path)}",
-            content=_json(render.antigravity_mcp_config(gws, alias)),
+            content=_json(render.antigravity_mcp_config(servers)),
             drift_policy=mc.get("drift_policy", "protect"), lane="connections",
             sources=["connections/servers.yaml"],
+            owned_keys=_entry_keys(servers), target_file=deploy_path,
         ))
-        # config.json is the TOOL's file — surgical merge (invariant #7): a third party's
-        # config file, unlike a target's own whole-file mcp.json.
-        # The compiler owns only its alias's mcp(...) entries inside the allow list;
         perm = spec["permissions"]
         deploy_path = f"{cfg_dir.rstrip('/')}/{perm['filename']}"
         outputs.append(Output(
             target="antigravity", kind="json_merge", deploy_path=deploy_path,
             dist_rel=f"antigravity/{safe_rel(deploy_path)}",
-            content=_json(render.antigravity_permission_grants(gws, alias)),
+            content=_json(render.antigravity_permission_grants(servers)),
             drift_policy=perm.get("drift_policy", "protect"), lane="connections",
             sources=["connections/servers.yaml"],
             owned_keys=["userSettings.globalPermissionGrants.allow"],
-            owned_prefix=f"mcp({alias}/", target_file=deploy_path,
+            owned_prefixes=[f"mcp({s['entry']}/" for s in servers.values()],
+            target_file=deploy_path,
         ))
     # Skills — Antigravity follows the directory-based Agent Skills standard, so this
     # mirrors _plan_claude_code exactly: <dir>/<name>/SKILL.md with the skill's own

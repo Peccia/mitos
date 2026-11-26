@@ -86,6 +86,30 @@ def write_text(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
+def write_text_atomic(path: Path, content: str) -> None:
+    """Write through a temp file in the target's own folder, then `os.replace` it into place,
+    so a reader (or a crash mid-write) never sees half a file. Meant for files another program
+    owns and may read at any moment (a harness's live config); keeps the original's permission
+    bits, since such a file can hold credentials and the replacement must not widen them."""
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        try:
+            os.chmod(tmp, path.stat().st_mode & 0o7777)
+        except OSError:
+            pass                        # no original to copy from, or a filesystem without modes
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def load_json(path: Path) -> dict:
     if not path.exists():
         return {}

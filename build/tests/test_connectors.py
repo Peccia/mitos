@@ -404,7 +404,7 @@ def test_connect_loops_multi_store_one_candidate_per_store():
     pfile.write_text(_y.safe_dump(data), encoding="utf-8")
     conn_file = tmp / "connections" / "servers.yaml"
     conn_data = _y.safe_load(conn_file.read_text(encoding="utf-8"))
-    conn_data["servers"]["fake2"] = {"description": "Second store — for tests."}
+    conn_data["servers"]["fake2"] = {"description": "Second store — for tests.", "url": "http://localhost:9000/mcp"}
     conn_file.write_text(_y.safe_dump(conn_data), encoding="utf-8")
 
     calls: list[str] = []
@@ -464,7 +464,7 @@ def test_connect_stage_loops_multi_store_one_listing_per_store():
     pfile.write_text(_y.safe_dump(data), encoding="utf-8")
     conn_file = tmp / "connections" / "servers.yaml"
     conn_data = _y.safe_load(conn_file.read_text(encoding="utf-8"))
-    conn_data["servers"]["fake2"] = {"description": "Second store — for tests."}
+    conn_data["servers"]["fake2"] = {"description": "Second store — for tests.", "url": "http://localhost:9000/mcp"}
     conn_file.write_text(_y.safe_dump(conn_data), encoding="utf-8")
 
     def fake_connector_for_store(reg2, store, root=None):

@@ -8,7 +8,7 @@
 | Skills | ✅ | `.claude/skills/<name>/SKILL.md` (project) or `~/.claude/skills/<name>/SKILL.md` (personal/global) — see [Skill scope](#skill-scope-global-vs-project) below |
 | Agents | ✅ | `~/.claude/agents/<name>.md` (personal/global) — see [Agents](#agents--claudeagents) below |
 | Prompts (slash-commands) | Not deployed | Claude Code supports `.claude/commands/<name>.md`, but Mitos prompts are used from the console's Prompts view only — see [Prompts](#prompts--not-deployed) below |
-| MCP config | project `.mcp.json` | Not currently wired in Mitos (no project opts in) |
+| MCP config | ✅ | `~/.claude.json` (user scope) — every server a machine names in `document_store:`, wired once per machine; see [MCP servers](#mcp-servers--claudejson) below |
 
 ## Skill scope: global vs. project
 
@@ -33,6 +33,36 @@ entirely and always stages globally.
 Set/edit `scope` via the Operator Console's Skills view (select the skill, then the **Scope** select in the properties column) or directly in the skill's `SKILL.md` frontmatter. Which *projects* bind a
 `scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
 
+
+## MCP servers — `~/.claude.json`
+
+Every server a machine names in its `document_store:` (and defines in
+`connections/servers.yaml`) is wired into Claude Code **once for the whole machine**, so every
+project opened there lists it and no checkout gains an `.mcp.json`. Mitos merges the entries into
+Claude Code's user-scope config, `~/.claude.json`, owning only `mcpServers.<entry>` for each wired
+server (the entry name is the server's `alias`, else its key); Claude Code's own state in that file
+and any server you added by hand are kept. Set the machine path `claude_code_config` to put the file
+somewhere else.
+
+```json
+{
+  "mcpServers": {
+    "example-server": { "type": "http", "url": "http://localhost:9100/mcp" },
+    "local-tool": { "type": "stdio", "command": "my-server", "args": ["--flag"] }
+  }
+}
+```
+
+- A server reached by URL is `type: http` (`sse` for an SSE server) and carries `headers` only when
+  its definition names them; a server that starts from a `command` is `type: stdio` with its `args`
+  and `env`.
+- An OAuth server is wired with no secret at all, so Claude Code asks you to sign in the first time
+  you use it.
+- Mitos pre-approves no tool: Claude Code asks the first time each tool is used.
+- Claude Code keeps `~/.claude.json` open in running sessions. **Restart open Claude Code sessions
+  after a connections deploy** so they read the merged file.
+- Run `deploy --lane connections` to touch only this wiring. A server that leaves the machine's
+  `document_store:` stays in the file until you prune it (see `docs/managing-state.md`).
 
 ## Prompts — not deployed
 

@@ -249,7 +249,8 @@ sync:                                   # optional — consumed only by `mitos s
 | `claude_code_skills` | claude-code | Claude Code's personal/user-level skill dir (`~/.claude/skills/`, [confirmed](https://code.claude.com/docs/en/skills)). `scope: global` (default) skills targeting `claude-code` deploy here; `scope: project` skills deploy only to the projects that bind them instead. |
 | `claude_code_agents` | claude-code | Claude Code's personal/user-level agents dir (`~/.claude/agents/`). Subagents authored in `registry/agents/<name>.md` deploy here. |
 | `claude_skills_staging` | claude-app | Where skill `.zip` bundles are staged for **manual** upload to claude.ai (Customize > Skills; syncs to web + Desktop). claude-app has no project-scoped surface — it ignores a skill's `scope` and always stages every skill it targets. |
-| `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set ONLY when a LAN/HTTP MCP server must reach Desktop (the https-only Connectors UI can't add it). Writes an `npx mcp-remote` bridge — **requires Node.js/npx**. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
+| `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set it to wire the MCP servers the machine names in `document_store:` into Desktop — every server, not one (the https-only Connectors UI can't add a LAN/HTTP server). A URL server gets an `npx mcp-remote` bridge — **requires Node.js/npx**; a command server is written as its command. Only `mcpServers.<entry>` is Mitos's; a server you added by hand is kept. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
+| `claude_code_config` | claude-code | Where Claude Code's user-scope config lives. Optional: the default is `~/.claude.json`. Mitos merges every server the machine names in `document_store:` into its `mcpServers` once per machine (so every project opened there lists them, and no checkout gains an `.mcp.json`), owning only `mcpServers.<entry>`. Restart open Claude Code sessions after a connections deploy. |
 | `<server>_env` | deploy (connections lane) | Destination for a merged MCP env file, e.g. `gws_env: ".local/gws.env"`. Secrets are merged in here at deploy time, never committed. |
 
 #### Workstation vs Context-tree: two claude-code deploy modes
@@ -309,7 +310,9 @@ servers:
 | *(server key)* | **yes** | The map key (e.g. `gws`) is the server's name — what a project's `document_store` points at. |
 | `repo` | recommended | Upstream project that **defines the config contract**. The source of truth for which env vars and credential files exist. |
 | `setup_docs` | recommended | Path to the connector's setup guide under `docs/connectors/`. |
-| `transport`, `url` | recommended | How the server speaks and its default endpoint. |
+| `transport`, `url` | recommended | How the server speaks and its default endpoint. A server is reached by `url` **or** started from a `command` — exactly one of the two is required. |
+| `command`, `args` | no | A server Mitos starts as a local process instead of reaching by address: `command` is the program, `args` a list of strings. Wired into Claude Code, Claude Desktop and Antigravity as that command (no bridge). |
+| `alias` | no | The entry name the server's harness entries use in Claude Code, Claude Desktop and Antigravity (and the prefix its tools carry there). Defaults to the server key. Letters, digits, hyphens and underscores only, and unique among the servers one machine names in `document_store:` — any other name, or two servers on one machine with the same name, is refused at compile. A harness target's whole-file `mcp.json` stays keyed by the server key. |
 | `urls` | no | Per-machine URL overrides — keys must be known machines. Lets one host reach a server running on another (e.g. over the LAN). |
 | `hosted_on` | no | Machines that run the server — must be known machines. |
 | `env_template` / `env_local` | no | The tracked `*.env.example` and the gitignored merged target. Only the template is committed (invariant #6). |

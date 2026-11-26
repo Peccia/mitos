@@ -598,24 +598,77 @@ def flat_tools(server: dict) -> list[str]:
     return tools
 
 
+def _is_command_server(server: dict) -> bool:
+    """A server Mitos wires as a local process (`command:`), not by URL."""
+    return bool(server.get("command"))
+
+
 def mcp_servers_json(servers: dict) -> dict:
-    """The whole mcp.json format: one entry per wired store (keyed by server
-    name), each carrying its transport, the URL as seen from this machine, and the flat
-    tool list. A one-store machine yields a single entry. See planner._agent_servers for
-    the server map this consumes."""
-    return {"mcpServers": {alias: {
-        "url": server["url"],
-        "transport": server.get("transport", "streamable-http"),
-        "tools": flat_tools(server),
-    } for alias, server in servers.items()}}
+    """The whole mcp.json format: one entry per wired store, keyed by SERVER KEY (never the
+    harness entry name — a harness that reads this file finds a server by its name), each carrying its address (a
+    `url`, or a `command`/`args`), its transport and the flat tool list. Never `headers` or
+    `env`: this file is a whole-file output whose drift is captured to the inbox, so it holds
+    no secret. See planner.wired_servers for the server map this consumes."""
+    out: dict = {}
+    for key, server in servers.items():
+        if _is_command_server(server):
+            entry = {"command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            entry["transport"] = server.get("transport") or "stdio"
+        else:
+            entry = {"url": server["url"],
+                     "transport": server.get("transport", "streamable-http")}
+        entry["tools"] = flat_tools(server)
+        out[key] = entry
+    return {"mcpServers": out}
 
 
-def antigravity_mcp_config(server: dict, alias: str) -> dict:
-    url = server["url"]
-    return {"mcpServers": {alias: {"url": url, "serverUrl": url}}}
+def claude_code_mcp_config(servers: dict) -> dict:
+    """Claude Code's user-scope `mcpServers` shape (what `claude mcp add-json --scope user`
+    writes into ~/.claude.json), one entry per wired server under its harness entry name
+    (`server["entry"]`). A URL server is `type: http` (`sse` for an SSE server) with its
+    `url` and, when it names any, `headers`; a command server is `type: stdio` with its
+    `command`, `args` and `env`. A server with no `headers` carries no secret at all, so
+    an OAuth server signs in through Claude Code itself."""
+    out: dict = {}
+    for server in servers.values():
+        if _is_command_server(server):
+            entry = {"type": "stdio", "command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            if server.get("env"):
+                entry["env"] = dict(server["env"])
+        else:
+            entry = {"type": "sse" if server.get("transport") == "sse" else "http",
+                     "url": server["url"]}
+            if server.get("headers"):
+                entry["headers"] = dict(server["headers"])
+        out[server["entry"]] = entry
+    return {"mcpServers": out}
 
 
-def claude_desktop_mcp_config(server: dict, alias: str, *, os_name: str) -> dict:
+def antigravity_mcp_config(servers: dict) -> dict:
+    """Antigravity's mcp_config.json: one entry per wired server under its harness entry
+    name — `url` and `serverUrl` (both, as the file has always carried) plus `headers` for a
+    URL server, `command`/`args`/`env` for a command server."""
+    out: dict = {}
+    for server in servers.values():
+        if _is_command_server(server):
+            entry = {"command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            if server.get("env"):
+                entry["env"] = dict(server["env"])
+        else:
+            entry = {"url": server["url"], "serverUrl": server["url"]}
+            if server.get("headers"):
+                entry["headers"] = dict(server["headers"])
+        out[server["entry"]] = entry
+    return {"mcpServers": out}
+
+
+def claude_desktop_mcp_config(servers: dict, *, os_name: str) -> dict:
     """Claude Desktop's claude_desktop_config.json only launches **stdio** child
     processes — it does not consume a remote `url`/`type` entry, and Anthropic's
     Connectors UI rejects non-https URLs, so a LAN server can't be added there either.
@@ -628,31 +681,42 @@ def claude_desktop_mcp_config(server: dict, alias: str, *, os_name: str) -> dict
       • `--allow-http` when the url is plain `http://` — mcp-remote REFUSES a non-https
         URL without it. Not added for https urls (not needed there).
     On Windows `npx` is a `.cmd` shim that Electron's spawn can't resolve directly, so
-    the command is wrapped in `cmd /c`. A native stdio `command` server is passed through.
+    the command is wrapped in `cmd /c`. A server that starts from a local `command` is
+    passed through with its `args` and `env`.
 
-    The bridge package is pinned to an exact version (MCP_REMOTE_SPEC) so a floating
-    tag can't silently pull a compromised publish on launch — see that constant.
+    One entry per wired server under its harness entry name (`server["entry"]`). The bridge
+    package is pinned to an exact version (MCP_REMOTE_SPEC) so a floating tag can't
+    silently pull a compromised publish on launch — see that constant.
     """
-    transport = server.get("transport", "")
-    if transport in ("streamable-http", "sse", "http"):
-        url = server["url"]
-        mode = "sse-only" if transport == "sse" else "http-only"
-        bridge = [MCP_REMOTE_SPEC, url, "--transport", mode]
-        if url.startswith("http://"):           # plain http needs explicit opt-in
-            bridge.append("--allow-http")
-        npx_args = ["-y", *bridge]
-        if os_name == "windows":
-            return {"mcpServers": {alias: {"command": "cmd", "args": ["/c", "npx", *npx_args]}}}
-        return {"mcpServers": {alias: {"command": "npx", "args": npx_args}}}
-    # native stdio server: pass its command/args straight through
-    entry = {"command": server["command"]}
-    if server.get("args"):
-        entry["args"] = server["args"]
-    return {"mcpServers": {alias: entry}}
+    out: dict = {}
+    for server in servers.values():
+        if _is_command_server(server):
+            entry = {"command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            if server.get("env"):
+                entry["env"] = dict(server["env"])
+        else:
+            url = server["url"]
+            mode = "sse-only" if server.get("transport") == "sse" else "http-only"
+            bridge = [MCP_REMOTE_SPEC, url, "--transport", mode]
+            if url.startswith("http://"):           # plain http needs explicit opt-in
+                bridge.append("--allow-http")
+            npx_args = ["-y", *bridge]
+            if os_name == "windows":
+                entry = {"command": "cmd", "args": ["/c", "npx", *npx_args]}
+            else:
+                entry = {"command": "npx", "args": npx_args}
+        out[server["entry"]] = entry
+    return {"mcpServers": out}
 
 
-def antigravity_permission_grants(server: dict, alias: str) -> dict:
-    allow = [f"mcp({alias}/{tool})" for tool in flat_tools(server)]
+def antigravity_permission_grants(servers: dict) -> dict:
+    """One `allow` list of `mcp(<entry>/<tool>)` grants across every wired server, in server
+    order. Only these entries are Mitos's: the merge owns them by prefix and keeps any other
+    grant the user holds."""
+    allow = [f"mcp({server['entry']}/{tool})"
+             for server in servers.values() for tool in flat_tools(server)]
     return {"sidecars": {}, "userSettings": {"globalPermissionGrants": {"allow": allow}}}
 
 
