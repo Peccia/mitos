@@ -40,7 +40,7 @@ servers:
 
 If your MCP server is a document store and you want to use it with the `mitos connect` CLI to populate your project knowledge graphs, you must teach Mitos how to list its documents by adding a **`graph_enum`** block.
 
-The generic `mcp` connector uses this configuration to call the server's listing tool over its `url` (reusing its active OAuth token/credentials) and maps the results into the unified graph schema.
+The generic `mcp` connector uses this configuration to call the server's listing tool over its `url` and maps the results into the unified graph schema. If the server's definition names `headers` with a secret (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`), `mitos connect` sends them, resolved from the machine's `.local/<server>.env`; a missing secret stops the command with an error that names the server and the secret, and a server answering HTTP 400 or more stops it with the status. The secret is never printed and never written to the inbox candidate or the staging file. A server that holds its own credentials (or none) needs no `headers`.
 
 ### JSON-Based Mapping Example
 If your server's listing tool returns structured JSON objects:

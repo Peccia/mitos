@@ -1111,3 +1111,150 @@ def test_connector_for_store_resolves_override_url_from_active_machine():
         assert isinstance(conn, MCPConnector)
         assert conn.endpoint == "http://192.168.1.99:8000/mcp"
 
+
+def _install_requests_stand_in(monkeypatch):
+    """CI installs only build/requirements.txt, which has no `requests`; the MCP connector
+    imports it lazily. When it is not importable, install a `urllib.request` stand-in with the
+    one call the connector makes — `Session().post(url, headers=, json=, timeout=)` returning
+    `status_code`, `headers` and `text` — so `_http_call` runs verbatim against the stub here
+    too (the stdlib runner has no skip status, and a skipped T-12 would read as a pass)."""
+    import json as _json
+    import sys
+    import types
+    import urllib.error
+    import urllib.request
+    try:
+        import requests  # noqa: F401
+        return "requests"
+    except ModuleNotFoundError:
+        pass
+
+    class _Resp:
+        def __init__(self, status, headers, text):
+            self.status_code, self.headers, self.text = status, headers, text
+
+    class _Session:
+        def post(self, url, headers=None, json=None, timeout=None):
+            req = urllib.request.Request(
+                url, data=_json.dumps(json).encode("utf-8"), headers=dict(headers or {}),
+                method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return _Resp(r.status, r.headers, r.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                return _Resp(e.code, e.headers, e.read().decode("utf-8"))
+
+    stand_in = types.ModuleType("requests")
+    stand_in.Session = _Session
+    monkeypatch.setitem(sys.modules, "requests", stand_in)
+    return "urllib stand-in"
+
+
+def test_connect_sends_local_secret_header_and_inbox_holds_none(monkeypatch):
+    """FR-24, CON-6 (T-12): `mitos connect` against a server that refuses requests without its
+    secret header sends the header from the machine's `.local/` file, enumerates the server's
+    documents, and writes no secret into the inbox candidate or the staging file; with no local
+    secret it stops naming the server and the secret, and with no header the 401 is an error."""
+    import http.server
+    import json
+    import threading
+
+    import yaml as _y
+    from agentic import review
+    from agentic.connectors import bootstrap_to_inbox, connector_for_store
+    from agentic.connectors.base import ConnectorError
+    from agentic.connectors.bootstrap import stage_listing
+    from agentic.connectors.mcp import MCPConnector
+
+    way = _install_requests_stand_in(monkeypatch)
+    token = "tok-s3cr3t-42"
+    rows = [{"id": "DOC1", "name": "First doc", "modifiedTime": "2026-06-01",
+             "webViewLink": "http://docs.example/1"},
+            {"id": "DOC2", "name": "Second doc", "modifiedTime": "2026-06-02",
+             "webViewLink": "http://docs.example/2"}]
+    seen: list[str | None] = []
+
+    class Stub(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):       # keep the suite's output quiet
+            pass
+
+        def _reply(self, status, payload=None):
+            body = json.dumps(payload).encode("utf-8") if payload is not None else b""
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            seen.append(self.headers.get("Authorization"))
+            if self.headers.get("Authorization") != f"Bearer {token}":
+                return self._reply(401, {"error": "unauthorized"})
+            if "id" not in req:                              # a notification
+                return self._reply(202)
+            if req.get("method") == "tools/call":
+                result = {"content": [{"type": "text", "text": json.dumps(rows)}]}
+            else:
+                result = {"protocolVersion": "2024-11-05", "capabilities": {},
+                          "serverInfo": {"name": "stub", "version": "1"}}
+            self._reply(200, {"jsonrpc": "2.0", "id": req["id"], "result": result})
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/mcp"
+        enum = {"list_tool": "list_docs", "fields": {
+            "id": "id", "name": "name", "dateModified": "modifiedTime", "webUrl": "webViewLink"}}
+        treg, tmp = _temp_registry()
+        conn_file = tmp / "connections" / "servers.yaml"
+        defs = _y.safe_load(conn_file.read_text(encoding="utf-8"))
+        defs["servers"]["stubsvc"] = {
+            "description": "Stub", "url": url, "headers": {"Authorization": "Bearer ${TOKEN}"},
+            "graph_enum": enum}
+        conn_file.write_text(_y.safe_dump(defs), encoding="utf-8")
+        manifest = tmp / "registry" / "projects" / "example-project.yaml"
+        data = _y.safe_load(manifest.read_text(encoding="utf-8"))
+        data["document_store"] = "stubsvc"
+        manifest.write_text(_y.safe_dump(data), encoding="utf-8")
+        reg2 = loader.load(tmp)
+
+        # no local secret: connect stops, naming the server, the secret and the file
+        try:
+            connector_for_store(reg2, "stubsvc", root=tmp)
+            raise AssertionError("expected ConnectorError for a missing local secret")
+        except ConnectorError as e:
+            assert "stubsvc" in str(e) and "TOKEN" in str(e) and ".local/stubsvc.env" in str(e)
+
+        # a connector with no header: the server's 401 is an error that names it and the status
+        bare = MCPConnector(root=tmp, endpoint=url, enum=enum, server_name="stubsvc")
+        try:
+            bare.list_files()
+            raise AssertionError("expected ConnectorError for the 401")
+        except ConnectorError as e:
+            assert "stubsvc" in str(e) and "401" in str(e) and token not in str(e)
+
+        # with the secret in `.local/`: documents come back, and the header was on every request
+        (tmp / ".local").mkdir()
+        (tmp / ".local" / "stubsvc.env").write_text(f"TOKEN={token}\n", encoding="utf-8")
+        before = len(seen)
+        conn = connector_for_store(reg2, "stubsvc", root=tmp)
+        out = bootstrap_to_inbox(reg2, conn, "example-project", store="stubsvc")
+        assert out["ok"], out
+        cand = next(c for c in review.load_candidates(reg2) if c["id"] == out["id"])
+        assert set(cand["doc_delta"]["added"]) >= {"DOC1", "DOC2"}
+        staged = stage_listing(reg2, conn, "example-project", store="stubsvc")
+        assert staged["ok"] and staged["count"] == 2, staged
+        sent = seen[before:]
+        assert len(sent) >= 4 and all(h == f"Bearer {token}" for h in sent), sent
+        assert (loader.inbox_dir(reg2) / "staging" / "example-project.json").is_file()
+
+        # nothing under the inbox — the candidate, the staging file — holds the token
+        inbox_files = [f for f in loader.inbox_dir(reg2).rglob("*") if f.is_file()]
+        assert len(inbox_files) >= 2
+        for f in inbox_files:
+            assert token not in f.read_bytes().decode("utf-8", "ignore"), f
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert way in ("requests", "urllib stand-in")
