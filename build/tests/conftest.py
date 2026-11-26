@@ -261,7 +261,8 @@ def _temp_registry():
     return loader.load(tmp), tmp
 
 def _mcp_rig(servers: dict, store, *, targets=("claude-code", "antigravity", "claude-app"),
-             checkouts=("example-project",), extra_paths: dict | None = None):
+             checkouts=("example-project",), extra_paths: dict | None = None,
+             claude_code_config: bool = True):
     """A temp registry whose machine `pm` wires MCP `servers` into the harness `targets`.
 
     `servers` (server key -> definition) is written to the overlay's
@@ -289,6 +290,8 @@ def _mcp_rig(servers: dict, store, *, targets=("claude-code", "antigravity", "cl
              **(extra_paths or {})}
     profile = {"name": "pm", "os": _local_os(), "targets": list(targets),
                "document_store": store, "paths": paths}
+    if not claude_code_config:
+        paths.pop("claude_code_config")      # Claude Code falls back to its ~/.claude.json default
     (tmp / "machines" / "pm.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
     for slug in checkouts:
         manifest = tmp / "registry" / "projects" / f"{slug}.yaml"

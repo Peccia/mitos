@@ -16,7 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -93,6 +93,114 @@ def _live_hash(o: Output, dest: Path) -> str:
         return sha256(dest.read_bytes())
 
 
+MERGE_KINDS = ("yaml_merge", "json_merge")
+
+
+def _merge_scope(outputs: list[Output]) -> tuple[dict[str, set], dict[str, set]]:
+    """What the merge outputs in `outputs` own, per deploy path: (keys, prefixes). A path with
+    owned prefixes owns its keys as LISTS those prefixes live in (an allow list), not as
+    entries of their own."""
+    keys: dict[str, set] = {}
+    prefixes: dict[str, set] = {}
+    for o in outputs:
+        if o.kind in MERGE_KINDS:
+            keys.setdefault(o.deploy_path, set()).update(o.owned_keys)
+            prefixes.setdefault(o.deploy_path, set()).update(o.owned_prefixes)
+    return keys, prefixes
+
+
+def _stale_entries(prior: dict, planned_keys: dict[str, set], planned_prefixes: dict[str, set],
+                   held: dict[str, set] | None = None) -> dict[str, dict]:
+    """Merge entries a prior deploy wrote that the plan no longer owns, per path:
+    `{path: {"keys": [...], "prefixes": [...]}}`. A key is an `mcpServers.<entry>` the plan no
+    longer plans; a prefix is a grant prefix (`mcp(<entry>/`) it no longer plans. The list
+    key a prefix lives in is never an entry of its own. `held` names keys/prefixes to treat
+    as still planned (a server left unwired for a missing secret keeps its entries)."""
+    held = held or {}
+    stale: dict[str, dict] = {}
+    for path, entry in prior.items():
+        if entry.get("kind") not in MERGE_KINDS:
+            continue
+        pk = set(entry.get("owned_keys") or [])
+        pp = set(entry.get("owned_prefixes") or [])
+        keep = planned_keys.get(path, set()) | held.get(path, set())
+        keep_p = planned_prefixes.get(path, set()) | held.get(path, set())
+        keys = sorted(pk - keep) if not pp else []
+        prefixes = sorted(pp - keep_p)
+        if keys or prefixes:
+            stale[path] = {"keys": keys, "prefixes": prefixes}
+    return stale
+
+
+def _merge_record(planned: list[Output], prior: dict | None,
+                  pruned_keys: set, pruned_prefixes: set) -> dict | None:
+    """The lock record of a merge path: `{kind, drift_policy, owned_keys, owned_prefixes,
+    sources}`, no content and no hash — the union of every key and prefix a planned output
+    owns and every prior one not pruned in this run. None when it ends empty."""
+    prior = prior or {}
+    prior_keys = set(prior.get("owned_keys") or [])
+    prior_prefixes = set(prior.get("owned_prefixes") or [])
+    keys = set(prior_keys - pruned_keys) if not prior_prefixes else set()
+    prefixes = prior_prefixes - pruned_prefixes
+    for o in planned:
+        keys.update(o.owned_keys)
+        prefixes.update(o.owned_prefixes)
+    if prior_prefixes and prefixes:
+        keys.update(prior_keys)               # the lists those prefixes live in
+    if not keys and not prefixes:
+        return None
+    first = planned[0] if planned else None
+    return {
+        "kind": first.kind if first else prior.get("kind", "json_merge"),
+        "drift_policy": first.drift_policy if first else prior.get("drift_policy", "protect"),
+        "owned_keys": sorted(keys),
+        "owned_prefixes": sorted(prefixes),
+        "sources": list(first.sources) if first else list(prior.get("sources") or []),
+    }
+
+
+def _prune_merge_entries(path: str, keys: list[str], prefixes: list[str],
+                         list_keys: list[str], root: Path | None) -> bool:
+    """Remove ONLY the stale entries of a merge path from its live file: each dotted key's
+    dict entry, and the list elements starting with a stale prefix (the list itself stays).
+    Never unlinks the file and never captures it. False when the file could not be updated
+    (not valid JSON, not writable), so the caller keeps the entries recorded."""
+    tgt = _dest(path, root)
+    if not tgt.exists():
+        return True
+    try:
+        live = json.loads(tgt.read_text(encoding="utf-8"))
+        if not isinstance(live, dict):
+            raise ValueError("top level is not an object")
+    except (ValueError, OSError):
+        print(f"  warn: {path} is not valid JSON — entries left in place; "
+              f"fix or remove them by hand")
+        return False
+    before = json.dumps(live, sort_keys=True)
+    for dotted in keys:
+        parts = dotted.split(".")
+        node = live
+        for k in parts[:-1]:
+            node = node.get(k) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node.pop(parts[-1], None)
+    for dotted in list_keys:
+        parts = dotted.split(".")
+        node = live
+        for k in parts[:-1]:
+            node = node.get(k) if isinstance(node, dict) else None
+        if isinstance(node, dict) and isinstance(node.get(parts[-1]), list):
+            node[parts[-1]] = [e for e in node[parts[-1]]
+                               if not any(str(e).startswith(p) for p in prefixes)]
+    if json.dumps(live, sort_keys=True) != before:
+        try:
+            write_text_atomic(tgt, json.dumps(live, indent=2, ensure_ascii=False) + "\n")
+        except OSError as e:
+            print(f"  warn: could not update {path}: {e} — entries left in place")
+            return False
+    return True
+
+
 def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict) -> dict:
     """Filter out lockfile entries that do not reside under any of the machine's
     currently configured path roots. This cleans up stale entries when a machine's
@@ -117,6 +225,11 @@ def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict
 
     filtered = {}
     for p, entry in prior.items():
+        if entry.get("kind") in MERGE_KINDS:
+            # a merge path (~/.claude.json) is a tool's own file, usually outside every
+            # configured root; its record is what lets removed entries be reported
+            filtered[p] = entry
+            continue
         try:
             p_resolved = expand(p).resolve()
         except Exception:
@@ -496,6 +609,10 @@ class DeployPlan:
     lock: dict
     lock_base: Path
     prior: dict
+    # merge entries (`<path> → <key>`, a grant prefix as `<prefix>*`) a prior deploy wrote that
+    # the plan no longer owns, and the same as data for the prune: {path: {keys, prefixes}}
+    entry_orphans: list[str] = field(default_factory=list)
+    stale_entries: dict = field(default_factory=dict)
 
 
 def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
@@ -520,7 +637,14 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
     # orphans (and never drops the unfiltered outputs' lock entries).
     prior = lockfile.machine_files(lock, machine)
     planned = {o.deploy_path for o in all_outputs}
-    orphans = sorted(p for p in prior if p not in planned)
+    # file orphans: whole files no longer planned. A merge path never is one — only the
+    # entries Mitos wrote into it are, and those are reported (and pruned) key by key.
+    orphans = sorted(p for p in prior
+                     if p not in planned and prior[p].get("kind") not in MERGE_KINDS)
+    planned_keys, planned_prefixes = _merge_scope(all_outputs)
+    stale = _stale_entries(prior, planned_keys, planned_prefixes)
+    entry_orphans = [f"{path} → {key}" for path, s in sorted(stale.items()) for key in s["keys"]]
+    entry_orphans += [f"{path} → {pre}*" for path, s in sorted(stale.items()) for pre in s["prefixes"]]
 
     blocked = [s for s in statuses
                if s.state in ("drift", "conflict") and s.output.drift_policy == "protect"]
@@ -534,7 +658,8 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
               if target is None and lane in ("all", "content") else [])
     return DeployPlan(outputs=outputs, statuses=statuses, orphans=orphans, blocked=blocked,
                       clones=clones, skill_warnings=skill_warnings, lock=lock,
-                      lock_base=lock_base, prior=prior)
+                      lock_base=lock_base, prior=prior, entry_orphans=entry_orphans,
+                      stale_entries=stale)
 
 
 @dataclass
@@ -657,6 +782,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     plan = compute_deploy_plan(reg, machine, root=root, lane=lane, target=target)
     lock, lock_base, prior = plan.lock, plan.lock_base, plan.prior
     outputs, statuses, orphans, blocked = plan.outputs, plan.statuses, plan.orphans, plan.blocked
+    entry_orphans, stale = plan.entry_orphans, plan.stale_entries
     clones, skill_warnings = plan.clones, plan.skill_warnings
     counts: dict[str, int] = {}
     for s in statuses:
@@ -682,12 +808,16 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             else:
                 flag = "  <-- will capture to inbox/, then overwrite"
         print(f"  [{s.state:9}] {s.output.deploy_path}{(' — ' + s.detail) if s.detail else ''}{flag}")
-    if orphans:
-        note = ("will delete; drifted ones captured to inbox/ first" if prune
+    if orphans or entry_orphans:
+        note = ("files will be deleted (drifted ones captured to inbox/ first); merge entries "
+                "are removed key by key, never the file" if prune
                 else "kept on disk — re-run with --prune to delete")
-        print(f"  {len(orphans)} orphan(s) — previously deployed, no longer planned ({note}):")
+        print(f"  {len(orphans) + len(entry_orphans)} orphan(s) — previously deployed, "
+              f"no longer planned ({note}):")
         for p in orphans:
             print(f"  [orphan   ] {p}")
+        for e in entry_orphans:
+            print(f"  [orphan   ] {e}")
     if skill_warnings:
         print(f"  {len(skill_warnings)} skill warning(s):")
         for w in skill_warnings:
@@ -721,10 +851,25 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     captured = 0
     pruned = 0
     pruned_dirs = 0
+    unlinked: list[str] = []
+    pruned_entries: dict[str, tuple[set, set]] = {}     # path -> (keys, prefixes) removed
+    deploying_paths = {o.deploy_path for o in outputs}
     if prune:
         for p in orphans:
             dest = _dest(p, root)
             entry = prior.get(p) or {}
+            sources = entry.get("sources") or []
+            from_connections = any(str(s_).replace("\\", "/").startswith("connections/")
+                                   for s_ in sources)
+            if dest.exists() and entry.get("kind") is None and from_connections:
+                # an MCP config an earlier release wrote whole: its lock entry has no keys, so
+                # it cannot be pruned entry by entry and the file may hold the user's own
+                # entries — drop the record, leave the file, say so
+                print(f"  kept {p}: MCP config written before entry tracking — "
+                      f"remove its entries by hand")
+                files_record.pop(p, None)
+                pruned += 1
+                continue
             if dest.exists():
                 is_binary = p.endswith(".zip")
                 if is_binary:
@@ -734,9 +879,12 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
                         live_hash = sha256(dest.read_text(encoding="utf-8"))
                     except UnicodeDecodeError:
                         live_hash = sha256(dest.read_bytes())
-                if live_hash != entry.get("deployed_hash"):
+                if (live_hash != entry.get("deployed_hash") and entry.get("kind") != "env"
+                        and not from_connections):
                     # the tool edited it since we deployed it — a proposal is a
-                    # proposal, even on a file being retired: capture before delete
+                    # proposal, even on a file being retired: capture before delete.
+                    # Never an env file or a connection file: inbox/ is tracked in git
+                    # and must never hold a value that came from .local/
                     try:
                         fake = Output(target="orphan", kind="text", deploy_path=p,
                                       dist_rel="", content="",
@@ -750,10 +898,35 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
                     except UnicodeDecodeError:
                         print(f"  (binary orphan not captured: {p})")
                 dest.unlink()
+                unlinked.append(p)
                 print(f"  pruned {p}")
             pruned += 1
             files_record.pop(p, None)
-        pruned_dirs = _sweep_empty_dirs(reg, machine, root, list(orphans), deploying)
+        # merge entries: only the stale entries leave their live file — never the file, and
+        # nothing is captured (a config file can hold values that came from .local/)
+        for path, s_ in stale.items():
+            prior_entry = prior.get(path) or {}
+            list_keys = list(prior_entry.get("owned_keys") or []) if s_["prefixes"] else []
+            if prior_entry.get("kind") == "yaml_merge":
+                print(f"  kept {path}: yaml merge entries are removed by hand")
+                continue
+            if not _prune_merge_entries(path, s_["keys"], s_["prefixes"], list_keys, root):
+                continue
+            for k in s_["keys"]:
+                print(f"  pruned entry {k} from {path}")
+            for pre in s_["prefixes"]:
+                print(f"  pruned grants {pre}* from {path}")
+            pruned_entries[path] = (set(s_["keys"]), set(s_["prefixes"]))
+            pruned += len(s_["keys"]) + len(s_["prefixes"])
+            if path not in deploying_paths:
+                rec = _merge_record([], prior_entry, *pruned_entries[path])
+                if rec:
+                    files_record[path] = rec
+                else:
+                    files_record.pop(path, None)
+        pruned_dirs = _sweep_empty_dirs(reg, machine, root, unlinked, deploying)
+    merge_outputs: dict[str, list[Output]] = {}
+    merge_failed: set[str] = set()
     for s in statuses:
         o = s.output
         if s.state in ("drift", "conflict") and o.drift_policy == "protect" and not force:
@@ -774,12 +947,15 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             captured += 1
             captured_paths.append(folder.relative_to(lock_base).as_posix())
             print(f"  captured -> {captured_paths[-1]}")
-        if o.kind in ("yaml_merge", "json_merge"):
+        if o.kind in MERGE_KINDS:
             ok = (_apply_yaml_merge(o, root) if o.kind == "yaml_merge"
-                  else _apply_json_merge(o, root))
+                  else _apply_json_merge(o, root, prior.get(o.deploy_path)))
+            merge_outputs.setdefault(o.deploy_path, []).append(o)
             if ok:
                 written += 1
                 written_paths.append(o.deploy_path)
+            else:
+                merge_failed.add(o.deploy_path)
             continue
         payload = _payload(o)
         if o.kind == "zip":
@@ -796,6 +972,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
         written_paths.append(o.deploy_path)
         h = sha256(payload)
         entry = {
+            "kind": o.kind,
             "source_hash": h, "deployed_hash": h,
             "drift_policy": o.drift_policy, "sources": o.sources,
         }
@@ -804,6 +981,21 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             # back to its partial without any provenance markers in the deployed file
             entry["sections"] = [{"source": s, "text": b} for s, b in o.section_bodies]
         files_record[o.deploy_path] = entry
+    # merge paths are recorded by KEY, never by content or hash: what Mitos owns in a tool's
+    # file is a set of entries, and a removed entry can only be reported if it was recorded.
+    # A merge that could not be applied (an unreadable file) keeps its previous record.
+    for path, planned_here in merge_outputs.items():
+        prior_entry = prior.get(path)
+        if path in merge_failed:
+            if prior_entry:
+                files_record[path] = prior_entry
+            continue
+        pk, pp = pruned_entries.get(path, (set(), set()))
+        rec = _merge_record(planned_here, prior_entry, pk, pp)
+        if rec:
+            files_record[path] = rec
+        else:
+            files_record.pop(path, None)
     lockfile.record(lock, machine, _now(), files_record)
     lockfile.save(lock_base, lock)
     guard.close()   # lockfile saved; the clones below can be slow and touch no shared state
@@ -1204,7 +1396,7 @@ def _find_output(reg: Registry, resolved: Path):
     return None
 
 
-def _apply_json_merge(o: Output, root: Path | None = None) -> bool:
+def _apply_json_merge(o: Output, root: Path | None = None, prior: dict | None = None) -> bool:
     """Splice owned key paths into a tool-owned JSON file, preserving everything else.
 
     With `owned_prefixes` set and an owned LIST value, ownership narrows further: only
@@ -1216,6 +1408,10 @@ def _apply_json_merge(o: Output, root: Path | None = None) -> bool:
     changes nothing, and written through a temp file + `os.replace` — never in place. A
     live file that is not valid JSON is reported and left untouched (False): rewriting it
     would destroy whatever the user was in the middle of editing.
+
+    `prior` is the lock record of this path: an owned entry the live file already holds that
+    no earlier deploy recorded was not written by Mitos (a hand-added server, or one wired
+    before entries were tracked) — the registry wins, and the deploy says so.
     """
     tgt = _dest(o.target_file, root)
     new_doc = json.loads(o.content)
@@ -1243,6 +1439,9 @@ def _apply_json_merge(o: Output, root: Path | None = None) -> bool:
                 node[k] = {}                # absent, null or a scalar: replace with a mapping
             node = node[k]
         leaf = keys[-1]
+        if (not (o.owned_prefixes and isinstance(new_val, list)) and leaf in node
+                and dotted not in set((prior or {}).get("owned_keys") or [])):
+            print(f"  replacing {dotted} in {o.target_file}: not written by Mitos")
         if o.owned_prefixes and isinstance(new_val, list):
             current = node.get(leaf)
             kept = [e for e in (current if isinstance(current, list) else [])

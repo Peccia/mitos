@@ -8,7 +8,7 @@ from pathlib import Path
 
 from conftest import (
     REPO_ROOT, reg, loader, planner, render, classify_output,
-    _inbox, _temp_registry, _doc, _write_graph,
+    _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
 )
@@ -225,11 +225,15 @@ def test_lane_deploy_preserves_other_lanes_lock():
     files2 = lock2["machines"]["example-windows"]["files"]
     for p in content_paths:
         assert files2.get(p) == files[p], f"content lock entry lost: {p}"
-    # the connections lane still ran: its merges re-applied into the sandbox (a merge output
-    # is not recorded in the lock — entry-level lock records are a later milestone)
+    # the connections lane still ran: its merges re-applied into the sandbox and each merge
+    # path keeps a key-only lock record (no content, no hash) naming the entries it owns
     from agentic.io import safe_rel
     for conn in ("~/.claude.json", "~/.gemini/config/mcp_config.json"):
         assert (root / safe_rel(conn)).is_file(), f"connections lane lost {conn}"
+    rec = files2["~/.gemini/config/mcp_config.json"]
+    assert rec["kind"] == "json_merge" and rec["owned_keys"]
+    assert all(k.startswith("mcpServers.") for k in rec["owned_keys"])
+    assert "source_hash" not in rec and "deployed_hash" not in rec
 
 def test_json_merge_preserves_user_entries():
     import json as _json
@@ -1307,3 +1311,167 @@ def test_json_merge_skips_unchanged_and_survives_invalid_json():
     assert bad.read_text(encoding="utf-8") == "{oops"
     assert ".claude.json is not valid JSON" in out.getvalue()
     assert (sandbox / ".deploy-lock.json").is_file()
+
+
+def _two_servers():
+    return {"svc-a": {"description": "A", "url": "http://localhost:9101/mcp",
+                      "tools": {"t": ["a1"]}},
+            "svc-b": {"description": "B", "url": "http://localhost:9102/mcp",
+                      "tools": {"t": ["b1"]}}}
+
+
+def _set_store(tmp, store):
+    """Rewrite the rig machine's `document_store:` and reload the registry."""
+    import yaml as _y
+    f = tmp / "machines" / "pm.yaml"
+    profile = _y.safe_load(f.read_text(encoding="utf-8"))
+    if store is None:
+        profile.pop("document_store", None)
+    else:
+        profile["document_store"] = store
+    f.write_text(_y.safe_dump(profile), encoding="utf-8")
+    return loader.load(tmp)
+
+
+def _deploy_quietly(r, root, **kw):
+    import contextlib
+    import io
+
+    from agentic.commands import cmd_deploy
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = cmd_deploy(r, "pm", dry_run=False, force=False, root=root, **kw)
+    assert rc == 0, out.getvalue()
+    return out.getvalue()
+
+
+def test_mcp_merge_keeps_hand_added_servers_and_reports_orphans():
+    """FR-9, FR-10 (T-4): a deploy over harness configs that hold hand-added servers keeps those
+    servers (an entry under a wired name is replaced, with a notice); removing a wired server
+    reports each of its entries as an orphan, leaves every one in place, and `--prune` removes
+    exactly those entries — never a file, never a capture. The machine has `paths:` and no
+    `claude_code_config` key, so Claude Code uses its ~/.claude.json default."""
+    import json
+    import tempfile
+
+    from agentic import loader as _loader
+    from agentic.commands import compute_deploy_plan
+    from agentic.io import safe_rel
+    r, tmp = _mcp_rig(_two_servers(), ["svc-a", "svc-b"], claude_code_config=False)
+    home = (tmp / "home").as_posix()
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    paths = {"code": "~/.claude.json",
+             "desktop": f"{home}/Claude/claude_desktop_config.json",
+             "mcp": f"{home}/.gemini/config/mcp_config.json",
+             "grants": f"{home}/.gemini/config/config.json"}
+    hand = {"type": "stdio", "command": "by-hand"}
+    seeds = {"code": {"mcpServers": {"hand": hand, "svc-a": {"type": "stdio", "command": "old"}},
+                      "numStartups": 7},
+             "desktop": {"mcpServers": {"hand": hand}, "theme": "dark"},
+             "mcp": {"mcpServers": {"hand": hand}},
+             "grants": {"userSettings": {"globalPermissionGrants": {"allow": ["command(ls)"]}}}}
+    for key, doc in seeds.items():
+        f = root / safe_rel(paths[key])
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(doc), encoding="utf-8")
+
+    def live(key):
+        return json.loads((root / safe_rel(paths[key])).read_text(encoding="utf-8"))
+
+    out = _deploy_quietly(r, root)
+    assert "replacing mcpServers.svc-a in ~/.claude.json: not written by Mitos" in out
+    for key in ("code", "desktop", "mcp"):
+        assert live(key)["mcpServers"]["hand"] == hand, f"{key}: a hand-added server was lost"
+        assert {"svc-a", "svc-b"} <= set(live(key)["mcpServers"])
+    assert live("code")["numStartups"] == 7 and live("desktop")["theme"] == "dark"
+    assert live("code")["mcpServers"]["svc-a"]["url"] == "http://localhost:9101/mcp"
+    assert live("grants")["userSettings"]["globalPermissionGrants"]["allow"] == [
+        "command(ls)", "mcp(svc-a/a1)", "mcp(svc-b/b1)"]
+
+    # drop svc-b: each of its entries is an orphan, and every file still holds it
+    r2 = _set_store(tmp, ["svc-a"])
+    plan = compute_deploy_plan(r2, "pm", root=root)
+    assert plan.orphans == [], plan.orphans
+    assert sorted(plan.entry_orphans) == sorted([
+        f"{paths['code']} → mcpServers.svc-b", f"{paths['desktop']} → mcpServers.svc-b",
+        f"{paths['mcp']} → mcpServers.svc-b", f"{paths['grants']} → mcp(svc-b/*"])
+    out = _deploy_quietly(r2, root)
+    assert out.count("[orphan   ]") == 4 and "mcpServers.svc-b" in out
+    for key in ("code", "desktop", "mcp"):
+        assert "svc-b" in live(key)["mcpServers"], f"{key}: an orphan entry must stay until --prune"
+    assert "mcp(svc-b/b1)" in live("grants")["userSettings"]["globalPermissionGrants"]["allow"]
+
+    # --prune removes exactly those entries
+    _deploy_quietly(r2, root, prune=True)
+    for key in ("code", "desktop", "mcp"):
+        assert "svc-b" not in live(key)["mcpServers"] and "svc-a" in live(key)["mcpServers"]
+        assert live(key)["mcpServers"]["hand"] == hand
+    assert live("grants")["userSettings"]["globalPermissionGrants"]["allow"] == [
+        "command(ls)", "mcp(svc-a/a1)"]
+    inbox = _loader.inbox_dir(r2, root)
+    assert not inbox.exists() or not any(inbox.iterdir()), "prune must capture nothing"
+    assert not compute_deploy_plan(r2, "pm", root=root).entry_orphans
+
+
+def test_merge_orphan_prune_keeps_files_and_leaks_no_secrets():
+    """FR-10 (T-4): when the LAST server leaves, its entries are orphans, a plain deploy keeps
+    them in the lock, and a later `--prune` removes only them: every config file stays with its
+    hand-added entries and the user's own `command(...)` grants, no file lands in the inbox and
+    no folder is removed. A pre-upgrade lock entry (a whole-file MCP config with no keys) is
+    reported, dropped by `--prune`, and its file stays."""
+    import json
+    import tempfile
+
+    from agentic import loader as _loader
+    from agentic.commands import compute_deploy_plan
+    from agentic.io import safe_rel
+    servers = {"svc-a": _two_servers()["svc-a"]}
+    r, tmp = _mcp_rig(servers, "svc-a", claude_code_config=False)
+    home = (tmp / "home").as_posix()
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    cfg = {"code": "~/.claude.json", "mcp": f"{home}/.gemini/config/mcp_config.json",
+           "grants": f"{home}/.gemini/config/config.json"}
+    for key, doc in {"code": {"mcpServers": {"hand": {"type": "stdio", "command": "h"}}},
+                     "mcp": {"mcpServers": {"hand": {"command": "h"}}},
+                     "grants": {"userSettings": {"globalPermissionGrants": {"allow": ["command(ls)"]}}}}.items():
+        f = root / safe_rel(cfg[key])
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(doc), encoding="utf-8")
+    _deploy_quietly(r, root)
+
+    def live(key):
+        return json.loads((root / safe_rel(cfg[key])).read_text(encoding="utf-8"))
+
+    r2 = _set_store(tmp, None)                           # the last server leaves
+    plan = compute_deploy_plan(r2, "pm", root=root)
+    assert plan.orphans == [] and len(plan.entry_orphans) == 4, plan.entry_orphans
+    _deploy_quietly(r2, root)                            # a plain deploy keeps the records
+    assert len(compute_deploy_plan(r2, "pm", root=root).entry_orphans) == 4
+    assert "svc-a" in live("code")["mcpServers"]
+
+    dirs_before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_dir())
+    _deploy_quietly(r2, root, prune=True)
+    for key in ("code", "mcp"):
+        assert live(key)["mcpServers"] == {"hand": live(key)["mcpServers"]["hand"]}
+    assert live("grants")["userSettings"]["globalPermissionGrants"]["allow"] == ["command(ls)"]
+    assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_dir()) == dirs_before
+    inbox = _loader.inbox_dir(r2, root)
+    assert not inbox.exists() or not any(inbox.iterdir())
+    assert not compute_deploy_plan(r2, "pm", root=root).entry_orphans
+
+    # a lock written before entries were tracked: a whole-file MCP config with no keys
+    legacy = f"{home}/.gemini/config/legacy_mcp_config.json"
+    legacy_file = root / safe_rel(legacy)
+    legacy_file.write_text('{"mcpServers": {"hand": {}}}', encoding="utf-8")
+    lock_file = root / ".deploy-lock.json"
+    lock = json.loads(lock_file.read_text(encoding="utf-8"))
+    lock["machines"]["pm"]["files"][legacy] = {
+        "source_hash": "s", "deployed_hash": "d", "drift_policy": "protect",
+        "sources": ["connections/servers.yaml"]}
+    lock_file.write_text(json.dumps(lock), encoding="utf-8")
+    assert compute_deploy_plan(r2, "pm", root=root).orphans == [legacy]
+    out = _deploy_quietly(r2, root, prune=True)
+    assert f"kept {legacy}: MCP config written before entry tracking" in out
+    assert legacy_file.is_file(), "a pre-upgrade MCP config stays on disk"
+    assert legacy not in json.loads(lock_file.read_text(encoding="utf-8"))["machines"]["pm"]["files"]
+    assert not inbox.exists() or not any(inbox.iterdir()), "nothing from connections/ is captured"

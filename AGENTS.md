@@ -67,7 +67,11 @@ and workflows before making structural changes.**
    own: outputs no longer planned (a deselected skill, a retired project) become
    *orphans* — reported on every deploy, kept on disk and in the lockfile — until
    `deploy --prune` deletes them. A drifted orphan is captured to `registry/local/inbox/` before
-   deletion.
+   deletion — except a connection file (an `env` file or an MCP config), which is never captured.
+   A merge into a tool's own config (`~/.claude.json`, Claude Desktop, Antigravity) is tracked
+   by key in the lockfile, so a server removed from a machine's connections reports each of its
+   *entries* as an orphan (`<file> → <key>`) and `--prune` removes only those entries — never the
+   file.
 10. **Boring beats clever.** No frameworks, brokers, or chains until a concrete,
     recurring pain forces one. Weigh any new dependency or abstraction against that bar
     before proposing infrastructure.

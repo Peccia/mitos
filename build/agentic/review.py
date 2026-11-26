@@ -3243,6 +3243,9 @@ def run_deploy_plan(reg: Registry, machine: str) -> dict:
             for s in plan.statuses
         ],
         "orphans": list(plan.orphans),
+        # merge entries a prior deploy wrote into a tool's own config that the plan no longer
+        # owns ("<path> → <key>"): reported here, removed only by `deploy --prune`
+        "entry_orphans": list(plan.entry_orphans),
         "blocked_count": len(plan.blocked),
         "skill_warnings": list(plan.skill_warnings),
         "clones": [{"dest": c.dest,
