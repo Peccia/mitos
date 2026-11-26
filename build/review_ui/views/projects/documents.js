@@ -46,7 +46,7 @@ function buildRegistryPane(container, g, open) {
     onClear: () => { S.registryFilter = ""; renderRegistryRows(g); renderWorkItemCards(g); } });
   search.classList.add("registry-search");
   head.append(search);
-  const addDocBtn = button({ label: "+ Doc", variant: "ghost", title: "Map a document by hand (e.g. a Drive ID that isn't staged)",
+  const addDocBtn = button({ label: "+ Doc", variant: "ghost", title: "Map a document by hand (e.g. a document ID that isn't staged)",
     onClick: () => {
       S.openEditor = { where: "registry", lockId: false, kind: "doc", modal: true,
                      vals: { id: "", name: "", description: "", dateModified: todayISO(), keywords: "", parentId: "",
@@ -295,10 +295,11 @@ function actionsCell(g, r, ctx) {
   const { doc, status } = r;
   const isPending = ctx.pending.has(doc.id);
   const cell = el("div", "ui-table__actions rrow-actions");
-  const openUrl = doc.webUrl || `https://drive.google.com/open?id=${doc.id}`;
-  const openLink = el("a", "staged-link", "Open");
-  openLink.target = "_blank"; openLink.rel = "noopener"; openLink.href = openUrl;
-  cell.append(openLink);
+  if (doc.webUrl) {
+    const openLink = el("a", "staged-link", "Open");
+    openLink.target = "_blank"; openLink.rel = "noopener"; openLink.href = doc.webUrl;
+    cell.append(openLink);
+  }
 
   if (ctx.activeEfforts && ctx.activeEfforts.length > 0 && status !== "remove" && !isPending) {
     const moveF = field({ kind: "select", options: [], ariaLabel: "Move document to" });
@@ -354,7 +355,7 @@ function editorCard() {
     wrap.append(inp); card.append(wrap); inputs[key] = inp;
     return inp;
   };
-  textField("id", "Drive ID", "1AbC…xyz", "text", S.openEditor.lockId);
+  textField("id", "Document ID", "1AbC…xyz", "text", S.openEditor.lockId);
   textField("name", "Title", "Forecast UI Spec");
   textField("description", "Description", "one-line summary");
   textField("dateModified", "Modified", "", "date");
@@ -422,7 +423,7 @@ function editorCard() {
                   type: inputs.type.value.trim(),
                   parentId: inputs.parentId ? inputs.parentId.value : "" };
     if (!doc.id || !doc.name || !doc.dateModified) {
-      toast("Drive ID, Title, and Modified are required."); return;
+      toast("Document ID, Title, and Modified are required."); return;
     }
     if (isImageKind(doc.type) && !doc.description) {
       toast("An image needs a description: it is the only text a harness can match it on.");

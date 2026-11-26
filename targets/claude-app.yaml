@@ -15,7 +15,7 @@
 #    staged zips are protected build artifacts.
 #
 # 2) MCP CONFIG (connections lane) — the account Connectors UI accepts remote servers
-#    by URL but ONLY over https, so a LAN/HTTP server (e.g. gws on 192.168.x.x) cannot
+#    by URL but ONLY over https, so a LAN/HTTP server (e.g. on 192.168.x.x) cannot
 #    be added there. As a Desktop-only workaround Mitos writes claude_desktop_config.json
 #    with an `npx mcp-remote` stdio bridge (a local process that connects out to the
 #    server; https is not required for a local hop). REQUIRES Node.js / npx on the box.

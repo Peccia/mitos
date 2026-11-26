@@ -7,7 +7,7 @@ import yaml
 from pathlib import Path
 
 from conftest import (
-    REPO_ROOT, reg, loader, planner, render, classify_output,
+    REPO_ROOT, TEST_CONNECTION, reg, loader, planner, render, classify_output,
     _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
@@ -173,7 +173,7 @@ def test_classify_resolved_when_live_matches_registry():
     assert sha256(o.content) != "sha256:stale"
 
 def test_env_overlay_merge_semantics():
-    template = (REPO_ROOT / "connections/env/gws.env.example").read_text(encoding="utf-8")
+    template = (TEST_CONNECTION / "env/gws.env.example").read_text(encoding="utf-8")
     merged = render.merge_env(template, "WORKSPACE_MCP_PORT=9999\nNEW_KEY=added\n")
     assert "WORKSPACE_MCP_PORT=9999" in merged          # overlay wins
     assert "WORKSPACE_MCP_PORT=8000" not in merged

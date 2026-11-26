@@ -669,7 +669,7 @@ def _apply_graph_candidate(reg: Registry, meta: dict, payload: str) -> tuple[lis
         by_id = {d.drive_id: d for d in existing.documents} if existing else {}
         removed_docs = [
             {"id": rid, "name": by_id[rid].name, "dateModified": by_id[rid].date_modified,
-             "webUrl": by_id[rid].drive_url}
+             "webUrl": _doc_web_url(reg, slug, by_id[rid])}
             for rid in removals if rid in by_id]
     try:
         merged = _merged_graph(reg, slug, payload, meta.get("removals"),
@@ -2935,6 +2935,22 @@ def rename_watch(reg: Registry, slug: str, pool: str = "", scope_key: str = "",
     return {"ok": True, "staged": load_staged(reg, slug, pool)}
 
 
+def _doc_web_url(reg: Registry, slug: str, doc) -> str:
+    """The link the console opens for a document: its stored URL when it has one, else an
+    open-link built from its id ONLY for a store that declares `graph_enum.query_syntax:
+    google-drive` (the document's own `store` tag, else the project's first `document_store`),
+    else "" — a store that names no link scheme gets no guessed one."""
+    if doc.web_url:
+        return doc.web_url
+    proj = reg.projects.get(slug) or {}
+    stores = loader.document_stores(proj.get("document_store"))
+    store = doc.store or (stores[0] if stores else "")
+    server = ((reg.servers or {}).get("servers") or {}).get(store) or {}
+    if (server.get("graph_enum") or {}).get("query_syntax") == "google-drive":
+        return f"https://drive.google.com/open?id={doc.drive_id}"
+    return ""
+
+
 def graph_index(reg: Registry) -> list[dict]:
     """Every project with its current document mappings — the Projects view's data.
     Projects without a graph yet appear empty (you can still propose their first docs).
@@ -2982,7 +2998,7 @@ def graph_index(reg: Registry) -> list[dict]:
                         for e in (pg.efforts if pg else [])],
             "documents": [{"id": d.drive_id, "name": d.name,
                            "description": d.description, "dateModified": d.date_modified,
-                           "webUrl": d.drive_url, "parentId": _parent_id(d),
+                           "webUrl": _doc_web_url(reg, slug, d), "parentId": _parent_id(d),
                            "keywords": d.keywords, "type": d.doc_type}
                           for d in (pg.documents if pg else [])],
         })

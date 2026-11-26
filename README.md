@@ -19,8 +19,8 @@ Mitos keeps one copy and compiles it into all of them.
 * **Edits find their way home.** When you or a tool improves a deployed file in place, Mitos
   notices, captures the change into a review queue (`inbox/`), and folds it back into the
   registry once you accept it. Nothing is silently overwritten and nothing is silently kept.
-* **Your documents, indexed.** Point Mitos at a project's folder in Google Drive (or any MCP
-  document store — the standard way a tool reaches an outside service) and it builds a map of
+* **Your documents, indexed.** Point Mitos at a project's folder in your document store (any MCP
+  server — the standard way a tool reaches an outside service) and it builds a map of
   what is in there, which every harness then reads as ordinary context.
 
 The registry is your **single source of truth**: the accumulated, compounding asset of *your* agent capabilities. Execution engines are rented — when a better tool ships, you write one adapter, not a migration.
@@ -47,7 +47,7 @@ flowchart TB
     subgraph WS["Your workspace (via connectors)"]
         direction LR
         GM["Gmail"]
-        DR["Drive"]
+        DR["Documents"]
         CA["Calendar"]
         TK["Tasks"]
     end
@@ -146,7 +146,7 @@ build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt
 > touches your own data. To silence the check, set `compiler_sync: false` in your machine
 > profile's `sync:` block.
 
-For indexing documents and setting up external document stores (like Google Workspace), see the **[Knowledge Graph & Connectors Guide](docs/connectors/README.md)**.
+For indexing documents and setting up external document stores (any MCP server), see the **[Knowledge Graph & Connectors Guide](docs/connectors/README.md)**.
 
 
 ## Choosing your setup
@@ -168,20 +168,22 @@ block is derived from whatever you pick. Two combinations ship as copyable templ
 [`example-workstation.yaml`](machines/example-workstation.yaml) (`[claude-code]`) and
 [`example-windows-secondary.yaml`](machines/example-windows-secondary.yaml) (all three).
 
-**Workspace connections are asked for, never assumed.** Init offers the servers defined in
-[`connections/servers.yaml`](connections/servers.yaml) plus **None** (the default), and
-writes `document_store:` only if you name one. That field is the single signal every
-connection-bound output is gated on: without it a machine gets no MCP server spliced into
-its harness config and no connection-bound skill — the shipped `gws` skill declares
-`requires_server: gws` and stays off any box that never wired Google Workspace. `deploy`
-names what it withheld and why. Set up the server first
-([`docs/connectors/`](docs/connectors/)), then add `document_store: gws` to your machine
-profile; both the wiring and the skill appear on the next deploy. See
+**Connections are asked for, never assumed.** Core ships no MCP server. Init lists the
+servers you have defined in `registry/local/connections/servers.yaml` (none on a fresh clone,
+so **None** is the only choice, and the default), and writes `document_store:` only if you
+name one. That field is the single signal every connection-bound output is gated on: without
+it a machine gets no MCP server wired into its harness configs and no connection-bound skill
+(a skill that declares `requires_server:` stays off any box that never wired that server).
+`deploy` names what it withheld and why. Define your server first
+([`docs/connectors/`](docs/connectors/), starting from
+[`connections/servers.example.yaml`](connections/servers.example.yaml)), then add
+`document_store: <server>` to your machine profile; the wiring appears in Claude Code, Claude
+Desktop and Antigravity on the next deploy. See
 [connection-bound skills](docs/authoring-capabilities.md#connection-bound-skills-requires_server).
 
-**Skills are authored once and deployed to the harnesses you choose.** Core skills ship with
-neutral utilities (like `graph-bootstrap`); `gws` stays off until you declare its
-connection. Beyond those, the skills lane is for *your* content: author one at
+**Skills are authored once and deployed to the harnesses you choose.** Core ships one example
+skill (`example-mcp-connection`, project-scoped and bound by no manifest, so it deploys
+nowhere until you bind it); the skills lane is for *your* content: author one at
 `registry/local/skills/<name>/SKILL.md` in your gitignored overlay, or from the console's
 **Skills** tab (`python build/compile.py review` → **+ New skill**), which lands it
 in the same place through the inbox. Set its `targets:` to the harnesses you picked, and
@@ -396,31 +398,33 @@ You map documents into the graph through **one human-gated valve** — a `kind: 
 in `inbox/` that you accept in the console. Building it is **three independent stages**, so the
 document store is set up once and reused, never coupled to scaffolding.
 
-> **First, know your servers.** A "document store" is one of the MCP servers defined in
-> [`connections/servers.yaml`](connections/servers.yaml). Its **name is the top-level key under
-> `servers:`** in that file — the shipped default is `gws`. That exact name is what you put in a
-> project's `document_store:`. (Note: `mitos connectors` lists connector *backends* like `mcp`,
-> not store names — the store names live in `servers.yaml`.)
+> **First, know your servers.** A "document store" is one of the MCP servers you define in
+> `registry/local/connections/servers.yaml` (core ships none;
+> [`connections/servers.example.yaml`](connections/servers.example.yaml) shows every setting).
+> Its **name is the top-level key under `servers:`** in that file. That exact name is what you
+> put in a project's `document_store:`. (Note: `mitos connectors` lists connector *backends*
+> like `mcp`, not store names — the store names live in `servers.yaml`.)
 
-**Stage 1 — create the project and bind its store.** Pass the store up front so it's wired from
-the start (omit `--document-store` and the prompt explains the choice):
+**Stage 1 — define the server and bind the project's store.** Copy the `example-server` entry
+from `connections/servers.example.yaml` into `registry/local/connections/servers.yaml`, rename
+the key (here `my-server`) and fill in its `url` and, for `connect`, its `graph_enum`. Then bind
+the shipped sample project by copying its manifest into your overlay and naming the store:
 
 ```bash
-python build/mitos.py project add apdict --document-store gws
+cp registry/projects/example-project.yaml registry/local/projects/example-project.yaml
 ```
-
-This writes `registry/local/projects/apdict.yaml` containing, among other fields, the line that
-matters here:
 
 ```yaml
-document_store: gws        # the server from connections/servers.yaml that holds this project's docs
+document_store: my-server   # the server from your servers.yaml that holds this project's docs
 ```
 
-Already created the project without a store? **Just edit that one line** in
+For a new project, `python build/mitos.py project add <slug> --document-store my-server` writes
+`registry/local/projects/<slug>.yaml` with that line (omit `--document-store` and the prompt
+explains the choice). Already have a project without a store? **Just edit that one line** in
 `registry/local/projects/<slug>.yaml` (change `none` → a server name). That's the whole binding.
 
 **Multiple stores per project** — `document_store:` also accepts a list when a project's
-graph should draw from more than one server (e.g. `[gws, notion]`); a plain string stays
+graph should draw from more than one server (e.g. `[my-server, other-server]`); a plain string stays
 valid forever, no migration. Each document is tagged with the store that enumerated it
 (omitted for pre-existing documents — they're treated as "the project's sole store"), so
 accepting one store's candidate never touches another's documents. The generated
@@ -430,12 +434,12 @@ server key stays identity everywhere (env files, `urls:`, connection labels).
 
 **Stage 2 — set up the document MCP server, separately.** Deliberately **not** part of `init`:
 you may already run a server, and it may be authless. See [`docs/connectors/`](docs/connectors/)
-— e.g. the [Google Workspace guide](docs/connectors/google-workspace.md).
+for the guides.
 
 **Stage 3 — map the documents.** Now `connect` knows the store from the manifest:
 
 ```bash
-python build/mitos.py connect --project apdict
+python build/mitos.py connect --project example-project
 ```
 
 It enumerates a scoped folder (interactive picker in a terminal, or pass `--folder-id`),
@@ -452,8 +456,7 @@ deps (the deterministic verbs never import them):
 - **Local-file (`local`)** — walks a local directory with `os.walk`; produces `file://` URLs.
   **The default** when no `document_store` is set — no credentials, no server needed.
 - **MCP-backed (`mcp`)** — talks to a document MCP server you already run (per its `graph_enum`
-  mapping in `connections/servers.yaml`), so there's no second OAuth. `query_syntax:
-  google-drive` enables Drive-specific query construction; any other server uses the generic path.
+  mapping in your `servers.yaml`), so there's no second OAuth.
 - **Mock (`mock`)** — in-process demo for tests and dry runs (`--backend mock`).
 
 Nothing writes the graph directly. Inspect any project with
@@ -482,8 +485,7 @@ guide: [docs/operator-console.md](docs/operator-console.md).
 showing only what a machine in your registry would actually deploy — asked of the same
 logic `deploy` uses, so a skill's `targets:` *and* its `requires_server:` connection gate
 both count. On a coding-harness box with no `document_store:` that means you see your own
-skills and nothing else: the shipped `graph-bootstrap`
-targets coding harnesses, and `gws` stays out until you wire its server. Nothing is deleted —
+skills and nothing else: a skill that needs a server stays out until you wire it. Nothing is deleted —
 the **All** chip shows the full registry. A fresh clone with no machine profile yet shows
 everything, so the quick-start browse still works.
 
@@ -514,7 +516,7 @@ Explore our comprehensive guides to mastering Mitos:
 - 💻 **[Operator Console](docs/operator-console.md)** — How to use the local `review` web UI to manage your registry.
 - 🧩 **[Console Components](docs/console-components.md)** — The shared components, design tokens and type roles behind the console's UI.
 - 🛠️ **[Target Setup Guides](docs/README.md#tool--target-setup)** — Detailed configuration and support for Claude Code, Claude Desktop, and Antigravity.
-- 🔌 **[Workspace Connectors](docs/connectors/README.md)** — Connecting Google Workspace and custom MCP servers.
+- 🔌 **[Workspace Connectors](docs/connectors/README.md)** — Connecting your own MCP servers and indexing their documents.
 - 🤝 **[Overlay Synchronization](docs/lan-sync.md)** — How `mitos sync` keeps your fleet in step using Git.
 
 ## Project layout

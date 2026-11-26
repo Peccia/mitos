@@ -35,7 +35,9 @@ def test_deploys_here_scopes_the_console_to_what_a_machine_receives():
     assert "gws" not in unwired and "graph-bootstrap" not in unwired, f"an unwired connection must hide its skill: {unwired}"
     assert "gws" in connected and "graph-bootstrap" in connected, f"wiring the store reveals gws: {connected}"
     assert connected - {"gws", "graph-bootstrap"} == unwired
-    assert not unwired, f"no core skill deploys to a bare coding box: {unwired}"
+    # the only core skill a bare coding box is offered is the project-scoped example, which
+    # deploys only where a project binds it (no shipped manifest does)
+    assert unwired <= {"example-mcp-connection"}, f"unexpected core skill on a bare box: {unwired}"
 
     # nothing is dropped from the payload — the console's "All" chip still reveals them
     assert {s["name"] for s in prompt_index(coding)["skills"]} == set(reg.skills)
@@ -4079,6 +4081,11 @@ _BASELINE_EXCEPTIONS["⮌ Recently used"] = "removed by the owner"
 # The in-view New skill and New agent forms, replaced by a draft entry on the workbench.
 for _label in ("Create agent", "Create skill", "Supporting Files (optional)"):
     _BASELINE_EXCEPTIONS[_label] = "replaced by the workbench draft, which carries the fields"
+# The console says "Document ID" where it said "Drive ID": a document's id is the store's own
+# (FR-13), and nothing in a label names a vendor.
+for _label in ("Drive ID", "Drive ID, Title, and Modified are required.",
+               "Map a document by hand (e.g. a Drive ID that isn't staged)"):
+    _BASELINE_EXCEPTIONS[_label] = "the console names no document store (FR-13)"
 # A prompt never deploys, so the new-prompt form's Targets field is gone.
 _BASELINE_EXCEPTIONS["Targets (optional — leave empty for console-only)"] = (
     "retired with prompt targets (FR-2)")
@@ -4717,9 +4724,9 @@ def test_documents_table_groups_rows_and_edits_in_place():
     assert "if (isDocEditor && !S.openEditor.modal && S.openEditor.vals.id === doc.id) rows.push({ editor: editorCard() });" in doc
     tbl = _ui_file("components/table.js")
     assert "if (r.editor) {" in tbl and "ui-table__editor" in tbl and "const thead = el(\"thead\")" in tbl
-    for field_label in ('textField("id", "Drive ID"', 'textField("name", "Title"', '"Modified"', '"Tags"', '"Type"', '"Parent"'):
+    for field_label in ('textField("id", "Document ID"', 'textField("name", "Title"', '"Modified"', '"Tags"', '"Type"', '"Parent"'):
         assert field_label in doc, field_label
-    assert "Drive ID, Title, and Modified are required." in doc and "An image needs a description" in doc
+    assert "Document ID, Title, and Modified are required." in doc and "An image needs a description" in doc
     # + Doc opens the editor in a modal: nothing is drafted until Apply
     assert 'openEditorModal("New document", () => editorCard())' in doc
 
@@ -5520,3 +5527,51 @@ def test_saved_prompt_draft_is_dropped_so_accepting_it_files_no_second_candidate
     assert "save.disabled = true;" in det
     api = _ui_file("core/api.js")
     assert "if (S.drafts[key] === p.body) { delete S.drafts[key]; delete S.draftBase[key]; continue; }" in api
+
+
+def test_doc_web_url_synthesizes_drive_link_only_for_google_drive_store():
+    """FR-13: the console builds an open-link from a document's id ONLY for a store whose
+    definition declares `graph_enum.query_syntax: google-drive`; a stored URL always wins and
+    any other store gives no link. A multi-store project uses the document's own `store` tag, and
+    the document editor renders its Open link only when it has a URL."""
+    from agentic import graph, review
+    treg, tmp = _temp_registry()
+    stored = graph.Document("S1", "Stored", "d", "2026-01-01", web_url="https://docs.example/s1")
+    bare = graph.Document("B1", "Bare", "d", "2026-01-01")
+    other = graph.Document("O1", "Other", "d", "2026-01-01", store="plain")
+    treg.servers["servers"]["plain"] = {"description": "Plain", "url": "http://localhost:9600/mcp",
+                                        "graph_enum": {"list_tool": "l", "fields": {"id": "id", "name": "name"}}}
+    drive = "https://drive.google.com/open?id=B1"
+    treg.projects["example-project"]["document_store"] = "gws"
+    assert treg.servers["servers"]["gws"]["graph_enum"]["query_syntax"] == "google-drive"
+    assert review._doc_web_url(treg, "example-project", stored) == "https://docs.example/s1"
+    assert review._doc_web_url(treg, "example-project", bare) == drive
+    assert review._doc_web_url(treg, "example-project", other) == "", "the document's own store tag wins"
+    treg.projects["example-project"]["document_store"] = ["gws", "plain"]      # multi-store
+    assert review._doc_web_url(treg, "example-project", bare) == drive, "untagged: the first store"
+    treg.projects["example-project"]["document_store"] = "plain"
+    assert review._doc_web_url(treg, "example-project", bare) == "", "a store with no link scheme"
+    treg.projects["example-project"]["document_store"] = "none"
+    assert review._doc_web_url(treg, "example-project", bare) == ""
+
+    # the graph index (Projects view) and Recovery (a removed document) use the same rule
+    treg.projects["example-project"]["document_store"] = "gws"
+    treg.graphs["example-project"] = graph.ProjectGraph(
+        slug="example-project", name="Example Project", description="", documents=[stored, bare])
+    index = {d["id"]: d["webUrl"] for g in review.graph_index(treg)
+             if g["slug"] == "example-project" for d in g["documents"]}
+    assert index == {"S1": "https://docs.example/s1", "B1": drive}
+    out = review.propose_graph_change(treg, "example-project",
+                                      [{"id": "B1", "name": "Bare", "description": "d",
+                                        "dateModified": "2026-01-01"}], reason="seed")
+    assert out["ok"]
+    assert review.decide(loader.load(tmp), out["id"], "accept", "")["ok"]
+    reg2 = loader.load(tmp)
+    reg2.projects["example-project"]["document_store"] = "gws"
+    rem = review.propose_graph_change(reg2, "example-project", [], removals=["B1"], reason="drop")
+    assert review.decide(loader.load(tmp), rem["id"], "accept", "")["ok"]
+    entry = review.load_dismissed(loader.load(tmp), "example-project")["documents"][0]
+    assert entry["id"] == "B1" and entry["webUrl"] in ("", drive)
+
+    docs_js = _ui_src("views/projects/documents.js")
+    assert "if (doc.webUrl) {" in docs_js and "drive.google.com" not in docs_js

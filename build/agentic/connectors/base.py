@@ -157,4 +157,5 @@ def connector_for_store(reg, store: str, root=None) -> WorkspaceConnector:
         return get_connector(store, root=root)
     raise ConnectorError(
         f"document_store {store!r} has no graph_enum mapping — add a graph_enum: block to "
-        f"it in connections/servers.yaml (see the gws server for the reference shape)")
+        f"it in registry/local/connections/servers.yaml (connections/servers.example.yaml "
+        f"shows the shape)")

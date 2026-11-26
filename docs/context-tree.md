@@ -69,7 +69,7 @@ Every node in a context tree follows a strict header hierarchy (see [`context-tr
    - `## Workflows`: Step-by-step operational playbooks.
    - `## Tools`: Rules for using tools and environment capabilities.
    - `## Skills`: Available skill playbooks.
-   - `## <Connection> (<key>)`: External document stores (Google Workspace, Notion, local documents) and their effort hierarchies.
+   - `## <Connection> (<key>)`: External document stores (an MCP-served workspace, a notes app, local documents) and their effort hierarchies.
 3. **No Header Skips:** Strict `H1` → `H2` → `H3` hierarchy ensures consistent readability across LLM models.
 
 ---

@@ -505,8 +505,8 @@ def test_image_object_canonical_roundtrip():
 
 def test_graph_web_url_round_trip_and_drive_fallback():
     """schema:url is optional; when present it is serialized, loaded, and used as the link.
-    When absent, drive_url falls back to the synthesized Google Drive URL so existing graphs
-    (no url field) still render correctly."""
+    When absent, `drive_url` is "" — a link synthesized from the id depends on the document's
+    store, so the console builds it (`review._doc_web_url`), never the graph model."""
     import json, tempfile
     from pathlib import Path
     from agentic import graph
@@ -533,9 +533,9 @@ def test_graph_web_url_round_trip_and_drive_fallback():
     assert d1.web_url == "https://example.com/spec"
     assert d2.web_url == ""
 
-    # drive_url property: uses web_url when set; synthesizes Drive link as fallback
+    # drive_url property: the stored web_url, or "" — never a guessed link
     assert d1.drive_url == "https://example.com/spec"
-    assert d2.drive_url == "https://drive.google.com/open?id=ID2"
+    assert d2.drive_url == ""
 
     # web_url is preserved in the graph data model but NOT surfaced in the condensed
     # markdown — the document store resolves by ID, so details renders the bare ID, no URL

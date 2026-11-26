@@ -36,7 +36,7 @@ targets:                     # List of compatible tools
   - antigravity
 category: development        # Optional: organizational category (default: general)
 scope: global                # Optional: global (default) | project — see below
-requires_server: gws         # Optional: only deploy where this connection exists — see below
+requires_server: my-server  # Optional: only deploy where this connection exists — see below
 ---
 
 # Instructions
@@ -72,15 +72,15 @@ not leaked anywhere — it is a file on disk until someone chooses it. That has 
 
 ### Connection-bound skills: `requires_server:`
 
-Some skills are nothing but instructions for one MCP server's tools — the shipped `gws`
-skill is a page of workflows for the `gws` Google Workspace server. On a machine where
+Some skills are nothing but instructions for one MCP server's tools — a skill you write
+as a page of workflows for your `my-server` document store. On a machine where
 that server was never set up, deploying it is worse than useless: the agent is told to
 route every document request through tools it cannot call.
 
 Declare the dependency and the skill self-limits:
 
 ```yaml
-requires_server: gws         # a server key from connections/servers.yaml
+requires_server: my-server  # a server key from your connections/servers.yaml
 ```
 
 It then deploys **only** to machines that declare that server in their profile's
@@ -90,7 +90,7 @@ name. A machine that omits `document_store:` (as every shipped
 all, and `deploy` says so:
 
 ```
-[warn] skill 'gws' targets 'claude-code' but requires the 'gws' connection,
+[warn] skill 'my-skill' targets 'claude-code' but requires the 'my-server' connection,
        which machines/dev-box.yaml does not declare (document_store:) — not deployed
 ```
 
@@ -165,7 +165,7 @@ The file begins with YAML frontmatter containing `name` and `description`, with 
 name: researcher
 description: "Researches questions across code, documentation, and web"
 goal: "Provide thorough, factual research summaries with citations"
-skills: [gws]
+skills: [changelog]
 claude-code:
   tools: [view_file, run_command]
   model: sonnet

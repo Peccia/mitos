@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from conftest import (
-    REPO_ROOT, reg, loader, planner, render, classify_output,
+    REPO_ROOT, TEST_CONNECTION, reg, loader, planner, render, classify_output,
     _inbox, _temp_registry, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
@@ -47,10 +47,10 @@ def test_core_registry_integrity():
                 f"server {name!r} machine-url for {machine_name!r}: "
                 f"got {override_url!r} — LAN overrides belong in registry/local/")
 
-    # 2. gws.hosted_on must be empty in core — no machine hardcoded to host a server.
-    assert core_reg.servers["servers"]["gws"]["hosted_on"] == [], (
-        "gws.hosted_on must be empty in the core registry; "
-        "set it in your machine profile under registry/local/")
+    # 2. core ships no MCP server at all — so none can be hosted by a machine hardcoded into
+    #    the core. Servers are defined in registry/local/connections/servers.yaml.
+    assert not (core_reg.servers.get("servers") or {}), (
+        "core must ship no default server; define yours in registry/local/connections/servers.yaml")
 
     # 3. No machine may have a sync hub in the public core.
     #    sync.git.hub routes private overlay data to an external repo — if set in the
@@ -99,16 +99,16 @@ def test_inbox_dir_resolves_under_overlay_not_repo_root():
     assert inbox_dir(treg) == _inbox(treg.root)
 
 def test_env_planned_only_for_hosting_machines():
-    # the neutral public core hosts gws nowhere (hosted_on is empty) — a user sets which
-    # machine runs it in their overlay. With no host, no env output is planned anywhere.
-    # Use a clean temp copy without local overlay or _temp_registry()'s hosted_on patch.
+    # the neutral public core ships no server, so no machine hosts one — a user defines one and
+    # sets which machine runs it in their overlay. With no host, no env output is planned
+    # anywhere. Use a clean temp copy without local overlay or _temp_registry()'s test double.
     import tempfile, shutil
     tmp = Path(tempfile.mkdtemp(prefix="ae-env-"))
     for d in ("registry", "connections", "targets", "machines"):
         ignore = shutil.ignore_patterns("local") if d == "registry" else None
         shutil.copytree(REPO_ROOT / d, tmp / d, ignore=ignore)
     core_reg = loader.load(tmp)
-    assert core_reg.servers["servers"]["gws"]["hosted_on"] == []
+    assert core_reg.servers["servers"] == {}
     for machine in ("example-windows", "example-linux"):
         assert not [o for o in planner.plan_machine(core_reg, machine) if o.kind == "env"]
 
@@ -116,7 +116,7 @@ def test_materialize_env_merges_overlay():
     from dataclasses import replace as _replace
 
     from agentic.commands import _materialize_env
-    tmpl = (REPO_ROOT / "connections/env/gws.env.example").read_text(encoding="utf-8")
+    tmpl = (TEST_CONNECTION / "env/gws.env.example").read_text(encoding="utf-8")
     base = planner.Output(target="env", kind="env", deploy_path="~/x/.env",
                           dist_rel="env/x.env", content=tmpl, drift_policy="protect",
                           lane="connections")
@@ -162,6 +162,7 @@ def test_per_machine_server_url():
     # Use a temp registry (no registry/local/) so a user's LAN overlay doesn't bleed in.
     treg, _ = _temp_registry()
     assert treg.servers["servers"]["gws"]["urls"] == {}
+    treg.machines["example-windows"]["document_store"] = "gws"    # the shipped example wires none
     win = planner.plan_machine(treg, "example-windows")
     mcp_cfg = next(o for o in win if o.deploy_path.endswith("mcp_config.json"))
     assert "http://localhost:8000/mcp" in mcp_cfg.content

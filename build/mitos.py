@@ -150,7 +150,7 @@ def _init_scaffold_fresh(initmod, has_local: bool) -> int:
 
     if store and store != "mock":
         print(f"\nNext: stand up the {store} MCP server (see docs/connectors/), point the "
-              f"`{store}` entry in connections/servers.yaml at it, then run "
+              f"`{store}` entry in registry/local/connections/servers.yaml at it, then run "
               f"`python build/mitos.py connect --project <slug>`.")
     else:
         print("\nAdd your own skills:")
@@ -204,6 +204,10 @@ def _ask_document_store(initmod) -> str | None:
     print("  [0] None — skip for now (recommended if the server isn't running yet)")
     for i, name in enumerate(servers, 1):
         print(f"  [{i}] {name}")
+    if not servers:
+        print("  No MCP server is defined yet: define yours in "
+              "registry/local/connections/servers.yaml and name it in this machine's "
+              "`document_store:` later — see docs/connectors/custom-servers.md.")
     print("  Nothing connection-bound deploys without one: no MCP wiring is spliced into "
           "your harness configs, and any skill declaring `requires_server:` stays off this "
           "box. You can add it to the machine profile later and re-deploy.")
@@ -453,8 +457,13 @@ def _explain_missing_store(reg, slug: str) -> int:
           file=e)
     print("A 'document store' is the MCP server that holds this project's files. The servers",
           file=e)
-    print("Mitos knows about (defined in connections/servers.yaml) are:", file=e)
-    print(f"    {', '.join(servers) or '(none defined yet)'}\n", file=e)
+    print("Mitos knows about (defined in registry/local/connections/servers.yaml) are:", file=e)
+    if servers:
+        print(f"    {', '.join(servers)}\n", file=e)
+    else:
+        print("    (none defined yet) — copy connections/servers.example.yaml into "
+              "registry/local/connections/servers.yaml and follow "
+              "docs/connectors/custom-servers.md.\n", file=e)
     print(f"Step 1 — open this project's manifest:", file=e)
     print(f"    {rel}", file=e)
     print(f"Step 2 — add this line (pick the server that holds the docs):", file=e)

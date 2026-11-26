@@ -1032,14 +1032,14 @@ def test_project_agents_md_includes_graph_index_and_emits_details():
     assert "## Example Project — Documents" in pa.content
     # titles-only index (no Drive URL or raw ID in index)
     assert "https://drive.google.com/open?id=" not in pa.content
-    assert "`EXAMPLE_DRIVE_ID" not in pa.content
+    assert "`EXAMPLE_DOC_ID" not in pa.content
 
     # AGENTS_DETAILS.md must be emitted alongside
     details = [o for o in outputs if "Example Project" in o.deploy_path
                and o.deploy_path.endswith(graphmod.DETAILS_FILENAME)]
     assert len(details) == 1, "AGENTS_DETAILS.md must be emitted for projects with a graph"
     det = details[0]
-    assert "EXAMPLE_DRIVE_ID_1" in det.content   # raw ID in details (condensed, inline)
+    assert "EXAMPLE_DOC_ID_1" in det.content   # raw ID in details (condensed, inline)
     assert "https://drive.google.com/open?id=" not in det.content  # no URL — resolved by ID
     assert det.drift_policy == "generated"
 
@@ -2949,3 +2949,131 @@ def test_desktop_bridge_header_form_on_windows_and_posix():
     # no header, no env: an OAuth server stays a bare bridge
     assert "env" not in claude_desktop_mcp_config(
         _wired({"url": "https://x/mcp"}, "e"), os_name="linux")["mcpServers"]["e"]
+
+
+def _vendor_hits(text: str) -> list[str]:
+    """Whole-word `google` or `gws` in any case, or a capitalised whole-word `Drive`."""
+    import re
+    return sorted({m.group(0) for m in re.finditer(r"\b(?:google|gws)\b|\bDrive\b", text, re.I)
+                   if m.group(0).lower() in ("google", "gws") or m.group(0) == "Drive"})
+
+
+def _core_copy_without_overlay():
+    """A temp copy of the shipped core (no overlay, no test double): what a fresh clone is."""
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="ae-fresh-"))
+    for d in ("registry", "connections", "targets", "machines"):
+        ignore = shutil.ignore_patterns("local") if d == "registry" else None
+        shutil.copytree(REPO_ROOT / d, tmp / d, ignore=ignore)
+    return tmp
+
+
+def test_fresh_clone_with_user_server_mentions_no_google(monkeypatch):
+    """FR-12, FR-13 (T-5): on a fresh clone `init` offers no named server — None alone, naming the
+    connection guide — and with one user-defined server as the machine's only connection, the
+    machine profile `init` writes, every file a sandbox deploy writes, the console's state and the
+    console's labels and links name no whole-word `google` or `gws` and no capitalised `Drive`."""
+    import contextlib
+    import importlib
+    import io
+    import json
+    import tempfile
+
+    from agentic import init as initmod
+    from agentic import review
+    from agentic.commands import _local_os, cmd_deploy
+    tmp = _core_copy_without_overlay()
+    sys.path.insert(0, str(REPO_ROOT / "build"))
+    mitos = importlib.import_module("mitos")
+    monkeypatch.setattr(mitos, "REPO_ROOT", tmp)
+    monkeypatch.setattr(mitos, "_ask", lambda prompt="": "")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert mitos._ask_document_store(initmod) is None
+    asked = out.getvalue()
+    assert "[0] None" in asked and "[1]" not in asked, asked
+    assert "docs/connectors/custom-servers.md" in asked
+
+    # one user-defined server, the machine's only connection
+    conn = tmp / "registry" / "local" / "connections"
+    conn.mkdir(parents=True, exist_ok=True)
+    (conn / "servers.yaml").write_text(
+        "servers:\n  my-server:\n    description: My server — the documents I keep.\n"
+        "    url: http://localhost:9500/mcp\n    tools:\n      docs: [read_doc]\n", encoding="utf-8")
+    initmod.scaffold_machine(tmp, name="box", os_name=_local_os(),
+                             targets=["claude-code", "antigravity", "claude-app"],
+                             document_store="my-server")
+    profile_file = tmp / "registry" / "local" / "machines" / "box.yaml"
+    profile = profile_file.read_text(encoding="utf-8")
+    home = (tmp / "home").as_posix()
+    profile_file.write_text(profile + f'  claude_desktop_config: "{home}/Claude/claude_desktop_config.json"\n'
+                            f'  claude_code_config: "{home}/.claude.json"\n', encoding="utf-8")
+    r = loader.load(tmp)
+    texts = {"init machine profile": profile}
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert cmd_deploy(r, "box", dry_run=False, force=False, root=root) == 0
+    for f in root.rglob("*"):
+        if f.is_file() and f.name != ".deploy-lock.json":
+            texts[f"deployed {f.relative_to(root).as_posix()}"] = f.read_bytes().decode("utf-8", "ignore")
+    texts["console state"] = json.dumps(review.state(r), ensure_ascii=False)
+    ui = REPO_ROOT / "build" / "review_ui"
+    texts["console labels and links"] = "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted(ui.rglob("*"))
+        if p.suffix in (".js", ".html") and ".min." not in p.name and p.name != "marked.min.js")
+    assert any(k.startswith("deployed ") for k in texts) and len(texts) > 5
+    leaks = {k: _vendor_hits(v) for k, v in texts.items() if _vendor_hits(v)}
+    assert not leaks, f"a store-neutral setup must name no vendor: {leaks}"
+
+
+def test_example_skill_walkthrough_wires_copied_example_server():
+    """FR-15, FR-18 (T-10): following the example skill — copy the shipped example entry into the
+    overlay, fill in the address, name it in a machine's `document_store:` — wires the server into
+    all three harnesses; every setting the example file teaches is present with a comment; and
+    neither the example skill nor the example server appears in any shipped example machine's plan."""
+    import json
+    import re
+    import tempfile
+
+    import yaml as _y
+    from agentic.commands import cmd_deploy
+    from agentic.io import safe_rel
+    text = (REPO_ROOT / "connections" / "servers.example.yaml").read_text(encoding="utf-8")
+    entry = _y.safe_load(text)["servers"]["example-server"]
+    for setting in ("transport", "url", "urls", "hosted_on", "returns_container",
+                    "exclude_folders", "tools", "description"):
+        assert setting in entry, f"the example entry must carry `{setting}`"
+    lines = text.splitlines()
+    for setting in ("command", "args", "env", "alias", "headers", "env_local", "env_template",
+                    "graph_enum", "repo", "urls", "tools", "url"):
+        idx = [i for i, l in enumerate(lines) if re.match(rf"\s*#?\s*{setting}:", l)]
+        assert idx, f"the example file never shows `{setting}`"
+        i = idx[0]
+        assert "#" in lines[i].split(f"{setting}:", 1)[1] or lines[i - 1].lstrip().startswith("#"), (
+            f"`{setting}` is shown without a comment on what it controls")
+    assert "${EXAMPLE_API_TOKEN}" in text and "OAuth" in text      # the secret form and the OAuth note
+
+    copied = dict(entry, url="http://localhost:9400/mcp")           # "fill url" as the skill says
+    r, tmp = _mcp_rig({"my-server": copied}, "my-server")           # compiles first time
+    home = (tmp / "home").as_posix()
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    from contextlib import redirect_stdout
+    import io
+    with redirect_stdout(io.StringIO()):
+        assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+    for path in (f"{home}/.claude.json", f"{home}/Claude/claude_desktop_config.json",
+                 f"{home}/.gemini/config/mcp_config.json"):
+        servers = json.loads((root / safe_rel(path)).read_text(encoding="utf-8"))["mcpServers"]
+        assert "my-server" in servers, f"{path} does not list the copied server"
+    # the shipped entry as it stands also loads (nothing in it is refused)
+    _mcp_rig({"example-server": entry}, "example-server")
+
+    core = loader.load(REPO_ROOT, ignore_local=True)
+    skill = core.skills["example-mcp-connection"]
+    assert skill.scope == "project" and not any(p.get("skills") for p in core.projects.values()
+                                                if "example-mcp-connection" in (p.get("skills") or []))
+    for name in sorted(core.machines):
+        for o in planner.plan_machine(core, name):
+            blob = o.deploy_path + "\n" + (o.content if isinstance(o.content, str) else "")
+            assert "example-mcp-connection" not in blob and "example-server" not in blob, (name, o.deploy_path)

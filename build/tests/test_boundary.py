@@ -124,3 +124,55 @@ def test_console_source_scan_no_retired_lanes():
     assert "hasMitosAgent" not in src, "the console must not contain hasMitosAgent flag predicate"
     assert "+ ORG" not in src, "the console must not contain + ORG"
     assert "deliverables" not in src.lower(), "the console must not contain deliverables group"
+
+
+def test_core_docs_and_examples_stay_store_neutral():
+    """FR-14, FR-16, FR-17: the shipped core names no particular document store. The core
+    registry loads neither removed connection skill; over the tracked docs, install notes and
+    shipped examples (everything but the one connector guide) no line holds a whole-word `google`
+    or `gws` in any case or a capitalised whole-word `Drive`; the README's walkthrough runs on the
+    shipped example project."""
+    import re
+    import subprocess
+
+    from agentic import loader
+
+    core = loader.load(REPO_ROOT, ignore_local=True)
+    assert "gws" not in core.skills and "graph-bootstrap" not in core.skills
+    assert not (core.servers.get("servers") or {}), "core ships no default MCP server"
+
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True,
+                             text=True, check=True).stdout.split("\0")
+    exact = {"README.md", "CONTRIBUTING.md", "AGENTS.md", "registry/README.md",
+             "build/requirements.txt", "pyproject.toml"}
+    prefixes = ("docs/", "machines/", "targets/", "connections/", "registry/projects/",
+                "registry/prompts/", "registry/graph/", "registry/skills/", "registry/context/")
+    guide = "docs/connectors/google-workspace.md"
+    pattern = re.compile(r"\b(?:google|gws)\b", re.IGNORECASE)
+    drive = re.compile(r"\bDrive\b")
+    offenders = []
+    for rel in filter(None, tracked):
+        if rel == guide or not (rel in exact or rel.startswith(prefixes)):
+            continue
+        p = REPO_ROOT / rel
+        if not p.is_file():
+            continue
+        try:
+            text = p.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if pattern.search(line) or drive.search(line):
+                offenders.append(f"{rel}:{n}: {line.strip()[:100]}")
+    assert not offenders, f"{len(offenders)} store-specific mention(s) outside the guide:\n" + "\n".join(offenders[:40])
+
+    # nothing outside the guide links it by its filename
+    linkers = [rel for rel in filter(None, tracked)
+               if rel not in (guide, "CHANGELOG.md") and (REPO_ROOT / rel).is_file()
+               and rel.endswith((".md", ".yaml", ".yml", ".py", ".txt"))
+               and "google-workspace.md" in (REPO_ROOT / rel).read_text(encoding="utf-8", errors="ignore")
+               and not rel.startswith("build/tests/")]
+    assert not linkers, f"the connector guide is linked by filename from: {linkers}"
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "apdict" not in readme.lower() and "example-project" in readme

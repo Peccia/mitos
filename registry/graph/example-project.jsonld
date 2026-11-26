@@ -19,9 +19,9 @@
       }
     },
     {
-      "@id": "http://peccia.net/document/EXAMPLE_DRIVE_ID_1",
+      "@id": "http://peccia.net/document/EXAMPLE_DOC_ID_1",
       "@type": "DigitalDocument",
-      "identifier": "EXAMPLE_DRIVE_ID_1",
+      "identifier": "EXAMPLE_DOC_ID_1",
       "name": "Project Brief",
       "description": "The one-page brief describing this example project.",
       "dateModified": "2026-06-20",
@@ -30,9 +30,9 @@
       }
     },
     {
-      "@id": "http://peccia.net/document/EXAMPLE_DRIVE_ID_2",
+      "@id": "http://peccia.net/document/EXAMPLE_DOC_ID_2",
       "@type": "DigitalDocument",
-      "identifier": "EXAMPLE_DRIVE_ID_2",
+      "identifier": "EXAMPLE_DOC_ID_2",
       "name": "Requirements Doc",
       "description": "Working requirements and open questions for the example project.",
       "dateModified": "2026-06-18",

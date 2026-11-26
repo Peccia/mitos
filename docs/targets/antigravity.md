@@ -1,7 +1,7 @@
 # Mitos Target Guide: Antigravity
 
 This guide describes how to configure and deploy Mitos registry assets for **Antigravity**,
-Google's agentic IDE + CLI (`target: antigravity`) — the successor to Gemini CLI, which retires
+the agentic IDE + CLI (`target: antigravity`) — the successor to Gemini CLI, which retires
 2026-06-18. One target key covers both the Antigravity IDE and Antigravity CLI; there is no
 separate `gemini` target.
 

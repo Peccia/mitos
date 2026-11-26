@@ -5,7 +5,7 @@
 # virtual "departments" (product, design, marketing, etc.) to flesh out final scope
 # before anything is built. The durable asset here is the captured department PERSONAS
 # / session prompts (registry/skills targeting antigravity), used for one-off sessions
-# until these tools mature enough to automate. Google is iterating fast on this layer,
+# until these tools mature enough to automate. The vendor is iterating fast on this layer,
 # so the MCP tool-permission surface below is treated as BEST-EFFORT and volatile —
 # not something to over-pin.
 #

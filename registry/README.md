@@ -160,7 +160,7 @@ repo: "git@github.com:you/acme.git"   # optional; a single URL or a list of URLs
 #   - "git@github.com:you/frontend.git"
 #   - "git@github.com:you/backend.git"
 # Basenames within a project must be unique — two repos with the same name fail compile.
-document_store: gws           # optional; an MCP server from connections/servers.yaml, or `none`
+document_store: example-server   # optional; an MCP server from your servers.yaml, or `none`
 local_path:
   windows-main: acme          # per-machine checkout dir (relative → under that machine's projects_root)
   linux-box: ~/code/acme      # absolute (~, /, or D:/…) passes through unchanged
@@ -207,7 +207,7 @@ but each box deploys only its own with `deploy --machine <name>`.
 name: windows-main            # unique; this is the `deploy --machine` target
 os: windows                   # windows | linux | macos — deploy REFUSES on a host whose OS differs
 targets: [claude-code, antigravity, claude-app, context-tree]   # which adapters emit here
-document_store: gws           # optional — the connection(s) THIS box has; gates all MCP wiring
+document_store: example-server   # optional — the connection(s) THIS box has; gates all MCP wiring
 paths:
   projects_root: "C:/Projects"          # base for relative project local_paths
   context_root: "C:/Mitos"              # where the context tree (Projects/ roster + project nodes) lands
@@ -216,7 +216,7 @@ paths:
   claude_skills_staging: "~/ClaudeSkills"   # where skill .zip bundles are staged for manual upload
   claude_code_skills: "~/.claude/skills"
   claude_code_agents: "~/.claude/agents"
-  gws_env: ".local/gws.env"             # <server>_env → where a merged MCP env file is written
+  example-server_env: ".local/example-server.env"   # <server>_env → where a merged MCP env file is written
 sync:                                   # optional — consumed only by `mitos sync`, never the compiler
   backend: git                          # git is the only backend (may be omitted)
   git:
@@ -251,7 +251,7 @@ sync:                                   # optional — consumed only by `mitos s
 | `claude_skills_staging` | claude-app | Where skill `.zip` bundles are staged for **manual** upload to claude.ai (Customize > Skills; syncs to web + Desktop). claude-app has no project-scoped surface — it ignores a skill's `scope` and always stages every skill it targets. |
 | `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set it to wire the MCP servers the machine names in `document_store:` into Desktop — every server, not one (the https-only Connectors UI can't add a LAN/HTTP server). A URL server gets an `npx mcp-remote` bridge — **requires Node.js/npx**; a command server is written as its command. Only `mcpServers.<entry>` is Mitos's; a server you added by hand is kept. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
 | `claude_code_config` | claude-code | Where Claude Code's user-scope config lives. Optional: the default is `~/.claude.json`. Mitos merges every server the machine names in `document_store:` into its `mcpServers` once per machine (so every project opened there lists them, and no checkout gains an `.mcp.json`), owning only `mcpServers.<entry>`. Restart open Claude Code sessions after a connections deploy. |
-| `<server>_env` | deploy (connections lane) | Destination for a merged MCP env file, e.g. `gws_env: ".local/gws.env"`. Secrets are merged in here at deploy time, never committed. |
+| `<server>_env` | deploy (connections lane) | Destination for a merged MCP env file, e.g. `example-server_env: ".local/example-server.env"`. Secrets are merged in here at deploy time, never committed. |
 
 #### Workstation vs Context-tree: two claude-code deploy modes
 
@@ -274,40 +274,40 @@ The context partial's `audience` does **not** need to include `claude-code` — 
 ### MCP server definitions — `connections/servers.yaml`
 
 Servers are external **tools**, not registry content, so they live in `connections/` on their own
-deploy lane — but the overlay can still override or add servers via
-`registry/local/connections/servers.yaml` (per-server last-layer-wins), which is why this file
-appears in the overlay map above. The canonical contract for each server's env/credentials/transport
-is its **upstream repo** (the `repo:` field) — consult that upstream README before adding keys; don't
-invent them.
+deploy lane. **Core ships none**: you define yours in `registry/local/connections/servers.yaml` (the
+overlay, which is why this file appears in the overlay map above), starting from
+[`connections/servers.example.yaml`](../connections/servers.example.yaml), which shows every setting.
+The canonical contract for each server's env/credentials/transport is its **upstream repo** (the
+`repo:` field) — consult that upstream README before adding keys; don't invent them.
 
 ```yaml
 servers:
-  gws:                                   # the server key — referenced by a project's document_store
-    description: Google Workspace suite — source of truth for user data.
-    repo: https://github.com/taylorwilsdon/google_workspace_mcp   # upstream config contract
-    setup_docs: docs/connectors/google-workspace.md
+  example-server:                        # the server key — referenced by a project's document_store
+    description: Example server — a document store.
+    repo: https://example.test/org/example-mcp-server   # upstream config contract
+    setup_docs: docs/connectors/custom-servers.md
     transport: streamable-http
-    url: http://localhost:8000/mcp       # default endpoint
+    url: http://localhost:9100/mcp       # default endpoint
     urls:                                # optional per-machine overrides (e.g. reach it over the LAN)
-      linux-box: http://192.168.1.20:8000/mcp
+      linux-box: http://192.168.1.20:9100/mcp
     hosted_on: [linux-box]               # machines that actually run this server (must exist)
-    env_template: connections/env/gws.env.example   # tracked template
-    env_local: .local/gws.env            # merged real values (gitignored)
+    env_template: connections/env/example-server.env.example   # optional tracked template
+    env_local: .local/example-server.env # the secrets file (gitignored)
     graph_enum:                          # optional: lets the generic `mcp` connector enumerate docs
-      list_tool: search_drive_files      # required when graph_enum is present
+      list_tool: list_documents          # required when graph_enum is present
       query_arg: query                   # the tool arg that carries a folder/name scope
       fields:                            # map the tool's fields → the lean graph shape
         id: id                           # `id` and `name` are required
         name: name
         dateModified: modifiedTime
-        webUrl: webViewLink
+        webUrl: url
     tools:                               # categorized inventory of the server's MCP tools
-      drive: [search_drive_files, get_drive_file_content, …]
+      documents: [list_documents, read_document, …]
 ```
 
 | Field | Required | What it does / how it's validated |
 |---|---|---|
-| *(server key)* | **yes** | The map key (e.g. `gws`) is the server's name — what a project's `document_store` points at. |
+| *(server key)* | **yes** | The map key (e.g. `example-server`) is the server's name — what a project's `document_store` points at. |
 | `repo` | recommended | Upstream project that **defines the config contract**. The source of truth for which env vars and credential files exist. |
 | `setup_docs` | recommended | Path to the connector's setup guide under `docs/connectors/`. |
 | `transport`, `url` | recommended | How the server speaks and its default endpoint. A server is reached by `url` **or** started from a `command` — exactly one of the two is required. |

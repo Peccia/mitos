@@ -33,7 +33,6 @@ Guides for configuring Mitos to deploy custom context and skills into specific A
 How to index your workspace documents into the Mitos knowledge graph so your agents can find the source of truth:
 
 - **[Connectors and document stores overview](connectors/README.md)** — Core connector stages, recursive scopes, and the unassigned staging pool.
-- **[Google Workspace connector](connectors/google-workspace.md)** — Step-by-step OAuth and Docker guide to run the Google Workspace MCP server.
 - **[Custom MCP servers](connectors/custom-servers.md)** — How to write custom `graph_enum` specifications to index arbitrary document stores.
 
 ---

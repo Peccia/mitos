@@ -20,6 +20,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prompts are console-only. A prompt has no targets and no deployment: it is used from the console's Prompt Library, and no deploy writes a prompt into any harness. The `claude-code` target's `prompts:` lane and the `.claude/commands/` slash commands it wrote are gone; `registry/prompts/example-prompt.md` and [docs/authoring-capabilities.md](docs/authoring-capabilities.md) describe a prompt without targets. The console's prompt forms (**+ New prompt** and the metadata panel) no longer show a Targets field; a skill still does.
 - A prompt that still declares `targets:` and a project manifest that still lists `prompts:` compile with a notice (`'targets' is retired…`, `'prompts:' is retired and ignored…`) and are otherwise ignored. Delete them; run `deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
 
+### Removed
+- The core ships no default MCP server and names no document store. `connections/servers.yaml` is empty and `connections/env/gws.env.example`, the `gws` skill and the `graph-bootstrap` skill are gone. Two files replace them: `connections/servers.example.yaml` (a generic `example-server` entry that shows every setting Mitos reads, never loaded) and `registry/skills/example-mcp-connection/SKILL.md` (a project-scoped example that never deploys unless a project binds it, and walks from defining a server to seeing it wired in all three harnesses). `mitos init` offers no named server, the console says "Document ID" and opens a document only when it has a stored link (or its store declares `query_syntax: google-drive`), the example project's document ids and the README walkthrough use `example-project`, and the docs and shipped examples name Google Workspace only in its own connector guide, which now holds the full `gws` definition.
+- The install-notes line for a direct Google OAuth connector, which no longer exists.
+
+### Upgrading
+Run these before the first compile of this release, once per overlay that used the removed pieces:
+1. If your machines use the `gws` server, copy the `gws` entry from the Google Workspace connector guide into `registry/local/connections/servers.yaml` (keep your own `urls`, `hosted_on`, `returns_container` and `exclude_folders`). Compile stops with "document_store 'gws' is not a known MCP server" until the entry exists.
+2. Drop references to the removed skills (`gws`, `graph-bootstrap`) from machine curation and agents, or copy them into `registry/local/skills/` to keep them.
+3. Delete a prompt's `targets:` key and a project manifest's `prompts:` list (compile reports both as retired).
+4. Run `python build/compile.py deploy --machine <name> --prune` to remove the old skill and slash-command copies a machine still holds; the MCP entries themselves are re-written in place.
+5. Expect one `replacing <key> in <file>: not written by Mitos` line per MCP entry already wired on the first deploy, because no record of it existed.
+
 ## [0.2.1] - 2026-11-11
 
 ### Added

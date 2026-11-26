@@ -2,7 +2,7 @@
 
 This guide describes how to connect arbitrary **Model Context Protocol (MCP)** servers to Mitos, wire their connections and permissions automatically, and configure them as **Document Stores** to feed your projects' knowledge graphs.
 
-By default, Mitos ships with the `gws` (Google Workspace) server definition. You can add or override servers in your private overlay at `registry/local/connections/servers.yaml` (last-layer-wins).
+Mitos ships **no** default server. You define yours in your private overlay at `registry/local/connections/servers.yaml`; [`connections/servers.example.yaml`](../../connections/servers.example.yaml) shows every setting Mitos reads, and the example skill `registry/skills/example-mcp-connection/SKILL.md` walks the whole path from definition to a wired harness. A server is reached by `url` (`transport:` `streamable-http`, `http` or `sse`) **or** started from a `command` with `args`; give it an `alias` to choose the entry name the harnesses list it under (default: its key); put secrets in `headers`/`env` as `${NAME}` and their values in `.local/<server>.env`.
 
 ---
 
@@ -65,7 +65,7 @@ Some MCP servers return file listings as plain text lists or formatted Markdown 
 
 ```yaml
     graph_enum:
-      list_tool: search_drive_files
+      list_tool: list_documents
       query_arg: query
       fields:
         id: id
@@ -103,12 +103,16 @@ If your document store contains hundreds of files, you should configure paginati
 
 Once your custom server is registered in `registry/local/connections/servers.yaml`:
 1. Run `python build/compile.py compile` to validate your YAML schema.
-2. Bind the new server to a project manifest (`registry/local/projects/<slug>.yaml`):
+2. **Wire it into your harnesses** by naming it in the machine profile's `document_store:` (`registry/local/machines/<machine-name>.yaml`):
    ```yaml
-   document_store: notion-mcp
+   document_store: notion-mcp      # or a list: [notion-mcp, other-server]
    ```
-3. Deploy the configurations:
+   Then deploy the connections lane:
    ```bash
    python build/compile.py deploy --machine <machine-name> --lane connections
    ```
-   This will surgically merge the new server's configuration and allowlist permissions into your AI tool configs (like Claude Desktop or Antigravity's `config.json`).
+   This surgically merges the server into Claude Code (`~/.claude.json`, once for the whole machine), Claude Desktop (`claude_desktop_config.json`) and Antigravity (`mcp_config.json`, plus its `config.json` tool grants) without touching entries you added by hand. Restart open sessions afterwards.
+3. **Separately, to map its documents**, bind the server to a project manifest (`registry/local/projects/<slug>.yaml`) — that is what `mitos connect` reads:
+   ```yaml
+   document_store: notion-mcp
+   ```

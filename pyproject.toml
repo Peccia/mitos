@@ -39,7 +39,7 @@ dev = [
     "pytest>=8.0",
 ]
 # Workspace connector backends are lazy-imported, optional, and installed only if you use them:
-#   mcp (talk to a running MCP server, e.g. Google Workspace): requests
+#   mcp (talk to a running MCP server): requests
 #   local, mock: standard library only
 connectors = [
     "requests>=2.31",

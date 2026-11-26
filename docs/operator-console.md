@@ -156,7 +156,7 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
 - **The documents table.** Below the cards, **Registry** lists the mapped documents in a table with the
   columns *Document name*, *Description*, *Date* and *Actions*, grouped under a heading with its count for
   each Work item, each goal (`Work item › Goal n`) and *Unassigned*. Each row keeps **Open**, the move
-  selector, **Undo**, **Edit** and **Remove**; **Edit** opens the document's editor (Drive ID, title,
+  selector, **Undo**, **Edit** and **Remove**; **Edit** opens the document's editor (Document ID, title,
   modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**,
   and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
   **Apply**.
@@ -364,7 +364,7 @@ uses (`planner.skill_gate`), so the view cannot say something a deploy does not 
 edit to `registry/local/`, use **Reload from disk**.
 
 - **Machine**: per target, every skill that targets it, with ✓/✗ and the reason (*excluded by this
-  machine's `skills:` exclude list*, *needs the `gws` connection…*), plus the machine's agents.
+  machine's `skills:` exclude list*, *needs a connection this machine lacks…*), plus the machine's agents.
 - **Target / Agent / Skill**: who runs it, who targets it, and its scope, bound projects and required
   connection — each with a link to the editor that owns it (**Edit agent**, **Edit targets**,
   **Edit scope**, a project chip → its properties).
