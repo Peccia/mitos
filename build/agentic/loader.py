@@ -172,18 +172,14 @@ class Skill:
 
 @dataclass
 class Prompt:
-    """A harness-agnostic reusable prompt, authored in registry/prompts/<name>.md.
-    The substrate every harness understands. Skills are progressive enhancement
-    on top; a Prompt degrades gracefully to copy-paste where no native deployment path
-    exists. `targets:` is optional — omitting it means console-only (not an error)."""
+    """A reusable prompt, authored in registry/prompts/<name>.md. A prompt has no targets
+    and no deployment: it exists to be used from the console's Prompts view (copied into a
+    chat or harness by hand). A leftover `targets:` key is retired — `_validate` reports it
+    and nothing reads it."""
     name: str
     rel: str                       # registry-relative path to <name>.md
     frontmatter: dict
     body: str
-
-    @property
-    def targets(self) -> list[str]:
-        return self.frontmatter.get("targets", [])
 
     @property
     def category(self) -> str:
@@ -901,9 +897,14 @@ def _validate(reg: Registry) -> None:
         bad = set(s.targets) - reg.target_names
         if bad:
             raise RegistryError(f"{s.rel}: unknown target(s) {sorted(bad)}")
+    # prompts never deploy, so `targets:` is retired: reported and ignored, never validated —
+    # a prompt that still declares it (empty or not) compiles as console-only with a notice
     for pr in reg.prompts.values():
-        if "agents-md" in pr.targets:
-            raise RegistryError(f"{pr.rel}: target 'agents-md' is retired — use 'context-tree'")
+        if "targets" in pr.frontmatter:
+            msg = (f"{pr.rel}: 'targets' is retired — prompts are used from the Prompts view "
+                   f"only and never deploy; delete it")
+            if msg not in reg.warnings:
+                reg.warnings.append(msg)
     # scope: global (default) | project — see validate_skill_scope / Skill.scope
     for s in reg.skills.values():
         err = validate_skill_scope(s.name, s.frontmatter)
@@ -957,11 +958,6 @@ def _validate(reg: Registry) -> None:
                 msg = f"{agent.rel}: unknown block '{k}' ignored"
                 if msg not in reg.warnings:
                     reg.warnings.append(msg)
-    # prompts may omit targets (console-only is valid); when targets are set they must be known
-    for p in reg.prompts.values():
-        bad = set(p.targets) - reg.target_names
-        if bad:
-            raise RegistryError(f"{p.rel}: unknown target(s) {sorted(bad)}")
     # org domains live on graph EFFORTS, never on projects — a project can hold
     # software and marketing work side by side, so a manifest-level `org:` would be a
     # category error. Checked ahead of stage/etc. so an org problem is reported on its
@@ -1166,14 +1162,13 @@ def _validate(reg: Registry) -> None:
                     f"project {slug}: bound skill {sname!r} does not target "
                     f"{sorted(capable)} — a project binding only "
                     f"takes effect on a target with a project-scoped skill surface")
-        for pname in (proj.get("prompts") or []):
-            if pname not in reg.prompts:
-                raise RegistryError(
-                    f"project {slug}: prompts binds unknown prompt {pname!r}")
-            if "claude-code" not in reg.prompts[pname].targets:
-                raise RegistryError(
-                    f"project {slug}: bound prompt {pname!r} does not target "
-                    f"'claude-code' — add it to the prompt's targets: to bind it")
+        # a manifest's `prompts:` binding is retired (prompts never deploy): reported and
+        # dropped here, so no planner sees it and a list naming an unknown prompt compiles
+        if "prompts" in proj:
+            msg = f"project {slug}: 'prompts:' is retired and ignored — delete it"
+            if msg not in reg.warnings:
+                reg.warnings.append(msg)
+            proj.pop("prompts", None)
         # document_store binds the project to the MCP server that backs its knowledge-graph
         # init (Stage 1 of the graph pipeline). Optional; when set it must name a real server
         # in connections/servers.yaml (or the literal 'none' for a project with no store).

@@ -12,7 +12,7 @@ import re
 
 import yaml
 
-from .loader import Agent, Prompt, Registry, Skill, SkillResource, document_stores
+from .loader import Agent, Registry, Skill, SkillResource, document_stores
 
 # how many lines plain_document inserts between sections ("\n\n" -> one blank line)
 _SEP_LINES = 1
@@ -508,19 +508,6 @@ def render_skill(skill: Skill, target: str = "", body: str | None = None,
         return _frontmatter_doc(meta, b)
 
     raise ValueError(f"skill rendering not defined for target {target!r}")
-
-
-# ── Prompts ──────────────────────────────────────────────────────────────────
-def render_prompt(prompt: Prompt, target: str) -> str:
-    """Render a prompt body for a target.
-
-    claude-code: adds `description:` frontmatter so the slash-command picker shows it.
-    All other targets: plain body text, no frontmatter (harness-agnostic substrate).
-    """
-    if target == "claude-code":
-        meta = {"description": prompt.frontmatter.get("description", "")}
-        return _frontmatter_doc(meta, prompt.body)
-    return prompt.body.rstrip("\n") + "\n"
 
 
 def _frontmatter_doc(meta: dict, body: str) -> str:

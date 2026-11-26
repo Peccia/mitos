@@ -190,27 +190,31 @@ function buildMetaPanel(p) {
   wrap.append(grid);
   // — not here, to avoid the same two-tabs-edit-the-same-thing problem Supporting Files had.
 
-  const targetsWrap = el("div", "graph-field");
-  targetsWrap.append(el("label", "", "Targets"));
-  const targetsRow = el("div", "target-checks");
-  const currentTargets = new Set(current.targets || []);
-  for (const t of (S.STATE.known_targets || [])) {
-    const label = el("label", "target-check");
-    const cb = el("input");
-    cb.type = "checkbox";
-    cb.value = t;
-    cb.checked = currentTargets.has(t);
-    cb.onchange = () => {
-      const next = new Set(current.targets || []);
-      if (cb.checked) next.add(t); else next.delete(t);
-      setField("targets", [...next]);
-      refreshStatusBadge();
-    };
-    label.append(cb, document.createTextNode(" " + t));
-    targetsRow.append(label);
+  // Skills deploy to harnesses, so they carry targets; a prompt never deploys (it is used
+  // from this view only), so its panel is description, version and category alone.
+  if (p.kind !== "prompt") {
+    const targetsWrap = el("div", "graph-field");
+    targetsWrap.append(el("label", "", "Targets"));
+    const targetsRow = el("div", "target-checks");
+    const currentTargets = new Set(current.targets || []);
+    for (const t of (S.STATE.known_targets || [])) {
+      const label = el("label", "target-check");
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.value = t;
+      cb.checked = currentTargets.has(t);
+      cb.onchange = () => {
+        const next = new Set(current.targets || []);
+        if (cb.checked) next.add(t); else next.delete(t);
+        setField("targets", [...next]);
+        refreshStatusBadge();
+      };
+      label.append(cb, document.createTextNode(" " + t));
+      targetsRow.append(label);
+    }
+    targetsWrap.append(targetsRow);
+    wrap.append(targetsWrap);
   }
-  targetsWrap.append(targetsRow);
-  wrap.append(targetsWrap);
 
   const badge = el("span", "meta-modified-badge" + (metaModified(p) ? "" : " hidden"),
                    "● metadata modified");
@@ -254,13 +258,8 @@ function renderDetail() {
     } else if (p.meta) {
       chips.append(el("span", "muted", p.meta));
     }
-  } else if (p.kind === "prompt") {
-    // prompts: show live targets from the metadata panel draft (or the saved value)
-    const liveTargets = metaCurrent(p).targets;
-    if (liveTargets && liveTargets.length) {
-      for (const t of liveTargets) chips.append(el("span", "tag-chip", t));
-    }
   }
+  // prompts: no chips — a prompt has no targets and never deploys
   // skills: no chips here — targets are editable in the metadata panel directly below
   if (chips.children.length) head.append(chips);
 

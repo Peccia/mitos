@@ -1,6 +1,6 @@
 # Authoring Custom Capabilities Guide
 
-Mitos lets you extend the context your harnesses share by authoring three kinds of reusable text assets: **Skills**, **Agents**, and **Prompts**. You write these assets once in your private overlay (`registry/local/`), and Mitos handles compiling and deploying them to your active AI tools.
+Mitos lets you extend the context your harnesses share by authoring three kinds of reusable text assets: **Skills**, **Agents**, and **Prompts**. You write these assets once in your private overlay (`registry/local/`). Mitos compiles and deploys skills and agents to your active AI tools; prompts are never deployed — you use them from the console's Prompts view.
 
 ---
 
@@ -117,9 +117,9 @@ regardless of scope) is bound the same way for both targets:
 
 ---
 
-## 💬 2. Authoring Prompts (Slash-Commands)
+## 💬 2. Authoring Prompts
 
-A **Prompt** is a harness-agnostic text template. In Claude Code, prompts deploy as custom `/commands` that inject instructions on demand. In other harnesses, they appear in the Operator Console's Prompt Library for copy-pasting.
+A **Prompt** is a reusable text template with no targets and no deployment. It is used from the Operator Console's **Prompts** view only: you open it, fill its `{{tokens}}`, copy it and paste it into a chat or a harness. Mitos never writes a prompt into any harness. Anything a harness should load by itself belongs in a [skill](#-1-authoring-skills).
 
 ### File Location
 Prompts live at the top level of the prompts folder:
@@ -128,33 +128,23 @@ registry/local/prompts/<name>.md
 ```
 
 ### Frontmatter Schema
-Specify the prompt metadata and targets in the YAML frontmatter:
+Specify the prompt metadata in the YAML frontmatter — a description, a version and a category:
 
 ```yaml
 ---
+name: bug-report
 description: "Drafts a quick bug report from terminal errors"
-targets:
-  - claude-code              # Enables deployment as a /bug-report command
+version: 1.0.0
 category: utility
 ---
 
-Draft a bug report from the following details. 
+Draft a bug report from the following details.
 
-Context: $ARGUMENTS
+Context: {{details}}
 ```
 
 ### Placeholder Syntax
-If a prompt targets `claude-code`, the placeholder `$ARGUMENTS` in the markdown body is replaced by any text you type after the command in the Claude Code terminal (e.g. `/bug-report "Connection timed out"`).
-
-### Binding to Projects
-Prompts are bound to Claude Code checkouts identically to skills. List the prompt under `prompts:` in your project's manifest:
-
-```yaml
-# registry/local/projects/acme.yaml
-prompts:
-  - bug-report
-```
-The prompt compiles to `<project-root>/.claude/commands/bug-report.md`.
+Every `{{token}}` in a prompt body that is not one of Mitos's own personalization tokens becomes a field the Prompts view asks you to fill when you copy the prompt (`{{#name}}` asks for a multi-line field, `{{@a,b,c}}` for a dropdown). The fill happens in the browser; nothing is deployed.
 
 ---
 
@@ -216,9 +206,15 @@ python build/compile.py deploy --machine <machine-name> --prune
 
 ---
 
+## Retired prompt fields
+
+Earlier releases deployed prompts to Claude Code as slash commands. That is gone: a `targets:` key in a prompt's frontmatter and a `prompts:` list in a project manifest are retired. `compile` still passes — it reports each one as retired and ignores it. Delete them, and run `deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
+
+---
+
 ## 🔄 The Authoring daily loop
 
 1. **Write the asset**: Create the skill folder or prompt file in `registry/local/`.
-2. **Bind to a project**: Edit the target project's manifest under `registry/local/projects/<slug>.yaml`.
+2. **Bind to a project** (project-scoped skills only): Edit the target project's manifest under `registry/local/projects/<slug>.yaml`.
 3. **Validate**: Run `python build/compile.py compile` to run schema checks.
-4. **Deploy**: Run `python build/compile.py deploy --machine <name>` to materialize the files into your project checkouts or global config directories.
+4. **Use or deploy**: A prompt is ready as soon as it compiles — open it in the Prompts view (`python build/compile.py review`). A skill or agent is materialized into your project checkouts or global config directories with `python build/compile.py deploy --machine <name>`.

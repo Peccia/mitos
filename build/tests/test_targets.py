@@ -1447,13 +1447,14 @@ def test_ssh_key_missing_file_fails_clearly_not_with_rc128():
         assert "ssh key not found" in str(e) and ".ssh" in str(e)
 
 def test_prompt_example_loads():
-    """The shipped example-prompt loads with the expected frontmatter fields."""
+    """The shipped example-prompt loads with the expected frontmatter fields and no targets."""
     p = reg.prompts.get("example-prompt")
     assert p is not None, "example-prompt not found in registry"
     assert p.frontmatter.get("category") == "example"
-    assert p.targets == []          # console-only — no targets set
+    assert "targets" not in p.frontmatter       # a prompt has no targets and no deployment
+    assert not any("example-prompt" in w for w in reg.warnings), "the shipped prompt compiles clean"
 
-def test_prompt_no_targets_is_console_only_not_an_error():
+def test_prompt_without_targets_is_not_an_error():
     """A prompt with no targets: compiles clean, appears in prompt_index."""
     import copy
     r = copy.deepcopy(reg)
@@ -1482,19 +1483,21 @@ def test_prompt_duplicate_name_refused():
     except loader.RegistryError as e:
         assert "duplicate prompt name" in str(e)
 
-def test_prompt_unknown_target_refused():
+def test_prompt_declared_targets_are_retired_not_refused():
+    """FR-3: a prompt that still declares `targets:` — empty, a real target, the retired
+    `agents-md` or an unknown harness — is reported as retired and never validated."""
     import copy
-    r = copy.deepcopy(reg)
-    r.prompts["bad"] = loader.Prompt(
-        name="bad", rel="prompts/bad.md",
-        frontmatter={"name": "bad", "targets": ["nonexistent-harness"]},
-        body="x",
-    )
-    try:
-        loader._validate(r)
-        assert False, "should have raised"
-    except loader.RegistryError as e:
-        assert "unknown target" in str(e)
+    for i, declared in enumerate(([], ["claude-code"], ["agents-md", "unknown-harness"],
+                                  ["nonexistent-harness"])):
+        r = copy.deepcopy(reg)
+        rel = f"local/prompts/legacy-{i}.md"
+        r.prompts[f"legacy-{i}"] = loader.Prompt(
+            name=f"legacy-{i}", rel=rel,
+            frontmatter={"name": f"legacy-{i}", "targets": declared}, body="x")
+        loader._validate(r)    # must not raise
+        notices = [w for w in r.warnings if rel in w]
+        assert len(notices) == 1 and "'targets' is retired" in notices[0], notices
+        assert "never deploy" in notices[0]
 
 def test_prompt_overlay_replaces_by_name():
     import copy
@@ -1508,148 +1511,70 @@ def test_prompt_overlay_replaces_by_name():
     assert p.category == "overridden"
     assert p.rel.startswith("local/")
 
-def test_antigravity_deploys_no_prompts():
-    """The antigravity prompt lane is retired: Antigravity's skill discovery only reads
-    <folder>/SKILL.md, so the old flat prompt-<name>.md files were invisible to it. A
-    prompt still declaring targets:[antigravity] deploys nowhere (console-only)."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["antigravity"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["test-prompt"] = loader.Prompt(
-        name="test-prompt", rel="prompts/test-prompt.md",
-        frontmatter={"name": "test-prompt", "targets": ["antigravity"]},
-        body="My reusable prompt body.",
-    )
-    outputs = planner.plan_machine(r, "example-windows")
-    assert not any(o.target == "antigravity" and "test-prompt" in o.deploy_path
-                   for o in outputs)
+def test_deploy_plans_no_prompt_output():
+    """FR-1, FR-3, FR-4 (T-1): a machine with Claude Code, Antigravity and Claude Desktop plans
+    no prompt output — including for a prompt that still lists targets and a manifest that
+    still lists prompts. Compile passes and reports each as retired; a sandbox deploy writes no
+    `.claude/commands/` folder."""
+    import contextlib
+    import io
+    import tempfile
 
-def test_console_only_prompt_not_deployed():
-    """A prompt with no targets produces no file outputs."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["antigravity"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["private-prompt"] = loader.Prompt(
-        name="private-prompt", rel="prompts/private-prompt.md",
-        frontmatter={"name": "private-prompt", "targets": []},
-        body="console-only body",
-    )
-    outputs = planner.plan_machine(r, "example-windows")
-    assert not any("private-prompt" in o.deploy_path for o in outputs)
+    import yaml as _y
 
-def test_claude_code_deploys_bound_prompt():
-    """A manifest-bound prompt with targets:[claude-code] deploys to .claude/commands/.
-    Uses an isolated rig with a pinned local_path so the test is overlay-independent."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["claude-code"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["review-checklist"] = loader.Prompt(
-        name="review-checklist", rel="prompts/review-checklist.md",
-        frontmatter={"name": "review-checklist", "description": "Code review checklist",
-                     "targets": ["claude-code"]},
-        body="Check these items:\n- Security\n- Tests",
-    )
-    # example-project has example-windows in its core local_path; bind the prompt to it
-    r.projects["example-project"]["local_path"]["example-windows"] = "example-project"
-    r.projects["example-project"]["prompts"] = ["review-checklist"]
-    outputs = planner.plan_machine(r, "example-windows")
-    prompt_outs = [o for o in outputs if "review-checklist" in o.deploy_path]
-    assert prompt_outs, "no claude-code output for bound prompt"
-    o = prompt_outs[0]
-    assert ".claude/commands/review-checklist.md" in o.deploy_path
-    assert o.target == "claude-code"
-    assert "description: Code review checklist" in o.content
-    assert "Check these items:" in o.content
+    from agentic.commands import _local_os, cmd_compile, cmd_deploy
+    _r, tmp = _temp_registry()
+    home = (tmp / "home").as_posix()
+    profile = {
+        "name": "pm", "os": _local_os(),
+        "targets": ["claude-code", "antigravity", "claude-app"],
+        "paths": {"projects_root": f"{home}/Projects",
+                  "claude_code_skills": f"{home}/.claude/skills",
+                  "claude_code_agents": f"{home}/.claude/agents",
+                  "antigravity_config": f"{home}/.gemini/config",
+                  "antigravity_skills": f"{home}/.gemini/config/skills",
+                  "claude_skills_staging": f"{home}/ClaudeSkills",
+                  "claude_desktop_config": f"{home}/Claude/claude_desktop_config.json"},
+    }
+    (tmp / "machines" / "pm.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
+    pdir = tmp / "registry" / "local" / "prompts"
+    pdir.mkdir(parents=True, exist_ok=True)
+    for name, targets in (("p-claude", "[claude-code]"), ("p-empty", "[]"),
+                          ("p-mixed", "[agents-md, unknown-harness]")):
+        (pdir / f"{name}.md").write_text(
+            f"---\nname: {name}\ndescription: d\nversion: 1.0.0\ncategory: general\n"
+            f"targets: {targets}\n---\n\nBody of {name}.\n", encoding="utf-8")
+    manifest = tmp / "registry" / "projects" / "example-project.yaml"
+    mdata = _y.safe_load(manifest.read_text(encoding="utf-8"))
+    mdata.setdefault("local_path", {})["pm"] = "example-project"
+    mdata["prompts"] = ["p-claude", "no-such-prompt"]
+    manifest.write_text(_y.safe_dump(mdata, sort_keys=False), encoding="utf-8")
 
-def test_claude_code_deploys_multiline_input_token_unchanged():
-    """`{{#notes}}` (the console's multi-line input form) reaches a deployed prompt exactly as
-    written: the compiler's placeholder syntax never matches it."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["claude-code"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["with-notes"] = loader.Prompt(
-        name="with-notes", rel="prompts/with-notes.md",
-        frontmatter={"name": "with-notes", "description": "Takes notes",
-                     "targets": ["claude-code"]},
-        body="Review this:\n{{#notes}}",
-    )
-    r.projects["example-project"]["local_path"]["example-windows"] = "example-project"
-    r.projects["example-project"]["prompts"] = ["with-notes"]
-    outs = [o for o in planner.plan_machine(r, "example-windows") if "with-notes" in o.deploy_path]
-    assert outs and ".claude/commands/with-notes.md" in outs[0].deploy_path
-    assert "{{#notes}}" in outs[0].content
+    r = loader.load(tmp)                              # must not raise
+    for name in ("p-claude", "p-empty", "p-mixed"):
+        assert any(f"local/prompts/{name}.md" in w and "'targets' is retired" in w
+                   for w in r.warnings), r.warnings
+    assert any("project example-project" in w and "'prompts:' is retired and ignored" in w
+               for w in r.warnings), r.warnings
+    assert "prompts" not in r.projects["example-project"], "the manifest list is dropped"
 
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert cmd_compile(r, tmp / "dist") == 0
+    printed = out.getvalue()
+    assert printed.count("'targets' is retired") == 3, printed
+    assert "'prompts:' is retired and ignored" in printed
 
-def test_claude_code_unbound_prompt_not_deployed():
-    """A prompt not listed in the project manifest is not deployed to that project."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["claude-code"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["not-bound"] = loader.Prompt(
-        name="not-bound", rel="prompts/not-bound.md",
-        frontmatter={"name": "not-bound", "targets": ["claude-code"]},
-        body="unbound body",
-    )
-    # no `prompts:` in manifest
-    outputs = planner.plan_machine(r, "example-windows")
-    assert not any("not-bound" in o.deploy_path for o in outputs)
+    outputs = planner.plan_machine(r, "pm")
+    assert outputs, "the machine plans real output"
+    assert not any(s.startswith(("prompts/", "local/prompts/")) for o in outputs for s in o.sources)
+    assert not any(".claude/commands" in o.deploy_path or n in o.deploy_path
+                   for o in outputs for n in ("p-claude", "p-empty", "p-mixed"))
 
-def test_binding_console_only_prompt_to_project_refused():
-    """A manifest that binds a console-only prompt (no claude-code target) is rejected."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.prompts["console-only"] = loader.Prompt(
-        name="console-only", rel="prompts/console-only.md",
-        frontmatter={"name": "console-only", "targets": []},
-        body="console only",
-    )
-    r.projects["mitos"]["prompts"] = ["console-only"]
-    try:
-        loader._validate(r)
-        assert False, "should have raised"
-    except loader.RegistryError as e:
-        assert "does not target 'claude-code'" in str(e)
-
-def test_binding_unknown_prompt_to_project_refused():
-    """A manifest that binds a prompt name not in reg.prompts is rejected."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.projects["mitos"]["prompts"] = ["nonexistent-prompt"]
-    try:
-        loader._validate(r)
-        assert False, "should have raised"
-    except loader.RegistryError as e:
-        assert "unknown prompt" in str(e)
-
-def test_claude_code_prompt_render_adds_description_frontmatter():
-    """render_prompt('claude-code') emits description: frontmatter before body."""
-    from agentic.render import render_prompt
-    p = loader.Prompt(
-        name="my-prompt", rel="prompts/my-prompt.md",
-        frontmatter={"name": "my-prompt", "description": "My test prompt"},
-        body="Do the thing.",
-    )
-    rendered = render_prompt(p, "claude-code")
-    assert rendered.startswith("---\n")
-    assert "description: My test prompt" in rendered
-    assert "Do the thing." in rendered
-
-def test_antigravity_prompt_render_is_plain_body():
-    """render_prompt for non-claude-code targets returns plain body (no frontmatter)."""
-    from agentic.render import render_prompt
-    p = loader.Prompt(
-        name="my-prompt", rel="prompts/my-prompt.md",
-        frontmatter={"name": "my-prompt", "description": "desc", "targets": ["antigravity"]},
-        body="Plain content.",
-    )
-    rendered = render_prompt(p, "antigravity")
-    assert not rendered.startswith("---")
-    assert rendered.strip() == "Plain content."
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+    assert not [d for d in root.rglob("commands") if ".claude" in d.as_posix()], \
+        "a deploy must create no .claude/commands folder"
 
 def test_claude_app_desktop_mcp_config_planned():
     """When claude_desktop_config is set, claude-app plans a json_merge MCP bridge."""

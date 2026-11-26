@@ -1306,14 +1306,13 @@ def _plan_claude_code(reg, machine_name, spec, paths) -> list[Output]:
             ))
             outputs += _skill_resource_outputs(skill, resources, "claude-code",
                                                base_dir, policy)
-    # per-project skills and prompts (the per-project binding design): each
-    # project's manifest names the assets it uses; they deploy to that project's checkout.
-    # A skill/prompt is reused across projects by naming it in each manifest, never
-    # copied. Only scope: project skills are read here — a scope: global skill already
-    # deploys everywhere above, so a stray manifest listing for it is simply inert.
-    pr = spec.get("prompts") or {}
+    # per-project skills (the per-project binding design): each project's manifest names
+    # the skills it uses; they deploy to that project's checkout. A skill is reused across
+    # projects by naming it in each manifest, never copied. Only scope: project skills are
+    # read here — a scope: global skill already deploys everywhere above, so a stray
+    # manifest listing for it is simply inert. Prompts never deploy: they are used from the
+    # console's Prompts view only.
     sk_subdir = sk.get("subdir", ".claude/skills/{name}")
-    pr_subdir = pr.get("subdir", ".claude/commands")
     for slug, proj in reg.projects.items():
         local = _local(reg, machine_name, proj)
         if not local:
@@ -1337,17 +1336,6 @@ def _plan_claude_code(reg, machine_name, spec, paths) -> list[Output]:
             ))
             outputs += _skill_resource_outputs(skill, resources, "claude-code",
                                                base_dir, policy)
-        for pname in sorted(proj.get("prompts") or []):
-            prompt = reg.prompts.get(pname)
-            if prompt is None or "claude-code" not in prompt.targets:
-                continue
-            deploy_path = f"{local}/{pr_subdir.rstrip('/')}/{prompt.name}.md"
-            outputs.append(Output(
-                target="claude-code", kind="text", deploy_path=deploy_path,
-                dist_rel=f"claude-code/{safe_rel(deploy_path)}",
-                content=render.render_prompt(prompt, "claude-code"),
-                drift_policy=pr.get("drift_policy", "harvest"), sources=[prompt.rel],
-            ))
     # agents — global scope only: ~/.claude/agents/<name>.md
     ag = spec.get("agents")
     global_agents_dir = paths.get(ag.get("deploy_to_key", "claude_code_agents")) if ag else None

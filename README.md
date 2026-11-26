@@ -157,7 +157,7 @@ materializes.
 
 | `targets:` | What deploys |
 |---|---|
-| `claude-code` | Per-project `CLAUDE.md` + `AGENTS.md`, skills in `.claude/skills/`, and prompts as slash commands. |
+| `claude-code` | Per-project `CLAUDE.md` + `AGENTS.md` and skills in `.claude/skills/`. |
 | `antigravity` | MCP wiring and global or project-scoped skills. Covers Antigravity IDE and CLI. Antigravity reads the `AGENTS.md` that `claude-code` or `context-tree` deploys; this target writes none. |
 | `claude-app` | Skill `.zip`s staged for upload to your claude.ai account, plus an `npx mcp-remote` bridge for Claude Desktop. |
 | `context-tree` | A project tree: `Projects/AGENTS.md` (the roster) plus one folder per project with its documents and repos, readable by any harness. |
@@ -224,7 +224,7 @@ Similarly, the shipped `example-project` is a sample project manifest (`example:
 | Term | What it is |
 |---|---|
 | **registry/** | Your single source of truth. Where you author everything: identity (`identity/`), context (`context/`), skills (`skills/`), harness-agnostic prompts (`prompts/`), the knowledge graph (`graph/`), and project manifests (`projects/`). |
-| **Prompt** | A harness-agnostic reusable text asset in `registry/prompts/<name>.md`. The substrate every harness understands. Skills are progressive enhancement on top. Always available in the **Prompt Library** tab of the console; deployed to harnesses whose `targets/<tool>.yaml` has a `prompts:` block. |
+| **Prompt** | A reusable text asset in `registry/prompts/<name>.md` with no targets and no deployment. It exists to be used from the **Prompt Library** tab of the console (copy it, fill its placeholders, paste it into a chat or harness). A skill is the deployable counterpart. |
 | **Skill resources** | A skill's supporting files — `registry/skills/<name>/examples/` (expected-output samples) and `.../scripts/` (executables Claude can run) — auto-discovered, deployed alongside `SKILL.md`, and bundled into claude.ai zips. Each file adopts/harvests back to its own path, never `SKILL.md`. |
 | **registry/local/** | Your gitignored overlay — private identity, projects, graph, machines, and connections that override the public core. Field-by-field reference: [`registry/README.md`](registry/README.md). |
 | **connections/** | MCP server definitions + env templates. Wiring, not content — it deploys on its own `--lane connections`. |

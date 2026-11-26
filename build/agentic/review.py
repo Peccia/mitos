@@ -1620,7 +1620,7 @@ def propose_edit(reg: Registry, kind: str, ident: str, body: str,
 # onto a copy of the current frontmatter, it never drops unknown ones.
 _SKILL_META_WHITELIST = {"description", "version", "author", "license", "platforms",
                          "targets", "category", "scope", "requires_server"}
-_PROMPT_META_WHITELIST = {"description", "version", "category", "targets"}
+_PROMPT_META_WHITELIST = {"description", "version", "category"}
 _AGENT_META_WHITELIST = {"description", "goal", "skills", "targets"}
 
 
@@ -1943,12 +1943,6 @@ def _revalidate_verbatim(reg: Registry, meta: dict, payload: str) -> str | None:
         if prompt is not None:
             if fm.get("name") != prompt.frontmatter.get("name"):
                 return f"{rp!r}: 'name' must not change"
-            targets = fm.get("targets", [])
-            if targets and not isinstance(targets, list):
-                return f"{rp!r}: targets must be a list"
-            bad = set(targets or []) - reg.target_names
-            if bad:
-                return f"{rp!r}: unknown target(s) {sorted(bad)}"
     return None
 
 
@@ -2066,8 +2060,9 @@ def propose_new_prompt(reg: Registry, name: str, frontmatter_fields: dict,
     doesn't exist yet. Always lands in the user's private overlay
     (registry/local/prompts/<name>.md), never core.
 
-    Prompts are simpler than skills: no author/license/platforms/scope/extends/resources.
-    `targets` is optional — omitting it (or passing []) means console-only (not an error).
+    Prompts are simpler than skills: no author/license/platforms/scope/extends/resources,
+    and no targets — a prompt never deploys, it is used from the Prompts view. A `targets`
+    key in `frontmatter_fields` is ignored and never written.
     Returns {ok, id, registry_path} or {ok: False, error}.
     """
     name = str(name).strip()
@@ -2080,18 +2075,11 @@ def propose_new_prompt(reg: Registry, name: str, frontmatter_fields: dict,
         return {"ok": False, "error": f"prompt {name!r} already exists"}
     if not str(body).strip():
         return {"ok": False, "error": "body is required"}
-    targets = frontmatter_fields.get("targets") or []
-    if not isinstance(targets, list):
-        return {"ok": False, "error": "targets must be a list (may be empty for console-only)"}
-    bad = set(targets) - reg.target_names
-    if bad:
-        return {"ok": False, "error": f"unknown target(s) {sorted(bad)}"}
     meta_fm = {
         "name": name,
         "description": str(frontmatter_fields.get("description", "")),
         "version": str(frontmatter_fields.get("version", "") or "1.0.0"),
         "category": str(frontmatter_fields.get("category", "") or "general"),
-        "targets": targets,
     }
     registry_path = f"local/prompts/{name}.md"
     payload = ("---\n" + yaml.safe_dump(meta_fm, sort_keys=False, allow_unicode=True)
@@ -2382,14 +2370,9 @@ def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
             skills |= {s.name for s in _selected_skills(reg, {"include_target": target},
                                                         machine)}
             partials |= {p.rel for p in reg.partials.values() if p.visible_to(target)}
-    # A prompt with no `targets:` is console-only BY DESIGN (see registry/prompts/) — it was
-    # never meant to deploy, so "does a machine receive it" is the wrong question and it
-    # always reads as available. Ones that DO declare targets follow the same rule as skills.
-    prompts = {p.name for p in reg.prompts.values()
-               if not p.targets or any(
-                   t in p.targets
-                   for name in commands.real_machines(reg)
-                   for t in (reg.machines.get(name) or {}).get("targets", []))}
+    # A prompt never deploys (it is used from the Prompts view), so "does a machine receive
+    # it" is the wrong question: every prompt always reads as available.
+    prompts = {p.name for p in reg.prompts.values()}
     return skills, prompts, partials
 
 
@@ -2416,7 +2399,6 @@ def prompt_index(reg: Registry) -> dict:
         "name": p.name,
         "description": p.frontmatter.get("description", ""),
         "category": p.category,
-        "targets": p.targets,
         "body": p.body,
         "frontmatter": _meta_dict(p.frontmatter, _PROMPT_META_WHITELIST),
         "favorited": p.name in favorites,

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Prompts are console-only. A prompt has no targets and no deployment: it is used from the console's Prompt Library, and no deploy writes a prompt into any harness. The `claude-code` target's `prompts:` lane and the `.claude/commands/` slash commands it wrote are gone; `registry/prompts/example-prompt.md` and [docs/authoring-capabilities.md](docs/authoring-capabilities.md) describe a prompt without targets. The console's prompt forms (**+ New prompt** and the metadata panel) no longer show a Targets field; a skill still does.
+- A prompt that still declares `targets:` and a project manifest that still lists `prompts:` compile with a notice (`'targets' is retired…`, `'prompts:' is retired and ignored…`) and are otherwise ignored. Delete them; run `deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
+
 ## [0.2.1] - 2026-11-11
 
 ### Added

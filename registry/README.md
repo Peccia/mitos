@@ -32,7 +32,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 │   └── <name>/SKILL.md
 ├── agents/                  ← your subagents (deployed to harnesses that support them)
 │   └── <name>.md
-├── prompts/                 ← harness-agnostic reusable prompts
+├── prompts/                 ← reusable prompts, used from the console (never deployed)
 │   └── <name>.md
 ├── projects/                ← project manifests (stage, repo, document_store)
 │   └── <slug>.yaml
@@ -57,7 +57,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `context/` | Domain and project background prose the agents read | partial path |
 | `skills/<name>/SKILL.md` | Your own skills, or overrides of a core skill | skill name |
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |
-| `prompts/<name>.md` | Harness-agnostic reusable prompts (the substrate every harness understands) | prompt name |
+| `prompts/<name>.md` | Reusable prompts with `name`, `description`, `version` and `category` and no targets: used from the console's Prompt Library, never deployed | prompt name |
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | target name |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
@@ -167,7 +167,6 @@ local_path:
 exclude_folders:              # optional; folder names or IDs to skip during `mitos connect` staging
   - Archive
 skills: [plan]                # optional; each skill must exist AND target claude-code or antigravity
-prompts: [bug-report]         # optional; each prompt must exist AND target claude-code
 context:                      # label → registry-relative partial (must resolve to a real file)
   assistant: registry/context/projects/acme-redesign.md
 ```
@@ -189,7 +188,7 @@ context:                      # label → registry-relative partial (must resolv
 | `local_path` | no | Map of **machine name → checkout directory**. Each key must be a machine the loader knows. A *relative* value resolves under that machine's `projects_root`; a value starting `~`, `/`, or a drive letter (`D:/…`) is taken as-is. This is how one manifest stays correct on a C:\ box and a D:\ box at once. |
 | `exclude_folders` | no | List of folder **names or IDs** to skip during `mitos connect` staging. Merged with any `exclude_folders` defined on the server in `connections/servers.yaml` (server entries first, then project entries, deduped). |
 | `skills` | no | Skills bound to *this project's* checkout (deployed to `<checkout>/.claude/skills/` or `.agents/skills/`). Each must exist **and** list `claude-code` or `antigravity` in its own `targets:` — the manifest decides *which projects*, the skill decides *which tools*. |
-| `prompts` | no | Prompts bound to *this project's* Claude Code checkout (deployed to `<checkout>/.claude/commands/<name>.md`). Each must exist **and** list `claude-code` in its own `targets:`. |
+| `prompts` | retired | A manifest's `prompts:` list is retired: prompts never deploy. `compile` reports the list and ignores it (a list naming an unknown prompt compiles too); delete it. |
 | `context` | no | Map of **label → partial path** (under `registry/…`). Each must resolve to a real partial; a dangling reference aborts compile. These prose files are what the agents actually read for the project. |
 | `context_tree` | no | One subdirectory name. Mounts the whole project tree at `<local_path>/<subdir>/Projects/` inside this project's checkout, on machines without a `context_root`. Must not collide with a repo checkout basename. |
 

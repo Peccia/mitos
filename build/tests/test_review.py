@@ -53,15 +53,17 @@ def test_deploys_here_shows_everything_on_a_fresh_clone():
     assert any(s["deploys_here"] for s in prompt_index(rig)["skills"])
 
 
-def test_console_only_prompt_always_reads_as_available():
-    """A prompt with no `targets:` was never meant to deploy (registry/prompts/), so
-    'would a machine receive it' is the wrong question — it must not be scoped away."""
+def test_every_prompt_always_reads_as_available():
+    """A prompt never deploys (it is used from the Prompts view only), so 'would a machine
+    receive it' is the wrong question — it must not be scoped away, and it carries no targets."""
     from agentic.review import prompt_index
 
     rig = _one_machine_rig(targets=["claude-code"])
-    for p in prompt_index(rig)["prompts"]:
-        if not p["targets"]:
-            assert p["deploys_here"], f"console-only prompt {p['name']} was hidden"
+    prompts = prompt_index(rig)["prompts"]
+    assert prompts, "the shipped example prompt is expected"
+    for p in prompts:
+        assert p["deploys_here"], f"prompt {p['name']} was hidden"
+        assert "targets" not in p, f"prompt {p['name']} still carries targets"
 
 
 def test_state_exposes_machine_targets_separately_from_known_targets():
@@ -393,7 +395,7 @@ def test_propose_new_prompt_creates_kind_new_candidate_and_accepts_cleanly():
     treg, tmp = _temp_registry()
     out = propose_new_prompt(
         treg, "my-prompt",
-        {"description": "A test prompt.", "targets": ["overlay-harness"], "category": "devops"},
+        {"description": "A test prompt.", "category": "devops"},
         "Prompt body text.", "")
     assert out["ok"], out
     assert out["registry_path"] == "local/prompts/my-prompt.md"
@@ -420,7 +422,7 @@ def test_propose_new_prompt_rejects_duplicate_name():
     from agentic.review import propose_new_prompt
     treg, _ = _temp_registry()
     out = propose_new_prompt(
-        treg, "example-prompt", {"description": "A test prompt.", "targets": []}, "Body")
+        treg, "example-prompt", {"description": "A test prompt."}, "Body")
     assert not out["ok"]
     assert "already exists" in out["error"]
 
@@ -429,7 +431,7 @@ def test_propose_new_prompt_rejects_invalid_name():
     from agentic.review import propose_new_prompt
     treg, _ = _temp_registry()
     out = propose_new_prompt(
-        treg, "Bad Name!", {"description": "A test prompt.", "targets": []}, "Body")
+        treg, "Bad Name!", {"description": "A test prompt."}, "Body")
     assert not out["ok"]
     assert "lowercase alphanumerics" in out["error"]
 
@@ -438,27 +440,67 @@ def test_propose_new_prompt_rejects_empty_body():
     from agentic.review import propose_new_prompt
     treg, _ = _temp_registry()
     out = propose_new_prompt(
-        treg, "new-prompt", {"description": "A test prompt.", "targets": []}, "   \n")
+        treg, "new-prompt", {"description": "A test prompt."}, "   \n")
     assert not out["ok"]
     assert "body is required" in out["error"]
 
 
-def test_propose_new_prompt_rejects_unknown_targets():
-    from agentic.review import propose_new_prompt
-    treg, _ = _temp_registry()
+def test_propose_new_prompt_ignores_a_sent_targets_field():
+    """A prompt has no targets: a `targets` key in the sent fields is neither validated nor
+    written, so even an unknown target proposes cleanly and the file carries no `targets`."""
+    from agentic.review import decide, propose_new_prompt
+    treg, tmp = _temp_registry()
     out = propose_new_prompt(
         treg, "new-prompt", {"description": "A test prompt.", "targets": ["not-a-target"]}, "Body")
-    assert not out["ok"]
-    assert "unknown target" in out["error"]
+    assert out["ok"], out
+    assert decide(treg, out["id"], "accept", "")["ok"]
+    text = (tmp / "registry" / "local" / "prompts" / "new-prompt.md").read_text(encoding="utf-8")
+    assert "targets" not in text
 
 
-def test_propose_new_prompt_console_only_no_targets():
-    """Omitting targets entirely is valid for prompts (means console-only)."""
-    from agentic.review import propose_new_prompt
-    treg, _ = _temp_registry()
-    out = propose_new_prompt(
-        treg, "new-prompt", {"description": "A test prompt.", "targets": []}, "Body")
-    assert out["ok"]
+def test_prompt_forms_offer_no_targets_field():
+    """FR-2 (T-2): the new-prompt form and a prompt's metadata panel offer description, version
+    and category and no targets field; a skill's panel still offers targets. The console's UI is
+    plain ES modules, so the component checks are on its source (this suite's own pattern)."""
+    from agentic import loader as loadermod
+    from agentic import review
+    from agentic.review import decide, propose_meta_edit
+
+    lib = _ui_src("views/prompts/library.js")
+    form = lib[lib.index("function newPromptForm"):lib.index("function buildPrompts")]
+    for label in ('"Description"', '"Version"', '"Category"'):
+        assert label in form, f"the new-prompt form lost {label}"
+    assert "target" not in form.lower(), "the new-prompt form still names targets"
+    assert "targets" not in _ui_src("core/state.js").split("newPromptFieldDraft:")[1].split("\n")[0]
+
+    detail = _ui_src("views/prompts/detail.js")
+    panel = detail[detail.index("function buildMetaPanel"):detail.index("function resourcesModified")]
+    guard = panel.index('if (p.kind !== "prompt") {')
+    assert guard < panel.index('"Targets"'), "the Targets panel must sit inside the non-prompt guard"
+    for label in ('"Description"', '"Version"', '"Category"'):
+        assert label in panel
+    assert "liveTargets" not in detail, "prompt target chips are gone"
+
+    # the server side: a prompt's editable fields carry no targets, a skill's still do
+    assert "targets" not in review._PROMPT_META_WHITELIST
+    assert "targets" in review._SKILL_META_WHITELIST
+
+    # a prompt that still carries `targets:` (a leftover) edits and accepts cleanly
+    treg, tmp = _temp_registry()
+    legacy = tmp / "registry" / "local" / "prompts" / "legacy.md"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text("---\nname: legacy\ndescription: old\nversion: 1.0.0\ncategory: general\n"
+                      "targets: [old-harness]\n---\n\nLegacy body.\n", encoding="utf-8")
+    treg = loadermod.load(tmp)
+    assert any("legacy.md" in w and "retired" in w for w in treg.warnings)
+    refused = propose_meta_edit(treg, "prompt", "legacy", {"targets": ["claude-code"]}, "Legacy body.")
+    assert not refused["ok"] and "non-editable" in refused["error"]
+    out = propose_meta_edit(treg, "prompt", "legacy", {"description": "new"}, "Legacy body.")
+    assert out["ok"], out
+    assert decide(loadermod.load(tmp), out["id"], "accept", "")["ok"]
+    text = legacy.read_text(encoding="utf-8")
+    assert "description: new" in text
+    assert "old-harness" in text, "an untouched leftover key passes through an edit"
 
 
 def test_dismiss_and_restore_roundtrip():
@@ -1258,10 +1300,11 @@ def test_prompt_index_prompts_key_shape():
     assert "prompts" in result
     assert isinstance(result["prompts"], list)
     assert result["prompts"], "expected at least one registry/prompts/*.md entry"
-    expected_keys = {"name", "description", "category", "targets", "body", "frontmatter",
+    expected_keys = {"name", "description", "category", "body", "frontmatter",
                      "favorited", "deploys_here"}
     for item in result["prompts"]:
         assert set(item.keys()) == expected_keys
+        assert set(item["frontmatter"]) == {"description", "version", "category"}
 
 
 def test_prompt_index_hides_example_project_partials_when_local_projects_exist():
@@ -4036,6 +4079,9 @@ _BASELINE_EXCEPTIONS["⮌ Recently used"] = "removed by the owner"
 # The in-view New skill and New agent forms, replaced by a draft entry on the workbench.
 for _label in ("Create agent", "Create skill", "Supporting Files (optional)"):
     _BASELINE_EXCEPTIONS[_label] = "replaced by the workbench draft, which carries the fields"
+# A prompt never deploys, so the new-prompt form's Targets field is gone.
+_BASELINE_EXCEPTIONS["Targets (optional — leave empty for console-only)"] = (
+    "retired with prompt targets (FR-2)")
 
 
 def test_console_keeps_every_baseline_control():

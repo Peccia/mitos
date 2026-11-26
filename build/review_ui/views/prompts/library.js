@@ -15,7 +15,7 @@ import { appendFavorites, appendSection, pruneLayout, seedLayout } from "./favor
 function resetNewPromptDraft() {
   S.newPromptOpen = false;
   S.newPromptDraftBody = "";
-  S.newPromptFieldDraft = { name: "", description: "", version: "", category: "", targets: null };
+  S.newPromptFieldDraft = { name: "", description: "", version: "", category: "" };
 }
 
 // + New prompt: the form opens in a modal over the library (Escape inside its fullscreen editor leaves
@@ -60,26 +60,6 @@ function newPromptForm(done) {
   descInput.addEventListener("keydown", focusNext(verInput));
   verInput.addEventListener("keydown", focusNext(catInput));
 
-  const targetsWrap = el("div", "graph-field");
-  targetsWrap.append(el("label", "", "Targets (optional — leave empty for console-only)"));
-  const targetsRow = el("div", "target-checks");
-  const targetBoxes = {};
-  for (const t of (S.STATE.known_targets || [])) {
-    const label = el("label", "target-check");
-    const cb = el("input");
-    cb.type = "checkbox";
-    cb.value = t;
-    if (S.newPromptFieldDraft.targets) cb.checked = S.newPromptFieldDraft.targets.includes(t);
-    cb.onchange = () => {
-      S.newPromptFieldDraft.targets = (S.STATE.known_targets || []).filter((tt) => targetBoxes[tt].checked);
-    };
-    label.append(cb, document.createTextNode(" " + t));
-    targetsRow.append(label);
-    targetBoxes[t] = cb;
-  }
-  targetsWrap.append(targetsRow);
-  wrap.append(targetsWrap);
-
   const editor = buildContextualEditor({
     value: S.newPromptDraftBody,
     onInput(value) { S.newPromptDraftBody = value; },
@@ -91,8 +71,7 @@ function newPromptForm(done) {
   const reason = field({ placeholder: "Reason (optional — logged on accept)", ariaLabel: "Reason" });
   const create = button({ label: "Create prompt", variant: "primary" });
   create.onclick = async () => {
-    const targets = Object.keys(targetBoxes).filter((t) => targetBoxes[t].checked);
-    const fm = { description: descInput.value.trim(), version: verInput.value.trim(), category: catInput.value.trim(), targets };
+    const fm = { description: descInput.value.trim(), version: verInput.value.trim(), category: catInput.value.trim() };
     create.disabled = true;
     const out = await post("/api/prompts/new", {
       name: nameInput.value.trim(), frontmatter: fm, body: editor.textarea.value, reason: reason.input.value,
@@ -139,7 +118,7 @@ function buildPrompts() {
     out.push({
       key: `prompt:${p.name}`, kind: "prompt", ident: p.name, name: p.name, label: p.name,
       desc: p.description || "", catName: p.category,
-      meta: p.description || "", targets: p.targets || [], body: p.body,
+      meta: p.description || "", body: p.body,
       fm: p.frontmatter || {},
       group: `prompt:${p.category}`,
       groupLabel: catLabels[p.category] || p.category.replace(/^./, (c) => c.toUpperCase()),

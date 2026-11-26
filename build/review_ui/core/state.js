@@ -99,7 +99,7 @@ export const S = {
   // ── New prompt form ───────────────────────────────────────────────────────────
   newPromptOpen: false,
   newPromptDraftBody: "",
-  newPromptFieldDraft: { name: "", description: "", version: "", category: "", targets: null },
+  newPromptFieldDraft: { name: "", description: "", version: "", category: "" },
   favManageMode: false,      // Favorites section: "Manage" mode (checkboxes, no drag)
   favSelection: new Set(),   // keys checked while in manage mode
   // ── Contextual Return Bar: lets a "jump to edit" flow (e.g. Skills card → Edit Base
