@@ -56,6 +56,9 @@ somewhere else.
 - A server reached by URL is `type: http` (`sse` for an SSE server) and carries `headers` only when
   its definition names them; a server that starts from a `command` is `type: stdio` with its `args`
   and `env`.
+- A header that carries a secret is written with the machine's local value: the server's
+  definition names it as `${NAME}` and `.local/<server>.env` holds `NAME=value`. If the value is
+  missing the deploy names the server and the secret and leaves that server unwired.
 - An OAuth server is wired with no secret at all, so Claude Code asks you to sign in the first time
   you use it.
 - Mitos pre-approves no tool: Claude Code asks the first time each tool is used.

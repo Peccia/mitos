@@ -12,6 +12,7 @@ import re
 
 import yaml
 
+from .io import parse_env
 from .loader import Agent, Registry, Skill, SkillResource, document_stores
 
 # how many lines plain_document inserts between sections ("\n\n" -> one blank line)
@@ -598,6 +599,53 @@ def flat_tools(server: dict) -> list[str]:
     return tools
 
 
+_SECRET_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def secret_names(server: dict) -> list[str]:
+    """The secret names a server's `headers` and `env` values reference as `${NAME}`, in order.
+    Only those two mappings carry secrets — never `url`, `command` or `args`."""
+    names: list[str] = []
+    for mapping in (server.get("headers"), server.get("env")):
+        for value in (mapping or {}).values():
+            for name in _SECRET_REF.findall(str(value)):
+                if name not in names:
+                    names.append(name)
+    return names
+
+
+def resolve_server_secrets(server: dict, values: dict[str, str]) -> tuple[dict, list[str]]:
+    """A copy of `server` with every `${NAME}` in its `headers` and `env` values replaced from
+    `values`, and the names `values` lacks (those references stay as written in the copy).
+    `url`, `command` and `args` are never touched."""
+    missing: list[str] = []
+
+    def fill(mapping):
+        out = {}
+        for key, value in mapping.items():
+            def sub(m):
+                if m.group(1) in values:
+                    return values[m.group(1)]
+                if m.group(1) not in missing:
+                    missing.append(m.group(1))
+                return m.group(0)
+            out[key] = _SECRET_REF.sub(sub, str(value))
+        return out
+
+    resolved = dict(server)
+    for field_name in ("headers", "env"):
+        if server.get(field_name):
+            resolved[field_name] = fill(server[field_name])
+    return resolved, missing
+
+
+def bridge_env_name(header: str) -> str:
+    """The environment variable that carries one header's value into the Claude Desktop bridge:
+    `MCP_HEADER_` plus the header name upper-cased with every character other than A-Z0-9
+    turned into `_` (`X-Api-Key` -> `MCP_HEADER_X_API_KEY`)."""
+    return "MCP_HEADER_" + re.sub(r"[^A-Z0-9]", "_", header.upper())
+
+
 def _is_command_server(server: dict) -> bool:
     """A server Mitos wires as a local process (`command:`), not by URL."""
     return bool(server.get("command"))
@@ -702,11 +750,22 @@ def claude_desktop_mcp_config(servers: dict, *, os_name: str) -> dict:
             bridge = [MCP_REMOTE_SPEC, url, "--transport", mode]
             if url.startswith("http://"):           # plain http needs explicit opt-in
                 bridge.append("--allow-http")
+            # a header rides the bridge as `--header Name:${MCP_HEADER_<N>}` and its VALUE sits
+            # in the entry's env (mcp-remote's documented form for Claude Desktop on Windows:
+            # a literal `Bearer <token>` argument is split at its space under `cmd /c`). No
+            # value ever enters `args`, so the argument list is safe to show and to log.
+            env: dict[str, str] = {}
+            for header, value in (server.get("headers") or {}).items():
+                var = bridge_env_name(header)
+                bridge += ["--header", f"{header}:${{{var}}}"]
+                env[var] = value
             npx_args = ["-y", *bridge]
             if os_name == "windows":
                 entry = {"command": "cmd", "args": ["/c", "npx", *npx_args]}
             else:
                 entry = {"command": "npx", "args": npx_args}
+            if env:
+                entry["env"] = env
         out[server["entry"]] = entry
     return {"mcpServers": out}
 
@@ -727,7 +786,7 @@ def merge_env(template_text: str, overlay_text: str | None) -> str:
     Comments and key order from the template are preserved; overlay-only keys are
     appended.
     """
-    overlay = _parse_env(overlay_text) if overlay_text else {}
+    overlay = parse_env(overlay_text) if overlay_text else {}
     used: set[str] = set()
     lines_out: list[str] = []
     for line in template_text.splitlines():
@@ -745,14 +804,3 @@ def merge_env(template_text: str, overlay_text: str | None) -> str:
         lines_out.append("# ── from .local overlay ──")
         lines_out.extend(f"{k}={overlay[k]}" for k in extra)
     return "\n".join(lines_out).rstrip("\n") + "\n"
-
-
-def _parse_env(text: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in text.splitlines():
-        s = line.strip()
-        if not s or s.startswith("#") or "=" not in s:
-            continue
-        k, v = s.split("=", 1)
-        out[k.strip()] = v.strip()
-    return out

@@ -1431,6 +1431,26 @@ def _validate(reg: Registry) -> None:
         if args is not None and (not isinstance(args, list)
                                  or not all(isinstance(a, str) for a in args)):
             raise RegistryError(f"servers.{name}: args must be a list of strings")
+        # `headers` (a URL server's request headers) and `env` (a command server's environment)
+        # may carry `${NAME}` secret references, resolved from the machine's local secrets at
+        # deploy time. Claude Desktop passes a header's value through an environment variable
+        # named from the header, so two headers that sanitize to one name are refused.
+        for mapping_key in ("headers", "env"):
+            mapping = server.get(mapping_key)
+            if mapping is not None and (
+                    not isinstance(mapping, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str)
+                               for k, v in mapping.items())):
+                raise RegistryError(
+                    f"servers.{name}: {mapping_key} must be a mapping of strings to strings")
+        seen_vars: dict[str, str] = {}
+        for header in (server.get("headers") or {}):
+            var = re.sub(r"[^A-Z0-9]", "_", header.upper())
+            if var in seen_vars:
+                raise RegistryError(
+                    f"servers.{name}: headers {seen_vars[var]!r} and {header!r} would share the "
+                    f"bridge variable MCP_HEADER_{var} — rename one of them")
+            seen_vars[var] = header
         bad = set(server.get("urls") or {}) - set(reg.machines)
         if bad:
             raise RegistryError(f"servers.{name}: urls reference unknown machine(s) "

@@ -747,11 +747,17 @@ def wired_servers(reg: Registry, machine_name: str,
     and a harness target's mcp.json, so a machine claims exactly the connections it declares — a
     machine with none gets no MCP wiring in any harness.
 
-    Returns `(servers, gaps)`. `gaps` names secrets a server needs and the machine's local
-    secrets lack; it is always empty until a deploy plans with secrets."""
+    `secrets` maps a server key to its local secret values (`io.read_server_secrets`).
+    `None` — compile, the console, diff, harvest — keeps every `${NAME}` placeholder, so no
+    value can reach `dist/`. Given values (a deploy), a server whose references are all present
+    is resolved on a COPY before any rendering; a server missing any is left out entirely and
+    each missing name comes back in `gaps` as `{server, entry, missing, file}`.
+
+    Returns `(servers, gaps)`."""
     machine = reg.machines[machine_name]
     definitions = reg.servers.get("servers") or {}
     servers: dict[str, dict] = {}
+    gaps: list[dict] = []
     for key in document_stores(machine.get("document_store")):
         if key == "none":
             continue
@@ -762,8 +768,15 @@ def wired_servers(reg: Registry, machine_name: str,
         if server.get("url"):
             server["url"] = (server.get("urls") or {}).get(machine_name, server["url"])
         server["entry"] = server.get("alias") or key
+        if secrets is not None:
+            server, missing = render.resolve_server_secrets(server, secrets.get(key) or {})
+            if missing:
+                gaps.extend({"server": key, "entry": server["entry"], "missing": name,
+                             "file": source.get("env_local") or f".local/{key}.env"}
+                            for name in missing)
+                continue
         servers[key] = server
-    return servers, []
+    return servers, gaps
 
 
 def _entry_keys(servers: dict[str, dict]) -> list[str]:

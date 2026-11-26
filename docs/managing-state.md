@@ -249,7 +249,7 @@ record of it existed; the entry is replaced by the registry's definition.
 | `deploy --machine M --prune` | Delete orphans (capturing drifted ones first), then the empty folders they leave. |
 
 `adopt` only works on **text** files. It refuses, with the right instruction, on: `env` files (edit
-`.local/` or the `connections/env/` template), staged `.zip` skills (edit the skill and recompile),
+`.local/` or the env template), staged `.zip` skills (edit the skill and recompile),
 `generated` graph-tree files (edit `registry/graph/<slug>.jsonld`), and JSON/YAML configs (edit
 `connections/servers.yaml`).
 

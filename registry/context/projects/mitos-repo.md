@@ -57,7 +57,13 @@ and workflows before making structural changes.**
    banners.
 6. **Secrets never enter git.** Only `*.env.example` templates are tracked; real values
    live in `.local/` (gitignored) and are merged at deploy time — never at compile,
-   so `dist/` and `registry/local/inbox/` never contain secret values.
+   so `dist/` and `registry/local/inbox/` never contain secret values. An MCP server's
+   secrets are `${NAME}` references in its `headers`/`env`, resolved from
+   `.local/<server>.env` (`io.read_server_secrets`) on a COPY of the server before any
+   rendering — only by a deploy plan (`commands._machine_outputs(secrets=True)`) and
+   `mitos connect`; compile, the console, diff and harvest plan with placeholders. A server
+   missing a value is left unwired and named. Merge and `mcp.json` outputs are never captured
+   to the inbox.
 7. **Third-party config files get surgical merges, never whole-file overwrites.**
    Claude Code's `~/.claude.json`, Claude Desktop's `config.json` and Antigravity's
    `mcp_config.json` (`json_merge`, each owning only `mcpServers.<entry>` per wired server)

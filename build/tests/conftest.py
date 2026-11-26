@@ -287,7 +287,7 @@ def _mcp_rig(servers: dict, store, *, targets=("claude-code", "antigravity", "cl
              "antigravity_skills": f"{home}/.gemini/config/skills",
              "claude_skills_staging": f"{home}/ClaudeSkills",
              "claude_desktop_config": f"{home}/Claude/claude_desktop_config.json",
-             **(extra_paths or {})}
+             **{k: v.format(home=home) for k, v in (extra_paths or {}).items()}}
     profile = {"name": "pm", "os": _local_os(), "targets": list(targets),
                "document_store": store, "paths": paths}
     if not claude_code_config:

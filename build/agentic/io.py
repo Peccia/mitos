@@ -110,6 +110,30 @@ def write_text_atomic(path: Path, content: str) -> None:
         raise
 
 
+def parse_env(text: str) -> dict[str, str]:
+    """KEY=VALUE lines of an env file as a mapping (blank lines and `#` comments skipped)."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def read_server_secrets(root: Path, name: str, server: dict) -> dict[str, str]:
+    """The local secret values of one MCP server: the KEY=VALUE pairs of its `env_local` file
+    (default `.local/<name>.env`) under `root`, or {} when the file is absent. `.local/` is
+    gitignored, so these never reach git; callers read them at deploy and connect time only —
+    never at compile — so `dist/` and the inbox cannot hold a value."""
+    rel = server.get("env_local") or f".local/{name}.env"
+    path = Path(root) / rel
+    if not path.is_file():
+        return {}
+    return parse_env(path.read_text(encoding="utf-8"))
+
+
 def load_json(path: Path) -> dict:
     if not path.exists():
         return {}

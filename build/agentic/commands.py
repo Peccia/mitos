@@ -23,8 +23,8 @@ import yaml
 from ruamel.yaml import YAML
 
 from . import loader, lockfile, planner, render, selfdoc, sshkey
-from .io import (dump_json, expand, safe_rel, sha256, write_bytes, write_text,
-                 write_text_atomic, zip_bytes, zip_bytes_multiple)
+from .io import (dump_json, expand, read_server_secrets, safe_rel, sha256, write_bytes,
+                 write_text, write_text_atomic, zip_bytes, zip_bytes_multiple)
 from .loader import Registry
 from .planner import CloneSpec, Output, plan_clones, plan_machine, skill_deploy_warnings
 
@@ -48,10 +48,27 @@ def _dest(deploy_path: str, root: Path | None) -> Path:
     return (root / safe_rel(deploy_path)) if root is not None else expand(deploy_path)
 
 
-def _machine_outputs(reg: Registry, machine: str) -> list[Output]:
-    """Plan a machine's outputs with env templates materialized (overlay merged)."""
-    return [(_materialize_env(reg, o) if o.kind == "env" else o)
-            for o in plan_machine(reg, machine)]
+def _machine_outputs(reg: Registry, machine: str, *,
+                     secrets: bool = False) -> tuple[list[Output], list[str]]:
+    """Plan a machine's outputs with env templates materialized (overlay merged).
+
+    With `secrets=True` — only a deploy plan — each wired MCP server's local secret values
+    (`.local/<server>.env`, `io.read_server_secrets`) are resolved into its harness entries;
+    a server missing one is left unwired and named in the second return value, one
+    `server '<s>' needs secret '<NAME>', missing from <file> — left unwired` per gap. Compile,
+    the console's views, diff and harvest plan without secrets, so a `${NAME}` placeholder
+    never turns into a value outside a deploy."""
+    values = None
+    warnings: list[str] = []
+    if secrets:
+        values = {key: read_server_secrets(reg.root, key, server)
+                  for key, server in planner.wired_servers(reg, machine)[0].items()}
+        _, gaps = planner.wired_servers(reg, machine, values)
+        warnings = [f"server '{g['server']}' needs secret '{g['missing']}', missing from "
+                    f"{g['file']} — left unwired" for g in gaps]
+    outputs = [(_materialize_env(reg, o) if o.kind == "env" else o)
+               for o in plan_machine(reg, machine, values)]
+    return outputs, warnings
 
 
 def _materialize_env(reg: Registry, o: Output) -> Output:
@@ -613,6 +630,8 @@ class DeployPlan:
     # the plan no longer owns, and the same as data for the prune: {path: {keys, prefixes}}
     entry_orphans: list[str] = field(default_factory=list)
     stale_entries: dict = field(default_factory=dict)
+    # a server the plan left unwired because its local secret is missing — named, never valued
+    secret_warnings: list[str] = field(default_factory=list)
 
 
 def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
@@ -626,7 +645,7 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
     prior_raw.clear()
     prior_raw.update(filtered)
 
-    all_outputs = _machine_outputs(reg, machine)
+    all_outputs, secret_warnings = _machine_outputs(reg, machine, secrets=True)
     outputs = [o for o in all_outputs
                if lane in ("all", o.lane) and (target is None or o.target == target)]
     statuses = [classify_output(reg, machine, o, lock, root) for o in outputs]
@@ -636,12 +655,15 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
     # plan, never the lane/target subset — a filtered deploy must not see false
     # orphans (and never drops the unfiltered outputs' lock entries).
     prior = lockfile.machine_files(lock, machine)
-    planned = {o.deploy_path for o in all_outputs}
+    # a server left unwired for a missing secret keeps what an earlier deploy wrote for it:
+    # orphans are judged against the plan WITH its placeholders, which still names that server
+    scope_outputs = plan_machine(reg, machine) if secret_warnings else all_outputs
+    planned = {o.deploy_path for o in scope_outputs}
     # file orphans: whole files no longer planned. A merge path never is one — only the
     # entries Mitos wrote into it are, and those are reported (and pruned) key by key.
     orphans = sorted(p for p in prior
                      if p not in planned and prior[p].get("kind") not in MERGE_KINDS)
-    planned_keys, planned_prefixes = _merge_scope(all_outputs)
+    planned_keys, planned_prefixes = _merge_scope(scope_outputs)
     stale = _stale_entries(prior, planned_keys, planned_prefixes)
     entry_orphans = [f"{path} → {key}" for path, s in sorted(stale.items()) for key in s["keys"]]
     entry_orphans += [f"{path} → {pre}*" for path, s in sorted(stale.items()) for pre in s["prefixes"]]
@@ -659,7 +681,7 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
     return DeployPlan(outputs=outputs, statuses=statuses, orphans=orphans, blocked=blocked,
                       clones=clones, skill_warnings=skill_warnings, lock=lock,
                       lock_base=lock_base, prior=prior, entry_orphans=entry_orphans,
-                      stale_entries=stale)
+                      stale_entries=stale, secret_warnings=secret_warnings)
 
 
 @dataclass
@@ -784,6 +806,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     outputs, statuses, orphans, blocked = plan.outputs, plan.statuses, plan.orphans, plan.blocked
     entry_orphans, stale = plan.entry_orphans, plan.stale_entries
     clones, skill_warnings = plan.clones, plan.skill_warnings
+    secret_warnings = plan.secret_warnings
     counts: dict[str, int] = {}
     for s in statuses:
         counts[s.state] = counts.get(s.state, 0) + 1
@@ -822,6 +845,8 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
         print(f"  {len(skill_warnings)} skill warning(s):")
         for w in skill_warnings:
             print(f"  [warn     ] {w}")
+    for w in secret_warnings:
+        print(f"  warn: {w}")
     if clones:
         print(f"  {len(clones)} repo checkout(s) (clone-if-absent; existing checkouts "
               f"fast-forwarded, never reset):")
@@ -1154,7 +1179,7 @@ def cmd_diff(reg: Registry, machine: str, root: Path | None = None,
     lock_base = root if root is not None else reg.root
     lock = lockfile.load(lock_base)
     statuses = [classify_output(reg, machine, o, lock, root)
-                for o in _machine_outputs(reg, machine)
+                for o in _machine_outputs(reg, machine)[0]
                 if lane in ("all", o.lane) and (target is None or o.target == target)]
     order = ["conflict", "drift", "resolved", "pending", "create", "merge", "unchanged"]
     lane_note = f" (lane {lane})" if lane != "all" else ""
@@ -1341,7 +1366,7 @@ def cmd_harvest(reg: Registry, machine: str | None, adopt_all: bool) -> int:
     lock = lockfile.load(reg.root)
     candidates: list[tuple[str, object]] = []
     for m in machines:
-        for s in (classify_output(reg, m, o, lock) for o in _machine_outputs(reg, m)):
+        for s in (classify_output(reg, m, o, lock) for o in _machine_outputs(reg, m)[0]):
             if s.state in ("drift", "conflict") and s.output.drift_policy == "harvest":
                 candidates.append((m, s))
     if not candidates:

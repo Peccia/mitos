@@ -2924,3 +2924,28 @@ def test_agent_mcp_json_keeps_server_name_keys():
     assert cfg["svc-cmd"] == {"command": "my-server", "args": ["--flag"], "transport": "stdio",
                               "tools": ["run"]}
     assert "headers" not in mcp.content and "env" not in mcp.content and "SECRET" not in mcp.content
+
+
+def test_desktop_bridge_header_form_on_windows_and_posix():
+    """FR-19: Claude Desktop reaches a URL server's header through the bridge's `--header`
+    argument naming an environment variable, with the value in the entry's `env` — never in
+    `args`, whose `Bearer <token>` would be split at its space under `cmd /c`."""
+    from agentic.render import MCP_REMOTE_SPEC, claude_desktop_mcp_config
+    server = {"url": "https://remote.example/mcp", "transport": "streamable-http",
+              "headers": {"Authorization": "Bearer abc 123", "X-Api-Key": "k-1"}}
+    want_env = {"MCP_HEADER_AUTHORIZATION": "Bearer abc 123", "MCP_HEADER_X_API_KEY": "k-1"}
+    win = claude_desktop_mcp_config(_wired(server, "e"), os_name="windows")["mcpServers"]["e"]
+    nix = claude_desktop_mcp_config(_wired(server, "e"), os_name="linux")["mcpServers"]["e"]
+    assert win["command"] == "cmd" and win["args"][:4] == ["/c", "npx", "-y", MCP_REMOTE_SPEC]
+    assert nix["command"] == "npx" and nix["args"][:3] == ["-y", MCP_REMOTE_SPEC, "https://remote.example/mcp"]
+    for entry in (win, nix):
+        args = entry["args"]
+        assert args.count("--header") == 2
+        assert "Authorization:${MCP_HEADER_AUTHORIZATION}" in args
+        assert "X-Api-Key:${MCP_HEADER_X_API_KEY}" in args
+        assert not any("Bearer" in a or "abc" in a or "k-1" in a for a in args), args
+        assert entry["env"] == want_env
+    assert win["args"][2:] == nix["args"], "the same bridge arguments on both systems"
+    # no header, no env: an OAuth server stays a bare bridge
+    assert "env" not in claude_desktop_mcp_config(
+        _wired({"url": "https://x/mcp"}, "e"), os_name="linux")["mcpServers"]["e"]

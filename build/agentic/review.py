@@ -3248,6 +3248,8 @@ def run_deploy_plan(reg: Registry, machine: str) -> dict:
         "entry_orphans": list(plan.entry_orphans),
         "blocked_count": len(plan.blocked),
         "skill_warnings": list(plan.skill_warnings),
+        # servers left unwired because their local secret is missing (named, never valued)
+        "secret_warnings": list(plan.secret_warnings),
         "clones": [{"dest": c.dest,
                     "present": commands._checkout_present(commands._dest(c.dest, None))}
                    for c in plan.clones],

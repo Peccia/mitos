@@ -114,6 +114,20 @@ constant intentionally — never widen it to a range.
 > endpoint (reverse proxy + TLS) so the Connectors UI accepts it, or doing without those
 > tools on Desktop. A one-time Node install is the lower-maintenance option.
 
+**Secret headers.** A URL server that names a `headers:` entry with a secret (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`, the value in `.local/<server>.env`) reaches Desktop through the bridge's `--header` argument, which names an environment variable rather than carrying the value, and the value sits in the entry's `env`:
+
+```json
+"example-server": {
+  "command": "cmd",
+  "args": ["/c", "npx", "-y", "mcp-remote@0.1.29", "https://example.test/mcp",
+           "--transport", "http-only",
+           "--header", "Authorization:${MCP_HEADER_AUTHORIZATION}"],
+  "env": { "MCP_HEADER_AUTHORIZATION": "Bearer <the local secret>" }
+}
+```
+
+The variable is `MCP_HEADER_` plus the header name upper-cased with every character other than `A-Z0-9` turned into `_` (`X-Api-Key` → `MCP_HEADER_X_API_KEY`). This is the form the mcp-remote README gives for Claude Desktop on Windows, where a literal `Bearer <token>` argument is split at its space under `cmd /c`. A command server's `env` values are written as the entry's `env`. An OAuth server names no header and gets a bare bridge.
+
 **Merge, not overwrite:** Claude Desktop keeps its own preferences (theme, layout, account state) and any server you added by hand in this *same* file, so a whole-file or whole-key write would erase them. The target uses `kind: json_merge` owning `mcpServers.<entry>` for each wired server (`owned_keys: [mcpServers.example-server, …]`) — the same mechanism as Antigravity's two files — splicing the Mitos entries in and leaving every other key, and every server entry Mitos did not write, untouched. If an entry already sits under a name Mitos wires, the registry wins and the deploy replaces it.
 
 ## Skills

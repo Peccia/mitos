@@ -1684,6 +1684,8 @@ def test_server_schema_validation_alias_transport_and_headers():
     url = {"url": "http://localhost:9100/mcp"}
     cmd = {"command": "my-server", "args": ["--flag"]}
     _validate(rig_with(a=url, b=cmd, c={**url, "alias": "c-alias_2"}))      # all valid
+    _validate(rig_with(a={**url, "headers": {"Authorization": "Bearer ${T}", "X-Api-Key": "${K}"}},
+                       b={**cmd, "env": {"KEY": "${K}"}}))                   # secrets by reference
 
     for label, servers, needle in (
         ("alias with a dot", {"a": {**url, "alias": "a.b"}}, "a.b"),
@@ -1696,6 +1698,11 @@ def test_server_schema_validation_alias_transport_and_headers():
         ("args not strings", {"a": {**cmd, "args": ["ok", 3]}}, "args must be a list"),
         ("duplicate entry names", {"a": {**url, "alias": "same"}, "b": {**cmd, "alias": "same"}}, "same"),
         ("alias collides with a key", {"a": {**url, "alias": "b"}, "b": cmd}, "'b'"),
+        ("headers not a mapping", {"a": {**url, "headers": ["X"]}}, "headers must be a mapping"),
+        ("header value not a string", {"a": {**url, "headers": {"X": 3}}}, "headers must be a mapping"),
+        ("env value not a string", {"a": {**cmd, "env": {"K": 1}}}, "env must be a mapping"),
+        ("headers sharing a bridge variable", {"a": {**url, "headers": {"X-Api": "1", "X_Api": "2"}}},
+         "MCP_HEADER_X_API"),
     ):
         with raises(RegistryError) as e:
             _validate(rig_with(**servers))

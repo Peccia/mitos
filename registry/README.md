@@ -315,7 +315,9 @@ servers:
 | `alias` | no | The entry name the server's harness entries use in Claude Code, Claude Desktop and Antigravity (and the prefix its tools carry there). Defaults to the server key. Letters, digits, hyphens and underscores only, and unique among the servers one machine names in `document_store:` — any other name, or two servers on one machine with the same name, is refused at compile. A harness target's whole-file `mcp.json` stays keyed by the server key. |
 | `urls` | no | Per-machine URL overrides — keys must be known machines. Lets one host reach a server running on another (e.g. over the LAN). |
 | `hosted_on` | no | Machines that run the server — must be known machines. |
-| `env_template` / `env_local` | no | The tracked `*.env.example` and the gitignored merged target. Only the template is committed (invariant #6). |
+| `env_template` / `env_local` | no | The tracked `*.env.example` and the gitignored values file. Only the template is committed (invariant #6). `env_local` (default `.local/<server key>.env`) is the file of `KEY=VALUE` secrets that `headers` and `env` reference by `${NAME}`. |
+| `headers` | no | A URL server's request headers, a mapping of strings. A value may reference a secret as `${NAME}` (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`): a deploy replaces it with the `NAME` value from the server's `env_local` file in Claude Code's and Antigravity's `headers`, and in Claude Desktop through the bridge's environment (the `--header` argument names a variable; the value sits in the entry's `env`). **Omit it for a server that signs in through OAuth** — it is wired with no secret and the harness runs the sign-in. Two header names that sanitize to one variable (`X-Api` and `X_Api`) are refused. |
+| `env` | no | A command server's environment, a mapping of strings, with the same `${NAME}` references. A deploy gives each harness the resolved values. `${NAME}` is expanded only inside `headers` and `env` values — never in `url`, `command` or `args`. |
 | `graph_enum` | no | Teaches the backend-agnostic `mcp` connector how to enumerate this store for knowledge-graph init. When present, `list_tool` is required and `fields` **must** map both `id` and `name`. A store *without* `graph_enum` falls back to a dedicated backend connector (e.g. `gws` OAuth). |
 | `tools` | no | Categorized inventory of the server's MCP tools — documentation/reference for what the server exposes. |
 
@@ -340,10 +342,12 @@ The overlay repo is intentionally narrow — two things stay out of it:
 - **The public core.** `registry/identity/`, `registry/skills/`, … (the neutral defaults and the
   compiler) live in the **main Mitos repo**, which you update with a plain `git pull`. The overlay
   repo carries *only* `registry/local/`.
-- **Secrets.** Real credentials and env values live in `.local/` (gitignored, per-machine) and are
-  merged in at deploy time — **never** committed, never synced (invariant #6). Only
-  `connections/env/*.env.example` *templates* are tracked, and those are in the public core, not
-  here.
+- **Secrets.** Real credentials and env values live in `.local/` (gitignored, per-machine) —
+  for an MCP server, `.local/<server key>.env` holds the `NAME=value` pairs its `headers` and `env`
+  reference as `${NAME}`. They are merged in at deploy time (and read by `mitos connect`) —
+  **never** committed, never synced, never present at compile (invariant #6). If a server needs a
+  secret the machine's `.local/` file lacks, the deploy names the server and the secret and leaves
+  that server unwired; nothing is written for it. Only `*.env.example` *templates* are tracked.
 
 Proposals captured by your tools land in `registry/local/inbox/` (inside the overlay), which travels directly with your overlay repository so you can review them on any machine.
 
