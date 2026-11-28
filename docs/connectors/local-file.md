@@ -3,7 +3,7 @@
 The local-file connector (`local`) maps files from a local directory into the knowledge graph.
 It is the **default connector** — if a project has no `document_store` set, `mitos connect`
 uses this backend automatically, so a fresh open-source clone can build a graph from a local
-project directory without any MCP server or Google credentials.
+project directory without any MCP server or any credentials.
 
 ## What it produces
 

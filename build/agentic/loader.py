@@ -172,18 +172,14 @@ class Skill:
 
 @dataclass
 class Prompt:
-    """A harness-agnostic reusable prompt, authored in registry/prompts/<name>.md.
-    The substrate every harness understands. Skills are progressive enhancement
-    on top; a Prompt degrades gracefully to copy-paste where no native deployment path
-    exists. `targets:` is optional — omitting it means console-only (not an error)."""
+    """A reusable prompt, authored in registry/prompts/<name>.md. A prompt has no targets
+    and no deployment: it exists to be used from the console's Prompts view (copied into a
+    chat or harness by hand). A leftover `targets:` key is retired — `_validate` reports it
+    and nothing reads it."""
     name: str
     rel: str                       # registry-relative path to <name>.md
     frontmatter: dict
     body: str
-
-    @property
-    def targets(self) -> list[str]:
-        return self.frontmatter.get("targets", [])
 
     @property
     def category(self) -> str:
@@ -901,9 +897,14 @@ def _validate(reg: Registry) -> None:
         bad = set(s.targets) - reg.target_names
         if bad:
             raise RegistryError(f"{s.rel}: unknown target(s) {sorted(bad)}")
+    # prompts never deploy, so `targets:` is retired: reported and ignored, never validated —
+    # a prompt that still declares it (empty or not) compiles as console-only with a notice
     for pr in reg.prompts.values():
-        if "agents-md" in pr.targets:
-            raise RegistryError(f"{pr.rel}: target 'agents-md' is retired — use 'context-tree'")
+        if "targets" in pr.frontmatter:
+            msg = (f"{pr.rel}: 'targets' is retired — prompts are used from the Prompts view "
+                   f"only and never deploy; delete it")
+            if msg not in reg.warnings:
+                reg.warnings.append(msg)
     # scope: global (default) | project — see validate_skill_scope / Skill.scope
     for s in reg.skills.values():
         err = validate_skill_scope(s.name, s.frontmatter)
@@ -957,11 +958,6 @@ def _validate(reg: Registry) -> None:
                 msg = f"{agent.rel}: unknown block '{k}' ignored"
                 if msg not in reg.warnings:
                     reg.warnings.append(msg)
-    # prompts may omit targets (console-only is valid); when targets are set they must be known
-    for p in reg.prompts.values():
-        bad = set(p.targets) - reg.target_names
-        if bad:
-            raise RegistryError(f"{p.rel}: unknown target(s) {sorted(bad)}")
     # org domains live on graph EFFORTS, never on projects — a project can hold
     # software and marketing work side by side, so a manifest-level `org:` would be a
     # category error. Checked ahead of stage/etc. so an org problem is reported on its
@@ -1166,14 +1162,13 @@ def _validate(reg: Registry) -> None:
                     f"project {slug}: bound skill {sname!r} does not target "
                     f"{sorted(capable)} — a project binding only "
                     f"takes effect on a target with a project-scoped skill surface")
-        for pname in (proj.get("prompts") or []):
-            if pname not in reg.prompts:
-                raise RegistryError(
-                    f"project {slug}: prompts binds unknown prompt {pname!r}")
-            if "claude-code" not in reg.prompts[pname].targets:
-                raise RegistryError(
-                    f"project {slug}: bound prompt {pname!r} does not target "
-                    f"'claude-code' — add it to the prompt's targets: to bind it")
+        # a manifest's `prompts:` binding is retired (prompts never deploy): reported and
+        # dropped here, so no planner sees it and a list naming an unknown prompt compiles
+        if "prompts" in proj:
+            msg = f"project {slug}: 'prompts:' is retired and ignored — delete it"
+            if msg not in reg.warnings:
+                reg.warnings.append(msg)
+            proj.pop("prompts", None)
         # document_store binds the project to the MCP server that backs its knowledge-graph
         # init (Stage 1 of the graph pipeline). Optional; when set it must name a real server
         # in connections/servers.yaml (or the literal 'none' for a project with no store).
@@ -1216,6 +1211,19 @@ def _validate(reg: Registry) -> None:
         if ds is not None:
             known = set(reg.servers.get("servers") or {}) | {"none"}
             _check_document_store(f"machine {name}", ds, known)
+            # every wired server lands in the harness configs under its entry name, and two
+            # servers under one name would overwrite each other there
+            entries: dict[str, str] = {}
+            for key in document_stores(ds):
+                if key == "none":
+                    continue
+                srv = (reg.servers.get("servers") or {}).get(key) or {}
+                entry = srv.get("alias") or key
+                if entry in entries:
+                    raise RegistryError(
+                        f"machine {name}: servers {entries[entry]!r} and {key!r} both wire "
+                        f"into the harness configs as {entry!r} — give one of them an `alias:`")
+                entries[entry] = key
         paths = m.get("paths") or {}
         if "assistant_root" in paths:
             raise RegistryError(f"machine {name}: path 'assistant_root' is retired — use 'context_root'")
@@ -1399,6 +1407,50 @@ def _validate(reg: Registry) -> None:
     if "servers" not in reg.servers:
         raise RegistryError("connections/servers.yaml: missing top-level 'servers'")
     for name, server in (reg.servers.get("servers") or {}).items():
+        # How the server is reached and what its harness entries are called. A server is wired
+        # into several harness configs under ONE entry name — its `alias`, else its key — which
+        # the merge splits on dots and which two servers must not share, so the name is
+        # restricted here; and it is either reached by address (`url`) or started locally
+        # (`command`, with optional `args`), never both.
+        alias = server.get("alias")
+        if alias is not None and not isinstance(alias, str):
+            raise RegistryError(f"servers.{name}: alias must be a string")
+        entry = alias or name
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", entry):
+            raise RegistryError(
+                f"servers.{name}: its harness entry name {entry!r} (the alias, else the key) "
+                f"may hold only letters, digits, hyphens and underscores — set `alias:` to a "
+                f"valid name")
+        if bool(server.get("url")) == bool(server.get("command")):
+            raise RegistryError(
+                f"servers.{name}: set exactly one of 'url' (a server reached by address) or "
+                f"'command' (a server started from a local command)")
+        if server.get("command") and not isinstance(server["command"], str):
+            raise RegistryError(f"servers.{name}: command must be a string")
+        args = server.get("args")
+        if args is not None and (not isinstance(args, list)
+                                 or not all(isinstance(a, str) for a in args)):
+            raise RegistryError(f"servers.{name}: args must be a list of strings")
+        # `headers` (a URL server's request headers) and `env` (a command server's environment)
+        # may carry `${NAME}` secret references, resolved from the machine's local secrets at
+        # deploy time. Claude Desktop passes a header's value through an environment variable
+        # named from the header, so two headers that sanitize to one name are refused.
+        for mapping_key in ("headers", "env"):
+            mapping = server.get(mapping_key)
+            if mapping is not None and (
+                    not isinstance(mapping, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str)
+                               for k, v in mapping.items())):
+                raise RegistryError(
+                    f"servers.{name}: {mapping_key} must be a mapping of strings to strings")
+        seen_vars: dict[str, str] = {}
+        for header in (server.get("headers") or {}):
+            var = re.sub(r"[^A-Z0-9]", "_", header.upper())
+            if var in seen_vars:
+                raise RegistryError(
+                    f"servers.{name}: headers {seen_vars[var]!r} and {header!r} would share the "
+                    f"bridge variable MCP_HEADER_{var} — rename one of them")
+            seen_vars[var] = header
         bad = set(server.get("urls") or {}) - set(reg.machines)
         if bad:
             raise RegistryError(f"servers.{name}: urls reference unknown machine(s) "

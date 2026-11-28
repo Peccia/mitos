@@ -15,13 +15,16 @@
 #    staged zips are protected build artifacts.
 #
 # 2) MCP CONFIG (connections lane) — the account Connectors UI accepts remote servers
-#    by URL but ONLY over https, so a LAN/HTTP server (e.g. gws on 192.168.x.x) cannot
+#    by URL but ONLY over https, so a LAN/HTTP server (e.g. on 192.168.x.x) cannot
 #    be added there. As a Desktop-only workaround Mitos writes claude_desktop_config.json
 #    with an `npx mcp-remote` stdio bridge (a local process that connects out to the
 #    server; https is not required for a local hop). REQUIRES Node.js / npx on the box.
-#    Emitted only when `claude_desktop_config` is set. OWNERSHIP: kind json_merge owning
-#    just the `mcpServers` key — Desktop stores its own preferences in the same file, so
-#    a whole-file write would erase them. The bridge package is PINNED to an exact
+#    Emitted only when `claude_desktop_config` is set, one entry per server the machine
+#    names in `document_store:` (under the server's `alias`, else its key). OWNERSHIP:
+#    kind json_merge owning just `mcpServers.<entry>` for each wired server — Desktop
+#    stores its own preferences, and any server you added by hand, in the same file, so a
+#    whole-file or whole-key write would erase them. A server that starts from a local
+#    command is written as that command. The bridge package is PINNED to an exact
 #    version in build/agentic/render.py (MCP_REMOTE_SPEC) to block supply-chain hijack.
 #
 # Each half is independent: a web-only machine sets `claude_skills_staging` only; a Desktop
@@ -50,8 +53,6 @@ skills:
   # No include:/exclude: here, and none on a machine profile either — claude-app is a
   # manual (mode: zip) target: every compatible skill is staged and you choose at upload
   # time. `requires_server:` still gates what stages.
-
-server_alias: gws-mcp-local
 
 mcp_config:
   filename: claude_desktop_config.json

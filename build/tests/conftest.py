@@ -37,7 +37,47 @@ commands._real_git_pull = commands._git_pull
 commands._git_clone = _test_safe_git_clone
 commands._git_pull = _test_safe_git_pull
 
+TEST_CONNECTION = REPO_ROOT / "build" / "tests" / "fixtures" / "test-connection"
+
+
+def _plant_test_connection(tmp: Path, hosted_on: str = "") -> None:
+    """Give a temp registry copy the connection-bound content core no longer ships: a server
+    definition (`gws`, with its `graph_enum`, tools, alias and env template), its env template
+    file and the two skills that declare `requires_server: gws`. Core ships no default server,
+    so the suite plants this test double — kept verbatim from what core once shipped, so every
+    assertion keeps its intent — into each temp copy that needs a connection to exercise.
+    `hosted_on` names the machine that runs the server (it must exist in the copy)."""
+    import shutil
+    text = (TEST_CONNECTION / "servers.yaml").read_text(encoding="utf-8")
+    if hosted_on:
+        text = text.replace("hosted_on: []", f"hosted_on: [{hosted_on}]")
+    (tmp / "connections").mkdir(parents=True, exist_ok=True)
+    (tmp / "connections" / "servers.yaml").write_text(text, encoding="utf-8")
+    shutil.copytree(TEST_CONNECTION / "env", tmp / "connections" / "env", dirs_exist_ok=True)
+    shutil.copytree(TEST_CONNECTION / "skills", tmp / "registry" / "skills", dirs_exist_ok=True)
+
+
+def _plant_test_connection_in_memory(r) -> None:
+    """The same test double, injected into an already-loaded core registry (the module-level
+    `reg` below), so tests that deepcopy `reg` see a registry with one connection-bound server
+    and its two skills without a temp copy on disk."""
+    import tempfile
+
+    import yaml as _y
+    tmp = Path(tempfile.mkdtemp(prefix="ae-connection-"))
+    _plant_test_connection(tmp)
+    r.servers["servers"].update(_y.safe_load(
+        (tmp / "connections" / "servers.yaml").read_text(encoding="utf-8"))["servers"])
+    planted = loader._load_skills(tmp / "registry")
+    r.skills.update({n: s for n, s in planted.items() if n in ("gws", "graph-bootstrap")})
+    # The shipped example-windows declares no connection (a fresh machine wires nothing); this
+    # shared registry wires the test double on it, so the connection-bound deploy behavior
+    # the suite exercises through `reg` (MCP wiring, `requires_server:` skills) stays covered.
+    r.machines["example-windows"]["document_store"] = "gws"
+
+
 reg = loader.load(REPO_ROOT, ignore_local=True)
+_plant_test_connection_in_memory(reg)
 
 
 class _MonkeyPatch:
@@ -244,9 +284,7 @@ def _temp_registry():
         shutil.copytree(REPO_ROOT / d, tmp / d, ignore=ignore)
     home = (tmp / "home").as_posix()
     # rig hosts gws too, so an env output is planned (exemption tests need one)
-    conn = tmp / "connections" / "servers.yaml"
-    conn.write_text(conn.read_text(encoding="utf-8").replace(
-        "hosted_on: []", "hosted_on: [rig]"), encoding="utf-8")
+    _plant_test_connection(tmp, "rig")
     profile = {
         "name": "rig", "os": _local_os(), "targets": ["overlay-harness", "context-tree"],
         # rig is the fully-wired rig: it hosts gws AND declares the connection, so
@@ -259,6 +297,47 @@ def _temp_registry():
     _plant_overlay_target(tmp, "overlay-harness")
     (tmp / "machines" / "rig.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
     return loader.load(tmp), tmp
+
+def _mcp_rig(servers: dict, store, *, targets=("claude-code", "antigravity", "claude-app"),
+             checkouts=("example-project",), extra_paths: dict | None = None,
+             claude_code_config: bool = True):
+    """A temp registry whose machine `pm` wires MCP `servers` into the harness `targets`.
+
+    `servers` (server key -> definition) is written to the overlay's
+    `registry/local/connections/servers.yaml`; `store` is the machine's `document_store:`
+    (a key or a list). `checkouts` names core project manifests that get a checkout on
+    `pm`. Every harness config path lives under the temp `home/`, so a sandbox deploy
+    (`cmd_deploy(..., root=...)`) or the test's own seeded files cannot touch the real
+    machine. Returns `(registry, tmp)`; `tmp / "home"` is the machine's home."""
+    import yaml as _y
+
+    from agentic.commands import _local_os
+    _r, tmp = _temp_registry()
+    home = (tmp / "home").as_posix()
+    conn = tmp / "registry" / "local" / "connections"
+    conn.mkdir(parents=True, exist_ok=True)
+    (conn / "servers.yaml").write_text(_y.safe_dump({"servers": servers}), encoding="utf-8")
+    paths = {"projects_root": f"{home}/Projects",
+             "claude_code_skills": f"{home}/.claude/skills",
+             "claude_code_agents": f"{home}/.claude/agents",
+             "claude_code_config": f"{home}/.claude.json",
+             "antigravity_config": f"{home}/.gemini/config",
+             "antigravity_skills": f"{home}/.gemini/config/skills",
+             "claude_skills_staging": f"{home}/ClaudeSkills",
+             "claude_desktop_config": f"{home}/Claude/claude_desktop_config.json",
+             **{k: v.format(home=home) for k, v in (extra_paths or {}).items()}}
+    profile = {"name": "pm", "os": _local_os(), "targets": list(targets),
+               "document_store": store, "paths": paths}
+    if not claude_code_config:
+        paths.pop("claude_code_config")      # Claude Code falls back to its ~/.claude.json default
+    (tmp / "machines" / "pm.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
+    for slug in checkouts:
+        manifest = tmp / "registry" / "projects" / f"{slug}.yaml"
+        data = _y.safe_load(manifest.read_text(encoding="utf-8"))
+        data.setdefault("local_path", {})["pm"] = slug
+        manifest.write_text(_y.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return loader.load(tmp), tmp
+
 
 def _plant_overlay_target(tmp: Path, name: str = "overlay-harness") -> Path:
     dest_dir = tmp / "registry" / "local" / "targets"

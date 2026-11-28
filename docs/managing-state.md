@@ -81,8 +81,8 @@ Each line of a `deploy`/`diff` plan is `[state]  <path> — <detail>  <flag>`. T
 | `drift` | File was edited in place; registry unchanged. | Depends on **policy** (below): capture+overwrite, or block. |
 | `conflict` | Either edited-in-place **and** registry-changed, **or** an untracked existing file that differs. | Depends on **policy**: capture+overwrite, or block. |
 | `resolved` | Live already matches the registry but the lock was stale (e.g. right after `adopt`). | Re-locks; **never** needs `--force`. |
-| `merge` | A tool-owned config file (Antigravity `config.json`, Claude Desktop `claude_desktop_config.json`). | Splices only Mitos-owned keys in; never a whole-file overwrite. |
-| `orphan` | Previously deployed by Mitos, no longer in the plan (a deselected skill, a retired project). | Kept on disk until you `--prune`. |
+| `merge` | A tool-owned config file (Claude Code's `~/.claude.json`, Claude Desktop's `claude_desktop_config.json`, Antigravity's `mcp_config.json` and `config.json`). | Splices only Mitos-owned keys in; never a whole-file overwrite. |
+| `orphan` | Previously deployed by Mitos, no longer in the plan (a deselected skill, a retired project) — or, for a tool-owned config, an *entry* Mitos wrote into it that the plan no longer owns (a server removed from a machine's connections), listed as `<file> → <key>`. | Kept until you `--prune`; a whole file is deleted, a config entry is removed key by key and the file itself never is. |
 | `clone` | A project repo to check out beside its project node. | Clones if absent; fast-forwards an existing clean checkout on its manifest branch; never resets, stashes, re-checks-out, or deletes one (a dirty/detached/diverged checkout is skipped and reported). |
 
 The two flags you'll see on `drift`/`conflict` lines:
@@ -119,8 +119,10 @@ when its deployed copy drifts:
   section by section.
 
 **Capture exemptions:** `env` files (the intake queue must never hold secrets — their canonical
-source is your `.local/` overlay), staged `.zip` skills (binary build artifacts), and
-`generated` files (no partial to route to) are never snapshotted to `inbox/`.
+source is your `.local/` overlay), staged `.zip` skills (binary build artifacts), `generated` files
+(no partial to route to), and anything in a harness's MCP config (a file Mitos merges into, or
+wrote from `connections/`) are never snapshotted to `inbox/` — not on a normal deploy and not on
+`--prune`.
 
 **Skill supporting files.** A skill's `examples/`, `scripts/`, `references/`, `templates/` and
 `resources/` files deploy alongside
@@ -135,13 +137,14 @@ This is a plan from a first real deploy where the machine already had Antigravit
 
 ```
 deploy plan for windows-laptop (apply):
-  [conflict ] ~/.gemini/config/mcp_config.json — untracked existing file  <-- protected, blocked
+  [merge    ] ~/.claude.json — exists
+  [merge    ] ~/.gemini/config/mcp_config.json — exists
   [merge    ] ~/.gemini/config/config.json — exists
-  [unchanged] ~/.gemini/config/skills/gws/SKILL.md — untracked existing file
+  [unchanged] ~/.gemini/config/skills/example-skill/SKILL.md — untracked existing file
   [conflict ] ~/.gemini/config/skills/changelog/SKILL.md — untracked existing file  <-- will capture to inbox/, then overwrite
-  [conflict ] ~/ClaudeSkills/gws.zip — untracked existing file  <-- protected, blocked
+  [conflict ] ~/ClaudeSkills/example-skill.zip — untracked existing file  <-- protected, blocked
+  [conflict ] C:/Projects/ContextTree/Projects/Example Project/AGENTS.md — untracked existing file  <-- protected, blocked
   [create   ] C:/Projects/ContextTree/Projects/AGENTS.md
-  [create   ] C:/Projects/ContextTree/Projects/Apdict/AGENTS.md
   ...
   [clone    ] C:/Projects/ContextTree/Projects/Mitos/mitos — absent -> will clone
 
@@ -150,17 +153,17 @@ refusing to deploy: 2 protected file(s) drifted. Resolve with `adopt` / `harvest
 
 Line by line:
 
-- **`mcp_config.json` — conflict, protected, blocked.** A file is already there, differs from what
-  Mitos would write, and its policy is `protect`. This single file (and `gws.zip`) is why the whole
-  run is **refused** — nothing was written.
-- **`config.json` — merge.** Tool-owned; Mitos will splice only its MCP entries in and leave the
-  rest of your Antigravity config alone. (A merge never blocks.)
-- **`gws/SKILL.md` — unchanged (untracked).** Those files already match what Mitos would deploy, so
-  there's nothing to do; they'll just be recorded in the lock.
+- **`.claude.json`, `mcp_config.json`, `config.json` — merge.** Tool-owned; Mitos will splice only
+  its own MCP entries in (`mcpServers.<entry>`, and the `mcp(<entry>/…)` tool grants) and leave the
+  rest of each config, and any server you added by hand, alone. (A merge never blocks.)
+- **`example-skill/SKILL.md` — unchanged (untracked).** Those files already match what Mitos would
+  deploy, so there's nothing to do; they'll just be recorded in the lock.
 - **`changelog/SKILL.md` — conflict, will capture+overwrite.** Differs, but its policy is `harvest`,
   so on a real run it would be snapshotted to `inbox/` and then overwritten — *not* a blocker.
-- **`gws.zip` — conflict, protected, blocked.** The second protected file. (Note: zips are exempt
-  from capture, so `--force` would overwrite it without an `inbox/` snapshot.)
+- **`example-skill.zip` and `Example Project/AGENTS.md` — conflict, protected, blocked.** A file is
+  already there, differs from what Mitos would write, and its policy is `protect`. These two are why
+  the whole run is **refused** — nothing was written. (Note: zips are exempt from capture, so
+  `--force` would overwrite the zip without an `inbox/` snapshot.)
 - **`create` / `clone` lines** — new files and a project checkout; harmless.
 
 **Why this is the expected first-deploy experience.** Mitos found pre-existing files it never wrote.
@@ -201,22 +204,35 @@ folder, and prints `pruned dir <path>/`. A folder that still holds files Mitos d
 example a repo checkout) is kept and reported as `kept dir <path>/ (holds files Mitos did not deploy)`;
 a folder holding anything else is never removed. Deletion is never a silent side effect.
 
-**7. Third-party configs (`merge`).** Antigravity `config.json` and Claude Desktop `config.json` are
-never overwritten — Mitos owns only specific keys and splices them in, preserving everything else you
-have in those files. Ownership can be a whole top-level key (the MCP server entries) or a single
-dotted LEAF path inside an otherwise tool/user-owned block — so sibling settings in that same block
-are never touched. Several merge blocks may target the same file; compile refuses if their owned keys
-ever overlap.
+**7. Third-party configs (`merge`).** Claude Code's `~/.claude.json`, Claude Desktop's
+`claude_desktop_config.json` and Antigravity's `mcp_config.json` and `config.json` are never
+overwritten — Mitos owns only specific keys and splices them in, preserving everything else you have
+in those files. Ownership is a dotted path: for MCP wiring one `mcpServers.<entry>` per wired server
+(so a server you added by hand survives), and inside Antigravity's allow list only the `mcp(<entry>/…)`
+grants. An entry already sitting under a name Mitos wires is replaced — the registry wins.
+Several merge blocks may target the same file; compile refuses if their
+owned keys ever overlap. The merge is built in memory, skipped when it changes nothing, and written
+through a temp file and `os.replace`, never in place; a file that is not valid JSON is reported and
+left untouched (`warn: … is not valid JSON`), and the deploy carries on.
 
-> **Merge residue on retirement (a known asymmetry).** A `merge` output is never recorded in the
-> lockfile — the deploy write loop `continue`s before the lock entry is built (`build/agentic/commands.py`).
-> So a retired merge (e.g. a third-party `config.yaml` `mcp_servers`/settings lane, removed when the
-> target that owned it was retired) leaves its keys **in** the third-party file, and — because
-> orphans are computed as lockfile-paths minus planned-paths — those keys never surface as a
-> reportable orphan and `--prune` cannot reach them. Invariant #9's "deletion is explicit" holds; its
-> companion "orphans are reported" does not, because merges live outside the orphan mechanism. Removing
-> a retired merge's keys is a manual edit of the tool's config file. A separate change to lockfile-track
-> merge outputs so retirement becomes reportable is tracked but not yet implemented.
+**8. Merge entries are tracked by key, so a removed one is reported.** Every merge path gets a
+lock record of the entries it owns — `{kind, drift_policy, owned_keys, owned_prefixes, sources}`, no
+content and no hash. When a server leaves a machine's `document_store:`, its entries in
+`~/.claude.json`, Claude Desktop's config and Antigravity's `mcp_config.json`, and its
+`mcp(<entry>/…)` grants in Antigravity's `config.json`, stop being planned: the deploy lists each as
+`[orphan   ] <file> → <key>` (a grant prefix as `<prefix>*`) and **leaves it in place**, in the
+file and in the lock. `deploy --prune` then deletes exactly those dict keys and only the list
+elements with a stale prefix — never the file, never the allow list itself, and nothing is captured
+to `inbox/`. A server whose secret is missing is left unwired but its earlier entries are neither
+orphans nor dropped from the record.
+
+A lock written by a release before entry tracking holds a whole-file entry (no keys) for a path
+such as `mcp_config.json`. While the path is still planned it is replaced by a key record on the next
+deploy. If the path is no longer planned it is reported as a whole-file orphan, and `--prune` drops
+its lock entry, leaves the file on disk and prints `kept <path>: MCP config written before entry
+tracking — remove its entries by hand`. The first deploy after upgrading prints one
+`replacing <key> in <file>: not written by Mitos` line for each MCP entry already wired, since no
+record of it existed; the entry is replaced by the registry's definition.
 
 ## The reconciliation toolbox
 
@@ -233,7 +249,7 @@ ever overlap.
 | `deploy --machine M --prune` | Delete orphans (capturing drifted ones first), then the empty folders they leave. |
 
 `adopt` only works on **text** files. It refuses, with the right instruction, on: `env` files (edit
-`.local/` or the `connections/env/` template), staged `.zip` skills (edit the skill and recompile),
+`.local/` or the env template), staged `.zip` skills (edit the skill and recompile),
 `generated` graph-tree files (edit `registry/graph/<slug>.jsonld`), and JSON/YAML configs (edit
 `connections/servers.yaml`).
 

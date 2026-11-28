@@ -10,4 +10,3 @@ rdflib>=7.0
 # Optional workspace-connector backends are NOT installed here — they are lazy-imported only
 # when used. Install them on demand (see pyproject.toml [connectors]):
 #   mcp connector (talk to a running MCP server):  pip install requests
-#   gws connector (direct Google OAuth):           pip install google-api-python-client google-auth-oauthlib

@@ -400,7 +400,7 @@ function renderStagedRows(g) {
       if (d.webUrl) {
         const a = el("a", "staged-link", "Open");
         a.target = "_blank"; a.rel = "noopener";
-        a.href = d.webUrl;   // webUrl is a known-safe Drive/workspace URL from the connector
+        a.href = d.webUrl;   // webUrl is a known-safe workspace URL from the connector
         meta.append(a);
       }
       body.append(meta);

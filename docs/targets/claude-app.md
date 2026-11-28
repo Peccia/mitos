@@ -65,14 +65,14 @@ below). **This requires Node.js / `npx` on the machine.**
 | Process | Who starts it | When |
 |---|---|---|
 | `npx mcp-remote` (the bridge) | Claude Desktop — automatic | Spawned on Desktop launch, killed on exit. `npx -y` downloads the package on first run (needs internet once), then uses the local npm cache. No user action needed. |
-| The GWS HTTP server (what the bridge connects *to*) | You — manually | Must be running at the configured URL before Desktop connects. If it isn't up, the bridge connects and immediately fails. Start it before launching Desktop. |
+| The MCP server itself (what the bridge connects *to*) | You — manually | Must be running at the configured URL before Desktop connects. If it isn't up, the bridge connects and immediately fails. Start it before launching Desktop. |
 
-Mitos deploys the bridge config; it does not start or manage the GWS server process.
+Mitos deploys the bridge config; it does not start or manage the server process.
 
 ```json
 {
   "mcpServers": {
-    "gws-mcp-local": {
+    "example-server": {
       "command": "cmd",
       "args": ["/c", "npx", "-y", "mcp-remote@0.1.29",
                "http://<ip:port>/mcp", "--transport", "http-only", "--allow-http"]
@@ -83,7 +83,7 @@ Mitos deploys the bridge config; it does not start or manage the GWS server proc
 
 Two mcp-remote flags are required for this case (confirmed against the mcp-remote README):
 
-- **`--transport http-only`** — gws speaks streamable HTTP, not SSE. mcp-remote's default
+- **`--transport http-only`** — a streamable-HTTP server does not speak SSE. mcp-remote's default
   is `http-first` (try HTTP, fall back to SSE on a 404); pinning `http-only` skips the
   spurious SSE attempt. An SSE server would instead get `sse-only`.
 - **`--allow-http`** — mcp-remote **refuses a non-`https` URL** unless this flag is set
@@ -95,7 +95,11 @@ Electron's `child_process.spawn` cannot resolve directly (bare `"command": "npx"
 with `ENOENT` / "Connection closed"). On **macOS/Linux** it is plain `"command": "npx"`.
 The renderer is OS-aware (`claude_desktop_mcp_config(..., os_name=...)`, fed the machine
 profile's `os:`). A server already described with a native stdio `command:` in
-`servers.yaml` is passed through unbridged.
+`servers.yaml` is passed through unbridged: its `command`, `args` and `env` become the entry.
+
+Every server the machine names in `document_store:` gets its own entry, under the server's
+`alias` (else its key) — the name Desktop lists the server under and prefixes its tools with.
+Entry names are letters, digits, hyphens and underscores only, and unique per machine.
 
 **Security — the bridge package is version-pinned.** `npx` runs whatever `mcp-remote`
 resolves to as a child of Claude, so a floating tag (`mcp-remote` / `@latest`) would let a
@@ -107,10 +111,24 @@ A test asserts the rendered args carry the pinned spec and never the bare packag
 constant intentionally — never widen it to a range.
 
 > **No Node?** Then the only alternatives are fronting the server with a real `https`
-> endpoint (reverse proxy + TLS) so the Connectors UI accepts it, or doing without GWS
+> endpoint (reverse proxy + TLS) so the Connectors UI accepts it, or doing without those
 > tools on Desktop. A one-time Node install is the lower-maintenance option.
 
-**Merge, not overwrite:** Claude Desktop keeps its own preferences (theme, layout, account state) in this *same* file, so a whole-file write would erase them. The target uses `kind: json_merge` owning the top-level `mcpServers` key (`owned_keys: [mcpServers]`) — the same mechanism as Antigravity `config.json` — splicing the Mitos server block in and leaving every other key untouched.
+**Secret headers.** A URL server that names a `headers:` entry with a secret (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`, the value in `.local/<server>.env`) reaches Desktop through the bridge's `--header` argument, which names an environment variable rather than carrying the value, and the value sits in the entry's `env`:
+
+```json
+"example-server": {
+  "command": "cmd",
+  "args": ["/c", "npx", "-y", "mcp-remote@0.1.29", "https://example.test/mcp",
+           "--transport", "http-only",
+           "--header", "Authorization:${MCP_HEADER_AUTHORIZATION}"],
+  "env": { "MCP_HEADER_AUTHORIZATION": "Bearer <the local secret>" }
+}
+```
+
+The variable is `MCP_HEADER_` plus the header name upper-cased with every character other than `A-Z0-9` turned into `_` (`X-Api-Key` → `MCP_HEADER_X_API_KEY`). This is the form the mcp-remote README gives for Claude Desktop on Windows, where a literal `Bearer <token>` argument is split at its space under `cmd /c`. A command server's `env` values are written as the entry's `env`. An OAuth server names no header and gets a bare bridge.
+
+**Merge, not overwrite:** Claude Desktop keeps its own preferences (theme, layout, account state) and any server you added by hand in this *same* file, so a whole-file or whole-key write would erase them. The target uses `kind: json_merge` owning `mcpServers.<entry>` for each wired server (`owned_keys: [mcpServers.example-server, …]`) — the same mechanism as Antigravity's two files — splicing the Mitos entries in and leaving every other key, and every server entry Mitos did not write, untouched. If an entry already sits under a name Mitos wires, the registry wins and the deploy replaces it.
 
 ## Skills
 
@@ -154,9 +172,9 @@ paths:
 
 > Use the `~` form, never `%APPDATA%` — `io.expand()` does not expand environment variables.
 
-**MCP ownership:** `kind: json_merge` owning the top-level `mcpServers` key
-(`owned_keys: [mcpServers]`) — the same surgical-merge pattern as Antigravity's
-`config.json`. Claude Desktop stores its own preferences in this *same* file, so a
-whole-file write would erase them; owning just `mcpServers` splices the bridge in and
-leaves every sibling key intact. A user-added entry *inside* `mcpServers` is replaced on
-the next deploy (Mitos owns that whole key) — add servers to `connections/servers.yaml`.
+**MCP ownership:** `kind: json_merge` owning `mcpServers.<entry>` for each wired server
+(`owned_keys: [mcpServers.example-server, …]`) — the same surgical-merge pattern as Antigravity's
+two files. Claude Desktop stores its own preferences in this *same* file, so a whole-file write
+would erase them; owning just the wired entries splices the bridges in and leaves every sibling
+key and every server you added by hand intact.
+on the next deploy (the registry wins).

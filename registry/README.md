@@ -32,7 +32,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 │   └── <name>/SKILL.md
 ├── agents/                  ← your subagents (deployed to harnesses that support them)
 │   └── <name>.md
-├── prompts/                 ← harness-agnostic reusable prompts
+├── prompts/                 ← reusable prompts, used from the console (never deployed)
 │   └── <name>.md
 ├── projects/                ← project manifests (stage, repo, document_store)
 │   └── <slug>.yaml
@@ -57,7 +57,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `context/` | Domain and project background prose the agents read | partial path |
 | `skills/<name>/SKILL.md` | Your own skills, or overrides of a core skill | skill name |
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |
-| `prompts/<name>.md` | Harness-agnostic reusable prompts (the substrate every harness understands) | prompt name |
+| `prompts/<name>.md` | Reusable prompts with `name`, `description`, `version` and `category` and no targets: used from the console's Prompt Library, never deployed | prompt name |
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | target name |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
@@ -160,14 +160,13 @@ repo: "git@github.com:you/acme.git"   # optional; a single URL or a list of URLs
 #   - "git@github.com:you/frontend.git"
 #   - "git@github.com:you/backend.git"
 # Basenames within a project must be unique — two repos with the same name fail compile.
-document_store: gws           # optional; an MCP server from connections/servers.yaml, or `none`
+document_store: example-server   # optional; an MCP server from your servers.yaml, or `none`
 local_path:
   windows-main: acme          # per-machine checkout dir (relative → under that machine's projects_root)
   linux-box: ~/code/acme      # absolute (~, /, or D:/…) passes through unchanged
 exclude_folders:              # optional; folder names or IDs to skip during `mitos connect` staging
   - Archive
 skills: [plan]                # optional; each skill must exist AND target claude-code or antigravity
-prompts: [bug-report]         # optional; each prompt must exist AND target claude-code
 context:                      # label → registry-relative partial (must resolve to a real file)
   assistant: registry/context/projects/acme-redesign.md
 ```
@@ -189,7 +188,7 @@ context:                      # label → registry-relative partial (must resolv
 | `local_path` | no | Map of **machine name → checkout directory**. Each key must be a machine the loader knows. A *relative* value resolves under that machine's `projects_root`; a value starting `~`, `/`, or a drive letter (`D:/…`) is taken as-is. This is how one manifest stays correct on a C:\ box and a D:\ box at once. |
 | `exclude_folders` | no | List of folder **names or IDs** to skip during `mitos connect` staging. Merged with any `exclude_folders` defined on the server in `connections/servers.yaml` (server entries first, then project entries, deduped). |
 | `skills` | no | Skills bound to *this project's* checkout (deployed to `<checkout>/.claude/skills/` or `.agents/skills/`). Each must exist **and** list `claude-code` or `antigravity` in its own `targets:` — the manifest decides *which projects*, the skill decides *which tools*. |
-| `prompts` | no | Prompts bound to *this project's* Claude Code checkout (deployed to `<checkout>/.claude/commands/<name>.md`). Each must exist **and** list `claude-code` in its own `targets:`. |
+| `prompts` | retired | A manifest's `prompts:` list is retired: prompts never deploy. `compile` reports the list and ignores it (a list naming an unknown prompt compiles too); delete it. |
 | `context` | no | Map of **label → partial path** (under `registry/…`). Each must resolve to a real partial; a dangling reference aborts compile. These prose files are what the agents actually read for the project. |
 | `context_tree` | no | One subdirectory name. Mounts the whole project tree at `<local_path>/<subdir>/Projects/` inside this project's checkout, on machines without a `context_root`. Must not collide with a repo checkout basename. |
 
@@ -208,7 +207,7 @@ but each box deploys only its own with `deploy --machine <name>`.
 name: windows-main            # unique; this is the `deploy --machine` target
 os: windows                   # windows | linux | macos — deploy REFUSES on a host whose OS differs
 targets: [claude-code, antigravity, claude-app, context-tree]   # which adapters emit here
-document_store: gws           # optional — the connection(s) THIS box has; gates all MCP wiring
+document_store: example-server   # optional — the connection(s) THIS box has; gates all MCP wiring
 paths:
   projects_root: "C:/Projects"          # base for relative project local_paths
   context_root: "C:/Mitos"              # where the context tree (Projects/ roster + project nodes) lands
@@ -217,7 +216,7 @@ paths:
   claude_skills_staging: "~/ClaudeSkills"   # where skill .zip bundles are staged for manual upload
   claude_code_skills: "~/.claude/skills"
   claude_code_agents: "~/.claude/agents"
-  gws_env: ".local/gws.env"             # <server>_env → where a merged MCP env file is written
+  example-server_env: ".local/example-server.env"   # <server>_env → where a merged MCP env file is written
 sync:                                   # optional — consumed only by `mitos sync`, never the compiler
   backend: git                          # git is the only backend (may be omitted)
   git:
@@ -250,8 +249,9 @@ sync:                                   # optional — consumed only by `mitos s
 | `claude_code_skills` | claude-code | Claude Code's personal/user-level skill dir (`~/.claude/skills/`, [confirmed](https://code.claude.com/docs/en/skills)). `scope: global` (default) skills targeting `claude-code` deploy here; `scope: project` skills deploy only to the projects that bind them instead. |
 | `claude_code_agents` | claude-code | Claude Code's personal/user-level agents dir (`~/.claude/agents/`). Subagents authored in `registry/agents/<name>.md` deploy here. |
 | `claude_skills_staging` | claude-app | Where skill `.zip` bundles are staged for **manual** upload to claude.ai (Customize > Skills; syncs to web + Desktop). claude-app has no project-scoped surface — it ignores a skill's `scope` and always stages every skill it targets. |
-| `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set ONLY when a LAN/HTTP MCP server must reach Desktop (the https-only Connectors UI can't add it). Writes an `npx mcp-remote` bridge — **requires Node.js/npx**. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
-| `<server>_env` | deploy (connections lane) | Destination for a merged MCP env file, e.g. `gws_env: ".local/gws.env"`. Secrets are merged in here at deploy time, never committed. |
+| `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set it to wire the MCP servers the machine names in `document_store:` into Desktop — every server, not one (the https-only Connectors UI can't add a LAN/HTTP server). A URL server gets an `npx mcp-remote` bridge — **requires Node.js/npx**; a command server is written as its command. Only `mcpServers.<entry>` is Mitos's; a server you added by hand is kept. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
+| `claude_code_config` | claude-code | Where Claude Code's user-scope config lives. Optional: the default is `~/.claude.json`. Mitos merges every server the machine names in `document_store:` into its `mcpServers` once per machine (so every project opened there lists them, and no checkout gains an `.mcp.json`), owning only `mcpServers.<entry>`. Restart open Claude Code sessions after a connections deploy. |
+| `<server>_env` | deploy (connections lane) | Destination for a merged MCP env file, e.g. `example-server_env: ".local/example-server.env"`. Secrets are merged in here at deploy time, never committed. |
 
 #### Workstation vs Context-tree: two claude-code deploy modes
 
@@ -274,47 +274,51 @@ The context partial's `audience` does **not** need to include `claude-code` — 
 ### MCP server definitions — `connections/servers.yaml`
 
 Servers are external **tools**, not registry content, so they live in `connections/` on their own
-deploy lane — but the overlay can still override or add servers via
-`registry/local/connections/servers.yaml` (per-server last-layer-wins), which is why this file
-appears in the overlay map above. The canonical contract for each server's env/credentials/transport
-is its **upstream repo** (the `repo:` field) — consult that upstream README before adding keys; don't
-invent them.
+deploy lane. **Core ships none**: you define yours in `registry/local/connections/servers.yaml` (the
+overlay, which is why this file appears in the overlay map above), starting from
+[`connections/servers.example.yaml`](../connections/servers.example.yaml), which shows every setting.
+The canonical contract for each server's env/credentials/transport is its **upstream repo** (the
+`repo:` field) — consult that upstream README before adding keys; don't invent them.
 
 ```yaml
 servers:
-  gws:                                   # the server key — referenced by a project's document_store
-    description: Google Workspace suite — source of truth for user data.
-    repo: https://github.com/taylorwilsdon/google_workspace_mcp   # upstream config contract
-    setup_docs: docs/connectors/google-workspace.md
+  example-server:                        # the server key — referenced by a project's document_store
+    description: Example server — a document store.
+    repo: https://example.test/org/example-mcp-server   # upstream config contract
+    setup_docs: docs/connectors/custom-servers.md
     transport: streamable-http
-    url: http://localhost:8000/mcp       # default endpoint
+    url: http://localhost:9100/mcp       # default endpoint
     urls:                                # optional per-machine overrides (e.g. reach it over the LAN)
-      linux-box: http://192.168.1.20:8000/mcp
+      linux-box: http://192.168.1.20:9100/mcp
     hosted_on: [linux-box]               # machines that actually run this server (must exist)
-    env_template: connections/env/gws.env.example   # tracked template
-    env_local: .local/gws.env            # merged real values (gitignored)
+    env_template: connections/env/example-server.env.example   # optional tracked template
+    env_local: .local/example-server.env # the secrets file (gitignored)
     graph_enum:                          # optional: lets the generic `mcp` connector enumerate docs
-      list_tool: search_drive_files      # required when graph_enum is present
+      list_tool: list_documents          # required when graph_enum is present
       query_arg: query                   # the tool arg that carries a folder/name scope
       fields:                            # map the tool's fields → the lean graph shape
         id: id                           # `id` and `name` are required
         name: name
         dateModified: modifiedTime
-        webUrl: webViewLink
+        webUrl: url
     tools:                               # categorized inventory of the server's MCP tools
-      drive: [search_drive_files, get_drive_file_content, …]
+      documents: [list_documents, read_document, …]
 ```
 
 | Field | Required | What it does / how it's validated |
 |---|---|---|
-| *(server key)* | **yes** | The map key (e.g. `gws`) is the server's name — what a project's `document_store` points at. |
+| *(server key)* | **yes** | The map key (e.g. `example-server`) is the server's name — what a project's `document_store` points at. |
 | `repo` | recommended | Upstream project that **defines the config contract**. The source of truth for which env vars and credential files exist. |
 | `setup_docs` | recommended | Path to the connector's setup guide under `docs/connectors/`. |
-| `transport`, `url` | recommended | How the server speaks and its default endpoint. |
+| `transport`, `url` | recommended | How the server speaks and its default endpoint. A server is reached by `url` **or** started from a `command` — exactly one of the two is required. |
+| `command`, `args` | no | A server Mitos starts as a local process instead of reaching by address: `command` is the program, `args` a list of strings. Wired into Claude Code, Claude Desktop and Antigravity as that command (no bridge). |
+| `alias` | no | The entry name the server's harness entries use in Claude Code, Claude Desktop and Antigravity (and the prefix its tools carry there). Defaults to the server key. Letters, digits, hyphens and underscores only, and unique among the servers one machine names in `document_store:` — any other name, or two servers on one machine with the same name, is refused at compile. A harness target's whole-file `mcp.json` stays keyed by the server key. |
 | `urls` | no | Per-machine URL overrides — keys must be known machines. Lets one host reach a server running on another (e.g. over the LAN). |
 | `hosted_on` | no | Machines that run the server — must be known machines. |
-| `env_template` / `env_local` | no | The tracked `*.env.example` and the gitignored merged target. Only the template is committed (invariant #6). |
-| `graph_enum` | no | Teaches the backend-agnostic `mcp` connector how to enumerate this store for knowledge-graph init. When present, `list_tool` is required and `fields` **must** map both `id` and `name`. A store *without* `graph_enum` falls back to a dedicated backend connector (e.g. `gws` OAuth). |
+| `env_template` / `env_local` | no | The tracked `*.env.example` and the gitignored values file. Only the template is committed (invariant #6). `env_local` (default `.local/<server key>.env`) is the file of `KEY=VALUE` secrets that `headers` and `env` reference by `${NAME}`. |
+| `headers` | no | A URL server's request headers, a mapping of strings. A value may reference a secret as `${NAME}` (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`): a deploy replaces it with the `NAME` value from the server's `env_local` file in Claude Code's and Antigravity's `headers`, and in Claude Desktop through the bridge's environment (the `--header` argument names a variable; the value sits in the entry's `env`). **Omit it for a server that signs in through OAuth** — it is wired with no secret and the harness runs the sign-in. Two header names that sanitize to one variable (`X-Api` and `X_Api`) are refused. |
+| `env` | no | A command server's environment, a mapping of strings, with the same `${NAME}` references. A deploy gives each harness the resolved values. `${NAME}` is expanded only inside `headers` and `env` values — never in `url`, `command` or `args`. |
+| `graph_enum` | no | Teaches the backend-agnostic `mcp` connector how to enumerate this store for knowledge-graph init. When present, `list_tool` is required and `fields` **must** map both `id` and `name`. A store *without* `graph_enum` stops `mitos connect` with an error, unless it names a built-in backend (`local`, `mock`). When the server defines secret `headers`, `connect` sends them from `.local/<server>.env`. |
 | `tools` | no | Categorized inventory of the server's MCP tools — documentation/reference for what the server exposes. |
 
 ## Everything here is optional
@@ -338,10 +342,12 @@ The overlay repo is intentionally narrow — two things stay out of it:
 - **The public core.** `registry/identity/`, `registry/skills/`, … (the neutral defaults and the
   compiler) live in the **main Mitos repo**, which you update with a plain `git pull`. The overlay
   repo carries *only* `registry/local/`.
-- **Secrets.** Real credentials and env values live in `.local/` (gitignored, per-machine) and are
-  merged in at deploy time — **never** committed, never synced (invariant #6). Only
-  `connections/env/*.env.example` *templates* are tracked, and those are in the public core, not
-  here.
+- **Secrets.** Real credentials and env values live in `.local/` (gitignored, per-machine) —
+  for an MCP server, `.local/<server key>.env` holds the `NAME=value` pairs its `headers` and `env`
+  reference as `${NAME}`. They are merged in at deploy time (and read by `mitos connect`) —
+  **never** committed, never synced, never present at compile (invariant #6). If a server needs a
+  secret the machine's `.local/` file lacks, the deploy names the server and the secret and leaves
+  that server unwired; nothing is written for it. Only `*.env.example` *templates* are tracked.
 
 Proposals captured by your tools land in `registry/local/inbox/` (inside the overlay), which travels directly with your overlay repository so you can review them on any machine.
 

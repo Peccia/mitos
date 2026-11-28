@@ -161,7 +161,10 @@ function renderDeployPlan(plan) {
     body.append(sec);
   };
   section("orphan(s) — kept on disk (--prune is CLI-only)", plan.orphans, (p) => p);
+  section("orphaned MCP entr(ies) — kept in their config file (--prune is CLI-only)",
+    plan.entry_orphans || [], (e) => e);
   section("skill warning(s)", plan.skill_warnings, (w) => w);
+  section("secret warning(s)", plan.secret_warnings || [], (w) => w);
   section("repo clone(s)", plan.clones,
     (c) => `${c.dest} — ${c.present ? "present, untouched" : "absent -> will clone"}`);
 }

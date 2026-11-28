@@ -7,8 +7,8 @@
 | Context | ✅ | `CLAUDE.md` per project or at repo root |
 | Skills | ✅ | `.claude/skills/<name>/SKILL.md` (project) or `~/.claude/skills/<name>/SKILL.md` (personal/global) — see [Skill scope](#skill-scope-global-vs-project) below |
 | Agents | ✅ | `~/.claude/agents/<name>.md` (personal/global) — see [Agents](#agents--claudeagents) below |
-| Prompts (slash-commands) | ✅ **confirmed** | `.claude/commands/<name>.md` — per-project; `~/.claude/commands/` — global (user-level) |
-| MCP config | project `.mcp.json` | Not currently wired in Mitos (no project opts in) |
+| Prompts (slash-commands) | Not deployed | Claude Code supports `.claude/commands/<name>.md`, but Mitos prompts are used from the console's Prompts view only — see [Prompts](#prompts--not-deployed) below |
+| MCP config | ✅ | `~/.claude.json` (user scope) — every server a machine names in `document_store:`, wired once per machine; see [MCP servers](#mcp-servers--claudejson) below |
 
 ## Skill scope: global vs. project
 
@@ -34,44 +34,48 @@ Set/edit `scope` via the Operator Console's Skills view (select the skill, then 
 `scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
 
 
-## Slash-command prompts — `.claude/commands/`
+## MCP servers — `~/.claude.json`
 
-Claude Code reads `.md` files from two locations:
-- **Project-scoped:** `<project-root>/.claude/commands/<name>.md` — available only in that project
-- **User-scoped (global):** `~/.claude/commands/<name>.md` — available in every Claude Code session
+Every server a machine names in its `document_store:` (and defines in
+`connections/servers.yaml`) is wired into Claude Code **once for the whole machine**, so every
+project opened there lists it and no checkout gains an `.mcp.json`. Mitos merges the entries into
+Claude Code's user-scope config, `~/.claude.json`, owning only `mcpServers.<entry>` for each wired
+server (the entry name is the server's `alias`, else its key); Claude Code's own state in that file
+and any server you added by hand are kept. Set the machine path `claude_code_config` to put the file
+somewhere else.
 
-Each file becomes a `/name` slash command. The body is injected as the user turn when invoked. The `$ARGUMENTS` placeholder passes any text typed after the command name.
-
-**Supported frontmatter fields:**
-
-```yaml
----
-description: "Short description shown in the slash-command picker"
-allowed-tools: [Bash, Edit, Read]   # optional: restrict the tool set
----
-
-Prompt body here. Use $ARGUMENTS where the user's input should go.
+```json
+{
+  "mcpServers": {
+    "example-server": { "type": "http", "url": "http://localhost:9100/mcp" },
+    "local-tool": { "type": "stdio", "command": "my-server", "args": ["--flag"] }
+  }
+}
 ```
 
-`description:` is displayed in the slash-command palette. `allowed-tools:` is optional and restricts which tools Claude Code may call while handling the command.
+- A server reached by URL is `type: http` (`sse` for an SSE server) and carries `headers` only when
+  its definition names them; a server that starts from a `command` is `type: stdio` with its `args`
+  and `env`.
+- A header that carries a secret is written with the machine's local value: the server's
+  definition names it as `${NAME}` and `.local/<server>.env` holds `NAME=value`. If the value is
+  missing the deploy names the server and the secret and leaves that server unwired.
+- An OAuth server is wired with no secret at all, so Claude Code asks you to sign in the first time
+  you use it.
+- Mitos pre-approves no tool: Claude Code asks the first time each tool is used.
+- Claude Code keeps `~/.claude.json` open in running sessions. **Restart open Claude Code sessions
+  after a connections deploy** so they read the merged file.
+- Run `deploy --lane connections` to touch only this wiring. A server that leaves the machine's
+  `document_store:` stays in the file until you prune it (see `docs/managing-state.md`).
 
-## How prompts deploy in Claude Code
+## Prompts — not deployed
 
-Prompts targeting `claude-code` deploy to per-project `.claude/commands/<name>.md` files.
-
-### Binding Prompts to Projects
-Like skills, prompts are bound to specific project checkouts through the project manifest (`registry/local/projects/<slug>.yaml`):
-
-```yaml
-# registry/local/projects/acme.yaml
-prompts:
-  - bug-report
-```
-
-A bound prompt must exist in `registry/prompts/` (or your overlay `registry/local/prompts/`) and include `claude-code` in its `targets:` frontmatter.
-
-### Rendered Output
-When deployed, Mitos writes `<project-root>/.claude/commands/<name>.md` containing the `description:` frontmatter (for Claude Code's slash-command picker) and the prompt body with `$ARGUMENTS` support. Invoking `/name` within that project's checkout executes the command.
+Mitos never deploys a prompt to Claude Code: a prompt has no targets and is used from the
+console's Prompts view only (copy it, fill its placeholders, paste it into a session). Claude
+Code's own `.claude/commands/<name>.md` slash commands are yours to write by hand; Mitos neither
+writes nor reads them. Content Claude Code should load by itself belongs in a skill (above). A
+leftover `targets:` key on a prompt or a `prompts:` list in a project manifest is retired —
+`compile` reports it and ignores it. A machine that deployed slash commands before keeps those files
+until `deploy --prune`.
 
 ---
 

@@ -568,15 +568,13 @@ def test_choice_token_is_left_literal_by_deploy_expansion():
     out = render.expand_placeholders(treg, text)
     assert "{{@strict,advisory}}" in out and "{{#notes}}" in out
     assert treg.user["given_name"] in out and "{{user_given_name}}" not in out
-    # a planned claude-code prompt output keeps the token
+    # a prompt keeps the token as written and is never planned as an output: it is used from
+    # the Prompts view only, where the copy flow fills the token
     pdir = tmp / "registry" / "local" / "prompts"
     pdir.mkdir(parents=True, exist_ok=True)
     (pdir / "choice-demo.md").write_text("---\nname: choice-demo\ndescription: d\nversion: 1.0.0\ncategory: general\n"
-                                         "targets: [claude-code]\n---\n\nRun in {{@strict,advisory}} mode.\n", encoding="utf-8")
+                                         "---\n\nRun in {{@strict,advisory}} mode.\n", encoding="utf-8")
     rig = loader.load(tmp)
-    machine = next((n for n, m in sorted(rig.machines.items()) if "claude-code" in (m.get("targets") or [])), None)
-    if machine:
-        outs = planner.plan_machine(rig, machine)
-        hits = [o for o in outs if str(o.deploy_path).endswith("choice-demo.md")]
-        for o in hits:
-            assert "{{@strict,advisory}}" in (o.content if isinstance(o.content, str) else o.content.decode("utf-8"))
+    assert "{{@strict,advisory}}" in rig.prompts["choice-demo"].body
+    outs = planner.plan_machine(rig, "rig")
+    assert outs and not any("choice-demo" in str(o.deploy_path) for o in outs)

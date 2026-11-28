@@ -119,6 +119,7 @@ def connector_for_store(reg, store: str, root=None) -> WorkspaceConnector:
     The local fallback means a fresh clone with no Google credentials can still bootstrap
     a knowledge graph from a local project directory.
     """
+    root = root or getattr(reg, "root", None)
     if not store or store == "none":
         from .local import LocalFileConnector
         return LocalFileConnector(root=root)
@@ -134,10 +135,27 @@ def connector_for_store(reg, store: str, root=None) -> WorkspaceConnector:
         machine_name = _active_machine(root)
         if machine_name:
             url = (server.get("urls") or {}).get(machine_name, url)
+        # a server that names a secret header is reached with it: the value comes from the
+        # machine's `.local/<server>.env`, here at connect time only, and is sent as a request
+        # header — never printed, never written to the inbox or the staging file. Offline core
+        # helpers only (invariant #11 allows `io`/`render` beside the connectors).
+        headers = None
+        if server.get("headers"):
+            from ..io import read_server_secrets
+            from ..render import resolve_server_secrets
+            values = read_server_secrets(root, store, server)
+            resolved, missing = resolve_server_secrets({"headers": server["headers"]}, values)
+            if missing:
+                where = server.get("env_local") or f".local/{store}.env"
+                raise ConnectorError(
+                    f"MCP server {store!r} needs secret {missing[0]!r}, missing from {where} — "
+                    f"add {missing[0]}=<value> there, then run connect again")
+            headers = resolved["headers"]
         return MCPConnector(root=root, endpoint=url, enum=enum,
-                            server_name=store)
+                            server_name=store, headers=headers)
     if store in _REGISTRY:
         return get_connector(store, root=root)
     raise ConnectorError(
         f"document_store {store!r} has no graph_enum mapping — add a graph_enum: block to "
-        f"it in connections/servers.yaml (see the gws server for the reference shape)")
+        f"it in registry/local/connections/servers.yaml (connections/servers.example.yaml "
+        f"shows the shape)")

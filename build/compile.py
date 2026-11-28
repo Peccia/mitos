@@ -58,7 +58,10 @@ def main(argv: list[str] | None = None) -> int:
                           help="delete files this compiler previously deployed that "
                                "are no longer planned (deselected skills, retired "
                                "projects) and the empty folders they leave; drifted "
-                               "ones are captured to inbox/ first")
+                               "ones are captured to inbox/ first. MCP entries in a "
+                               "tool's own config file (a server removed from a "
+                               "machine's connections) are removed key by key: the "
+                               "file itself is never deleted or captured")
     p_deploy.add_argument("--target",
                           help="deploy only this adapter's outputs (e.g. claude-app); "
                                "other targets' files and lock entries are untouched")

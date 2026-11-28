@@ -8,7 +8,7 @@ example: true             # a shipped sample: rendered only until you add your o
 stage: build              # ideation | speccing | build | maintain
 repo: ""                  # set the git URL once the project is published
 document_store: none      # MCP server (from connections/servers.yaml) that backs graph init;
-                          # e.g. `gws`. `none` = no document store mapped for this project.
+                          # e.g. a server you defined. `none` = no document store mapped.
 local_path:
   example-windows: example-project   # checkout dir under the machine's projects_root
 context:

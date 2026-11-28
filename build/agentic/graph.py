@@ -108,9 +108,10 @@ class Document:
 
     @property
     def drive_url(self) -> str:
-        """The document's URL. Uses the connector-provided web_url when present; falls back
-        to a synthesized Google Drive link so existing graphs (no url field) still render."""
-        return self.web_url or f"https://drive.google.com/open?id={self.drive_id}"
+        """The document's stored URL (the connector-provided `web_url`), or "" when the
+        graph carries none. Any link synthesized from the id depends on which store the
+        document came from, so it is built by `review._doc_web_url`, never here."""
+        return self.web_url
 
 
 @dataclass(frozen=True)

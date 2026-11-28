@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mitos"
-version = "0.2.1"
+version = "0.3.0"
 description = "A human-agentic registry and compiler that materializes identity, skills, and context across AI tools."
 readme = "README.md"
 license = "MIT"
@@ -39,7 +39,7 @@ dev = [
     "pytest>=8.0",
 ]
 # Workspace connector backends are lazy-imported, optional, and installed only if you use them:
-#   mcp (talk to a running MCP server, e.g. Google Workspace): requests
+#   mcp (talk to a running MCP server): requests
 #   local, mock: standard library only
 connectors = [
     "requests>=2.31",

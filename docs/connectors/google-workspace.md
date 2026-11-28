@@ -2,8 +2,8 @@
 
 This guide describes how to run the [Google Workspace MCP server](https://github.com/taylorwilsdon/google_workspace_mcp)
 (taylorwilsdon's upstream project) locally in a Docker container using your personal
-`@gmail.com` account. This is the **server** the `gws` entry in `connections/servers.yaml`
-points at — an external tool, **not** part of the Mitos repo.
+`@gmail.com` account. This is the **server** the `gws` entry in your overlay's
+`registry/local/connections/servers.yaml` points at — an external tool, **not** part of the Mitos repo.
 
 > **Credential note.** The `client_secret.json` below is the **docker server's** OAuth
 > credential — it lives with the server, never inside Mitos. Mitos itself holds no Google
@@ -48,6 +48,120 @@ renders the `gws` server into each tool's native MCP config (for Antigravity, a 
 configuration file).
 Run a deploy and the wiring lands automatically. Only connect manually if you're using a
 client Mitos doesn't manage.
+
+---
+
+## Define the server in Mitos
+
+Mitos ships no default server, so the `gws` definition lives in **your** overlay. Add it to
+`registry/local/connections/servers.yaml` (merge it into the file if you already have one), then
+name it in each machine profile that should reach the server:
+
+```yaml
+# registry/local/machines/<machine-name>.yaml
+document_store: gws
+```
+
+```yaml
+servers:
+  gws:
+    description: Google Workspace suite — the source of truth for user data.
+    alias: gws-mcp-local
+    repo: https://github.com/taylorwilsdon/google_workspace_mcp
+    setup_docs: docs/connectors/google-workspace.md
+    transport: streamable-http
+    url: http://localhost:8000/mcp
+    urls: {}                      # per-machine addresses, e.g. {my-laptop: http://192.168.1.20:8000/mcp}
+    hosted_on: []                 # machines that run the server, if any are defined
+    # The folder an implementation's return records are published into, and the folder
+    # external evaluation harnesses read. Set it per install in
+    # registry/local/connections/servers.yaml; empty here because a folder id is
+    # one person's data, never a default.
+    returns_container: ""
+    # How the backend-agnostic `mcp` connector enumerates this store's documents for
+    # knowledge-graph init: the MCP tool to call, optional default scope/query, and how the
+    # tool's returned fields map onto the lean graph shape. The connector calls `list_tool`
+    # over this server's `url` (no second OAuth) and reads each result's fields per `fields`.
+    # `webUrl` is stored as schema:url in the graph — not synthesized from the id — so the
+    # stored link works for any store, not just Google Drive.
+    graph_enum:
+      list_tool: search_drive_files
+      query_syntax: google-drive       # activates Drive-specific query construction (folder parents,
+                                       # mimeType filter, recursive BFS); omit for the generic path
+      query_arg: query                 # the tool argument that carries a folder/name scope
+      default_query: ""               # sent when no --folder-id/--query is given; empty = broad listing
+      fields:
+        id: id
+        name: name
+        dateModified: modifiedTime
+        webUrl: webViewLink            # stored as schema:url; drive_url falls back to Drive open-link
+        type: mimeType                 # stored as schema:additionalType (friendly form, e.g. "spreadsheet")
+      # google_workspace_mcp returns search_drive_files results as human-readable text, not JSON.
+      # Each item line looks like: - Name: "file" (ID: <id>, ..., Modified: <date>, ...) Link: <url>
+      # text_fields maps each raw field name to a one-capture-group regex that extracts it from a line.
+      text_fields:
+        id: 'ID: ([^\s,)]+)'
+        name: 'Name: "([^"]+)"'
+        modifiedTime: 'Modified: ([^,)]+)'
+        webViewLink: 'Link: (\S+)'
+        mimeType: 'Type: ([^\s,)]+)'
+      # Pagination: request up to 1000 per page and follow nextPageToken until exhausted.
+      page_size_arg: page_size           # argument name that sets results per call (server default: 10)
+      page_size: 1000                    # request the maximum per call; server may cap lower
+      page_token_arg: page_token         # argument name for the continuation token
+      text_next_token: 'nextPageToken: (\S+)'  # regex to extract the token from the text response
+    tools:
+      calendar: [list_calendars, get_events, manage_event]
+      contacts: [list_contacts, get_contact, search_contacts]
+      docs: [get_doc_content, create_doc, modify_doc_text, import_to_google_doc]
+      drive:
+        [
+          search_drive_files,
+          get_drive_file_content,
+          get_drive_file_download_url,
+          get_drive_shareable_link,
+          create_drive_file,
+          create_drive_folder,
+        ]
+      forms: [create_form, get_form]
+      gmail:
+        [search_gmail_messages, get_gmail_message_content, get_gmail_messages_content_batch]
+      sheets:
+        [read_sheet_values, modify_sheet_values, create_spreadsheet, import_to_google_sheets]
+      slides: [create_presentation, get_presentation, import_to_google_slides]
+      tasks: [list_tasks, get_task, manage_task]
+```
+
+Notes on the entry:
+
+- `alias: gws-mcp-local` is the entry name Claude Desktop and Antigravity list the server under, and
+  the prefix its tools carry there. Keep it if your tools were already named that way.
+- `query_syntax: google-drive` makes the generic `mcp` connector build Drive-specific queries
+  (folder parents, `mimeType` filter, recursive BFS) and lets the console open a document that has no
+  stored link in Drive. Without it, scope is passed verbatim through `query_arg`.
+- Set `urls:` for a machine that reaches the server over the LAN and `hosted_on:` for the machine that
+  runs it. Deploy then wires the server into Claude Code (`~/.claude.json`), Claude Desktop and
+  Antigravity.
+- The server container reads its own environment from `.local/gws.env` (gitignored). These are the
+  variables the upstream project documents for this installation; the OAuth client credentials stay in
+  the `client_secret.json` file, so this env holds no secret:
+
+```bash
+# Streamable-HTTP mode: the server runs an HTTP endpoint on this port
+WORKSPACE_MCP_TRANSPORT=streamable-http
+WORKSPACE_MCP_PORT=8000
+PORT=8000
+# Allow insecure HTTP redirect for local loopback authentication
+OAUTHLIB_INSECURE_TRANSPORT=1
+# Default user email for single-user authentication
+USER_GOOGLE_EMAIL=user@example.com
+# Tool tier: core (essential tools), extended, or complete
+WORKSPACE_MCP_TOOL_TIER=core
+# Bind to all interfaces inside the container so Docker port mapping works
+WORKSPACE_MCP_HOST=0.0.0.0
+# Optional: restrict which tool groups load (comma-separated). Leave unset for tier default.
+# WORKSPACE_MCP_TOOLS=gmail,drive,calendar
+```
 
 ---
 
@@ -125,8 +239,8 @@ the MCP connector lazy-imports. The connector raises a clear error if it is miss
 **`mitos connect` must run on the same machine as the MCP server** (or any machine that can
 reach `http://localhost:8000/mcp`). The server holds the OAuth token — callers just POST to
 the MCP endpoint and the server authenticates to Google on their behalf. If the server is on
-a remote machine, point `url:` in `connections/servers.yaml` (or a
-`registry/local/connections/servers.yaml` field-level override) at its reachable address.
+a remote machine, point `url:` (or the machine's entry under `urls:`) in your
+`registry/local/connections/servers.yaml` at its reachable address.
 
 **Staged discovery — enumerate on the server machine, review on any PC:**
 

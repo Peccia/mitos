@@ -20,11 +20,11 @@ Understand how Mitos models your registry, handles tool configurations, and mana
 
 ## 🛠️ Tool and target setup
 
-Guides for configuring Mitos to deploy custom context, skills, and prompts into specific AI tools:
+Guides for configuring Mitos to deploy custom context and skills into specific AI tools:
 
-- **[Claude Code target](targets/claude-code.md)** — Integrating per-project `CLAUDE.md`, skills, and slash-command prompts.
+- **[Claude Code target](targets/claude-code.md)** — Integrating per-project `CLAUDE.md`, skills, and the machine's MCP servers (`~/.claude.json`).
 - **[Antigravity target](targets/antigravity.md)** — MCP server access, tool permissions, native `AGENTS.md` context, and global/project-scoped skill delivery (`antigravity` target — covers Antigravity IDE + CLI, and Gemini CLI until it retires 2026-06-18; see [the legacy Gemini CLI note](targets/gemini-cli.md)).
-- **[Claude app target](targets/claude-app.md)** — The claude.ai account surface (web + Desktop): staging skill zips for manual upload, and the `npx mcp-remote` bridge for LAN/HTTP MCP servers on Desktop.
+- **[Claude app target](targets/claude-app.md)** — The claude.ai account surface (web + Desktop): staging skill zips for manual upload, and an `npx mcp-remote` bridge for each LAN/HTTP MCP server on Desktop.
 
 ---
 
@@ -33,7 +33,6 @@ Guides for configuring Mitos to deploy custom context, skills, and prompts into 
 How to index your workspace documents into the Mitos knowledge graph so your agents can find the source of truth:
 
 - **[Connectors and document stores overview](connectors/README.md)** — Core connector stages, recursive scopes, and the unassigned staging pool.
-- **[Google Workspace connector](connectors/google-workspace.md)** — Step-by-step OAuth and Docker guide to run the Google Workspace MCP server.
 - **[Custom MCP servers](connectors/custom-servers.md)** — How to write custom `graph_enum` specifications to index arbitrary document stores.
 
 ---

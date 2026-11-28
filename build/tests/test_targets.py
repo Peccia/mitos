@@ -7,7 +7,7 @@ from pathlib import Path
 from conftest import raises as conftest_raises
 from conftest import (
     REPO_ROOT, reg, loader, planner, render, classify_output,
-    _inbox, _temp_registry, _doc, _write_graph,
+    _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
 )
@@ -57,8 +57,15 @@ def test_lint_node_markdown_ignores_headings_in_code_fences():
     assert _lint("x/AGENTS.md", body) == []
 
 
+def _wired(server: dict, entry: str, key: str = "srv") -> dict:
+    """The one-server map the MCP renderers take: server key -> a resolved copy of the
+    definition carrying its harness `entry` name (see planner.wired_servers)."""
+    return {key: {**server, "entry": entry}}
+
+
 def test_antigravity_grants_normalized():
-    grants = render.antigravity_permission_grants(reg.servers["servers"]["gws"], "gws-mcp-local")
+    grants = render.antigravity_permission_grants(
+        _wired(reg.servers["servers"]["gws"], "gws-mcp-local", "gws"))
     allow = grants["userSettings"]["globalPermissionGrants"]["allow"]
     assert "mcp(gws-mcp-local/search_drive_files)" in allow
     # normalization dropped the extended-tier tools Antigravity used to grant
@@ -293,7 +300,7 @@ def test_multi_store_project_renders_one_connection_section_per_store():
     rig = copy.deepcopy(reg)
     rig.machines["example-windows"]["targets"] = ["claude-code", "context-tree"]
     rig.projects["mitos"]["local_path"]["example-windows"] = "Mitos"
-    rig.servers["servers"]["fake2"] = {"description": "Fake Store — a second test store."}
+    rig.servers["servers"]["fake2"] = {"description": "Fake Store — a second test store.", "url": "http://localhost:9000/mcp"}
     rig.projects["mitos"]["document_store"] = ["gws", "fake2"]
     rig.graphs["mitos"] = graphmod.ProjectGraph(
         slug="mitos", name="Mitos", description="test description",
@@ -1025,14 +1032,14 @@ def test_project_agents_md_includes_graph_index_and_emits_details():
     assert "## Example Project — Documents" in pa.content
     # titles-only index (no Drive URL or raw ID in index)
     assert "https://drive.google.com/open?id=" not in pa.content
-    assert "`EXAMPLE_DRIVE_ID" not in pa.content
+    assert "`EXAMPLE_DOC_ID" not in pa.content
 
     # AGENTS_DETAILS.md must be emitted alongside
     details = [o for o in outputs if "Example Project" in o.deploy_path
                and o.deploy_path.endswith(graphmod.DETAILS_FILENAME)]
     assert len(details) == 1, "AGENTS_DETAILS.md must be emitted for projects with a graph"
     det = details[0]
-    assert "EXAMPLE_DRIVE_ID_1" in det.content   # raw ID in details (condensed, inline)
+    assert "EXAMPLE_DOC_ID_1" in det.content   # raw ID in details (condensed, inline)
     assert "https://drive.google.com/open?id=" not in det.content  # no URL — resolved by ID
     assert det.drift_policy == "generated"
 
@@ -1447,13 +1454,14 @@ def test_ssh_key_missing_file_fails_clearly_not_with_rc128():
         assert "ssh key not found" in str(e) and ".ssh" in str(e)
 
 def test_prompt_example_loads():
-    """The shipped example-prompt loads with the expected frontmatter fields."""
+    """The shipped example-prompt loads with the expected frontmatter fields and no targets."""
     p = reg.prompts.get("example-prompt")
     assert p is not None, "example-prompt not found in registry"
     assert p.frontmatter.get("category") == "example"
-    assert p.targets == []          # console-only — no targets set
+    assert "targets" not in p.frontmatter       # a prompt has no targets and no deployment
+    assert not any("example-prompt" in w for w in reg.warnings), "the shipped prompt compiles clean"
 
-def test_prompt_no_targets_is_console_only_not_an_error():
+def test_prompt_without_targets_is_not_an_error():
     """A prompt with no targets: compiles clean, appears in prompt_index."""
     import copy
     r = copy.deepcopy(reg)
@@ -1482,19 +1490,21 @@ def test_prompt_duplicate_name_refused():
     except loader.RegistryError as e:
         assert "duplicate prompt name" in str(e)
 
-def test_prompt_unknown_target_refused():
+def test_prompt_declared_targets_are_retired_not_refused():
+    """FR-3: a prompt that still declares `targets:` — empty, a real target, the retired
+    `agents-md` or an unknown harness — is reported as retired and never validated."""
     import copy
-    r = copy.deepcopy(reg)
-    r.prompts["bad"] = loader.Prompt(
-        name="bad", rel="prompts/bad.md",
-        frontmatter={"name": "bad", "targets": ["nonexistent-harness"]},
-        body="x",
-    )
-    try:
-        loader._validate(r)
-        assert False, "should have raised"
-    except loader.RegistryError as e:
-        assert "unknown target" in str(e)
+    for i, declared in enumerate(([], ["claude-code"], ["agents-md", "unknown-harness"],
+                                  ["nonexistent-harness"])):
+        r = copy.deepcopy(reg)
+        rel = f"local/prompts/legacy-{i}.md"
+        r.prompts[f"legacy-{i}"] = loader.Prompt(
+            name=f"legacy-{i}", rel=rel,
+            frontmatter={"name": f"legacy-{i}", "targets": declared}, body="x")
+        loader._validate(r)    # must not raise
+        notices = [w for w in r.warnings if rel in w]
+        assert len(notices) == 1 and "'targets' is retired" in notices[0], notices
+        assert "never deploy" in notices[0]
 
 def test_prompt_overlay_replaces_by_name():
     import copy
@@ -1508,148 +1518,70 @@ def test_prompt_overlay_replaces_by_name():
     assert p.category == "overridden"
     assert p.rel.startswith("local/")
 
-def test_antigravity_deploys_no_prompts():
-    """The antigravity prompt lane is retired: Antigravity's skill discovery only reads
-    <folder>/SKILL.md, so the old flat prompt-<name>.md files were invisible to it. A
-    prompt still declaring targets:[antigravity] deploys nowhere (console-only)."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["antigravity"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["test-prompt"] = loader.Prompt(
-        name="test-prompt", rel="prompts/test-prompt.md",
-        frontmatter={"name": "test-prompt", "targets": ["antigravity"]},
-        body="My reusable prompt body.",
-    )
-    outputs = planner.plan_machine(r, "example-windows")
-    assert not any(o.target == "antigravity" and "test-prompt" in o.deploy_path
-                   for o in outputs)
+def test_deploy_plans_no_prompt_output():
+    """FR-1, FR-3, FR-4 (T-1): a machine with Claude Code, Antigravity and Claude Desktop plans
+    no prompt output — including for a prompt that still lists targets and a manifest that
+    still lists prompts. Compile passes and reports each as retired; a sandbox deploy writes no
+    `.claude/commands/` folder."""
+    import contextlib
+    import io
+    import tempfile
 
-def test_console_only_prompt_not_deployed():
-    """A prompt with no targets produces no file outputs."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["antigravity"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["private-prompt"] = loader.Prompt(
-        name="private-prompt", rel="prompts/private-prompt.md",
-        frontmatter={"name": "private-prompt", "targets": []},
-        body="console-only body",
-    )
-    outputs = planner.plan_machine(r, "example-windows")
-    assert not any("private-prompt" in o.deploy_path for o in outputs)
+    import yaml as _y
 
-def test_claude_code_deploys_bound_prompt():
-    """A manifest-bound prompt with targets:[claude-code] deploys to .claude/commands/.
-    Uses an isolated rig with a pinned local_path so the test is overlay-independent."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["claude-code"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["review-checklist"] = loader.Prompt(
-        name="review-checklist", rel="prompts/review-checklist.md",
-        frontmatter={"name": "review-checklist", "description": "Code review checklist",
-                     "targets": ["claude-code"]},
-        body="Check these items:\n- Security\n- Tests",
-    )
-    # example-project has example-windows in its core local_path; bind the prompt to it
-    r.projects["example-project"]["local_path"]["example-windows"] = "example-project"
-    r.projects["example-project"]["prompts"] = ["review-checklist"]
-    outputs = planner.plan_machine(r, "example-windows")
-    prompt_outs = [o for o in outputs if "review-checklist" in o.deploy_path]
-    assert prompt_outs, "no claude-code output for bound prompt"
-    o = prompt_outs[0]
-    assert ".claude/commands/review-checklist.md" in o.deploy_path
-    assert o.target == "claude-code"
-    assert "description: Code review checklist" in o.content
-    assert "Check these items:" in o.content
+    from agentic.commands import _local_os, cmd_compile, cmd_deploy
+    _r, tmp = _temp_registry()
+    home = (tmp / "home").as_posix()
+    profile = {
+        "name": "pm", "os": _local_os(),
+        "targets": ["claude-code", "antigravity", "claude-app"],
+        "paths": {"projects_root": f"{home}/Projects",
+                  "claude_code_skills": f"{home}/.claude/skills",
+                  "claude_code_agents": f"{home}/.claude/agents",
+                  "antigravity_config": f"{home}/.gemini/config",
+                  "antigravity_skills": f"{home}/.gemini/config/skills",
+                  "claude_skills_staging": f"{home}/ClaudeSkills",
+                  "claude_desktop_config": f"{home}/Claude/claude_desktop_config.json"},
+    }
+    (tmp / "machines" / "pm.yaml").write_text(_y.safe_dump(profile), encoding="utf-8")
+    pdir = tmp / "registry" / "local" / "prompts"
+    pdir.mkdir(parents=True, exist_ok=True)
+    for name, targets in (("p-claude", "[claude-code]"), ("p-empty", "[]"),
+                          ("p-mixed", "[agents-md, unknown-harness]")):
+        (pdir / f"{name}.md").write_text(
+            f"---\nname: {name}\ndescription: d\nversion: 1.0.0\ncategory: general\n"
+            f"targets: {targets}\n---\n\nBody of {name}.\n", encoding="utf-8")
+    manifest = tmp / "registry" / "projects" / "example-project.yaml"
+    mdata = _y.safe_load(manifest.read_text(encoding="utf-8"))
+    mdata.setdefault("local_path", {})["pm"] = "example-project"
+    mdata["prompts"] = ["p-claude", "no-such-prompt"]
+    manifest.write_text(_y.safe_dump(mdata, sort_keys=False), encoding="utf-8")
 
-def test_claude_code_deploys_multiline_input_token_unchanged():
-    """`{{#notes}}` (the console's multi-line input form) reaches a deployed prompt exactly as
-    written: the compiler's placeholder syntax never matches it."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["claude-code"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["with-notes"] = loader.Prompt(
-        name="with-notes", rel="prompts/with-notes.md",
-        frontmatter={"name": "with-notes", "description": "Takes notes",
-                     "targets": ["claude-code"]},
-        body="Review this:\n{{#notes}}",
-    )
-    r.projects["example-project"]["local_path"]["example-windows"] = "example-project"
-    r.projects["example-project"]["prompts"] = ["with-notes"]
-    outs = [o for o in planner.plan_machine(r, "example-windows") if "with-notes" in o.deploy_path]
-    assert outs and ".claude/commands/with-notes.md" in outs[0].deploy_path
-    assert "{{#notes}}" in outs[0].content
+    r = loader.load(tmp)                              # must not raise
+    for name in ("p-claude", "p-empty", "p-mixed"):
+        assert any(f"local/prompts/{name}.md" in w and "'targets' is retired" in w
+                   for w in r.warnings), r.warnings
+    assert any("project example-project" in w and "'prompts:' is retired and ignored" in w
+               for w in r.warnings), r.warnings
+    assert "prompts" not in r.projects["example-project"], "the manifest list is dropped"
 
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert cmd_compile(r, tmp / "dist") == 0
+    printed = out.getvalue()
+    assert printed.count("'targets' is retired") == 3, printed
+    assert "'prompts:' is retired and ignored" in printed
 
-def test_claude_code_unbound_prompt_not_deployed():
-    """A prompt not listed in the project manifest is not deployed to that project."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.machines["example-windows"]["targets"] = ["claude-code"]
-    r.machines["example-windows"]["paths"]["projects_root"] = "C:/Projects"
-    r.prompts["not-bound"] = loader.Prompt(
-        name="not-bound", rel="prompts/not-bound.md",
-        frontmatter={"name": "not-bound", "targets": ["claude-code"]},
-        body="unbound body",
-    )
-    # no `prompts:` in manifest
-    outputs = planner.plan_machine(r, "example-windows")
-    assert not any("not-bound" in o.deploy_path for o in outputs)
+    outputs = planner.plan_machine(r, "pm")
+    assert outputs, "the machine plans real output"
+    assert not any(s.startswith(("prompts/", "local/prompts/")) for o in outputs for s in o.sources)
+    assert not any(".claude/commands" in o.deploy_path or n in o.deploy_path
+                   for o in outputs for n in ("p-claude", "p-empty", "p-mixed"))
 
-def test_binding_console_only_prompt_to_project_refused():
-    """A manifest that binds a console-only prompt (no claude-code target) is rejected."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.prompts["console-only"] = loader.Prompt(
-        name="console-only", rel="prompts/console-only.md",
-        frontmatter={"name": "console-only", "targets": []},
-        body="console only",
-    )
-    r.projects["mitos"]["prompts"] = ["console-only"]
-    try:
-        loader._validate(r)
-        assert False, "should have raised"
-    except loader.RegistryError as e:
-        assert "does not target 'claude-code'" in str(e)
-
-def test_binding_unknown_prompt_to_project_refused():
-    """A manifest that binds a prompt name not in reg.prompts is rejected."""
-    import copy
-    r = copy.deepcopy(reg)
-    r.projects["mitos"]["prompts"] = ["nonexistent-prompt"]
-    try:
-        loader._validate(r)
-        assert False, "should have raised"
-    except loader.RegistryError as e:
-        assert "unknown prompt" in str(e)
-
-def test_claude_code_prompt_render_adds_description_frontmatter():
-    """render_prompt('claude-code') emits description: frontmatter before body."""
-    from agentic.render import render_prompt
-    p = loader.Prompt(
-        name="my-prompt", rel="prompts/my-prompt.md",
-        frontmatter={"name": "my-prompt", "description": "My test prompt"},
-        body="Do the thing.",
-    )
-    rendered = render_prompt(p, "claude-code")
-    assert rendered.startswith("---\n")
-    assert "description: My test prompt" in rendered
-    assert "Do the thing." in rendered
-
-def test_antigravity_prompt_render_is_plain_body():
-    """render_prompt for non-claude-code targets returns plain body (no frontmatter)."""
-    from agentic.render import render_prompt
-    p = loader.Prompt(
-        name="my-prompt", rel="prompts/my-prompt.md",
-        frontmatter={"name": "my-prompt", "description": "desc", "targets": ["antigravity"]},
-        body="Plain content.",
-    )
-    rendered = render_prompt(p, "antigravity")
-    assert not rendered.startswith("---")
-    assert rendered.strip() == "Plain content."
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+    assert not [d for d in root.rglob("commands") if ".claude" in d.as_posix()], \
+        "a deploy must create no .claude/commands folder"
 
 def test_claude_app_desktop_mcp_config_planned():
     """When claude_desktop_config is set, claude-app plans a json_merge MCP bridge."""
@@ -1663,14 +1595,15 @@ def test_claude_app_desktop_mcp_config_planned():
     mcp_outs = [o for o in outputs if o.target == "claude-app" and o.kind == "json_merge"]
     assert mcp_outs, "no claude-app MCP output"
     o = mcp_outs[0]
-    assert o.owned_keys == ["mcpServers"]
+    gws = r.servers["servers"]["gws"]
+    assert o.owned_keys == [f"mcpServers.{gws['alias']}"]
     assert o.target_file == o.deploy_path
     assert o.lane == "connections"
     assert "claude_desktop_config.json" in o.deploy_path
     import json
     parsed = json.loads(o.content)
     assert "mcpServers" in parsed
-    alias = r.targets["claude-app"]["server_alias"]
+    alias = gws["alias"]
     assert alias in parsed["mcpServers"]
     # example-windows is os: windows -> npx is bridged via `cmd /c` (Electron can't
     # spawn the .cmd shim directly). gws is streamable-http, so it gets the bridge.
@@ -1696,7 +1629,7 @@ def test_claude_app_bridge_pins_exact_version():
     assert not MCP_REMOTE_SPEC.endswith("@latest")
     server = {"url": "http://x/mcp", "transport": "streamable-http"}
     for os_name in ("windows", "linux", "darwin"):
-        args = claude_desktop_mcp_config(server, "a", os_name=os_name)["mcpServers"]["a"]["args"]
+        args = claude_desktop_mcp_config(_wired(server, "a"), os_name=os_name)["mcpServers"]["a"]["args"]
         assert MCP_REMOTE_SPEC in args, "bridge must reference the pinned spec"
         assert "mcp-remote" not in args, "bare/floating package name must not appear"
 
@@ -1705,12 +1638,12 @@ def test_claude_app_desktop_render():
     `--transport http-only` (no SSE fallback) AND `--allow-http` (http opt-in), OS-aware."""
     from agentic.render import claude_desktop_mcp_config, MCP_REMOTE_SPEC
     server = {"url": "http://localhost:8000/mcp", "transport": "streamable-http", "tools": {}}
-    win = claude_desktop_mcp_config(server, "my-alias", os_name="windows")
+    win = claude_desktop_mcp_config(_wired(server, "my-alias"), os_name="windows")
     assert win == {"mcpServers": {"my-alias": {
         "command": "cmd",
         "args": ["/c", "npx", "-y", MCP_REMOTE_SPEC, "http://localhost:8000/mcp",
                  "--transport", "http-only", "--allow-http"]}}}
-    nix = claude_desktop_mcp_config(server, "my-alias", os_name="linux")
+    nix = claude_desktop_mcp_config(_wired(server, "my-alias"), os_name="linux")
     assert nix == {"mcpServers": {"my-alias": {
         "command": "npx",
         "args": ["-y", MCP_REMOTE_SPEC, "http://localhost:8000/mcp",
@@ -1720,7 +1653,7 @@ def test_claude_app_desktop_render_https_no_allow_http():
     """An https server gets no --allow-http (only plain http needs the opt-in)."""
     from agentic.render import claude_desktop_mcp_config
     server = {"url": "https://remote.example/mcp", "transport": "streamable-http"}
-    args = claude_desktop_mcp_config(server, "a", os_name="linux")["mcpServers"]["a"]["args"]
+    args = claude_desktop_mcp_config(_wired(server, "a"), os_name="linux")["mcpServers"]["a"]["args"]
     assert "--allow-http" not in args
     assert args[-2:] == ["--transport", "http-only"]
 
@@ -1728,14 +1661,14 @@ def test_claude_app_desktop_render_sse_transport():
     """An SSE server forces --transport sse-only."""
     from agentic.render import claude_desktop_mcp_config
     server = {"url": "https://remote.example/sse", "transport": "sse"}
-    args = claude_desktop_mcp_config(server, "a", os_name="linux")["mcpServers"]["a"]["args"]
+    args = claude_desktop_mcp_config(_wired(server, "a"), os_name="linux")["mcpServers"]["a"]["args"]
     assert args[-2:] == ["--transport", "sse-only"]
 
 def test_claude_app_desktop_render_stdio_passthrough():
     """A native stdio server (command/args) is passed through unbridged."""
     from agentic.render import claude_desktop_mcp_config
     server = {"command": "my-server", "args": ["--flag"], "transport": "stdio"}
-    result = claude_desktop_mcp_config(server, "my-alias", os_name="windows")
+    result = claude_desktop_mcp_config(_wired(server, "my-alias"), os_name="windows")
     assert result == {"mcpServers": {"my-alias": {"command": "my-server", "args": ["--flag"]}}}
 
 def test_claude_app_in_known_targets():
@@ -2701,7 +2634,16 @@ def test_overlay_agent_target_golden():
     adir.mkdir(parents=True, exist_ok=True)
     (adir / "sample-agent.md").write_text(agent_md, encoding="utf-8")
 
+    # the gws definition an owner's overlay holds (alias set): the mcp.json below stays keyed
+    # by the server's own name, never its alias
+    odir = tmp / "registry" / "local" / "connections"
+    odir.mkdir(parents=True, exist_ok=True)
+    (odir / "servers.yaml").write_text(
+        (fixture_dir / "connections" / "servers.yaml").read_text(encoding="utf-8"),
+        encoding="utf-8")
+
     fresh = loader.load(tmp)
+    assert fresh.servers["servers"]["gws"]["alias"] == "gws-mcp-local"
     outs = planner.plan_machine(fresh, "rig")
 
     golden_dir = fixture_dir / "golden"
@@ -2884,3 +2826,254 @@ def test_compile_and_deploy_plan_with_console_prefs_emit_none_of_them():
                 assert needle not in content, f"{needle!r} reached {out.deploy_path}"
             planned += 1
     assert planned > 0
+
+
+def test_deploy_wires_url_and_command_servers_into_three_harnesses():
+    """FR-6, FR-7, FR-8, FR-11, FR-22 (T-3): a sandboxed deploy with two user-defined servers —
+    one reached by URL (an `alias`, no headers: an OAuth server) and one started by a command —
+    wires both into Claude Code, Claude Desktop and Antigravity under their entry names."""
+    import json
+    import tempfile
+
+    from agentic.commands import cmd_deploy
+    from agentic.io import safe_rel
+    servers = {
+        "svc-url": {"description": "URL server", "url": "http://localhost:9100/mcp",
+                    "alias": "url-entry", "tools": {"a": ["ping", "echo"]}},
+        "svc-cmd": {"description": "Command server", "command": "my-server",
+                    "args": ["--flag", "x"], "tools": {"a": ["run"]}},
+    }
+    r, tmp = _mcp_rig(servers, ["svc-url", "svc-cmd"])
+    home = (tmp / "home").as_posix()
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+
+    def read(path):
+        return json.loads((root / safe_rel(path)).read_text(encoding="utf-8"))["mcpServers"]
+
+    code = read(f"{home}/.claude.json")
+    assert code["url-entry"] == {"type": "http", "url": "http://localhost:9100/mcp"}
+    assert code["svc-cmd"] == {"type": "stdio", "command": "my-server", "args": ["--flag", "x"]}
+    desktop = read(f"{home}/Claude/claude_desktop_config.json")
+    assert desktop["url-entry"]["command"] in ("cmd", "npx")
+    assert "http://localhost:9100/mcp" in desktop["url-entry"]["args"]
+    assert desktop["svc-cmd"] == {"command": "my-server", "args": ["--flag", "x"]}
+    anti = read(f"{home}/.gemini/config/mcp_config.json")
+    assert anti["url-entry"] == {"url": "http://localhost:9100/mcp",
+                                 "serverUrl": "http://localhost:9100/mcp"}
+    assert anti["svc-cmd"] == {"command": "my-server", "args": ["--flag", "x"]}
+    grants = json.loads((root / safe_rel(f"{home}/.gemini/config/config.json"))
+                        .read_text(encoding="utf-8"))["userSettings"]["globalPermissionGrants"]["allow"]
+    assert grants == ["mcp(url-entry/ping)", "mcp(url-entry/echo)", "mcp(svc-cmd/run)"]
+    # an OAuth server carries no secret in any harness: nothing but the address
+    for cfg in (code, anti):
+        assert "headers" not in cfg["url-entry"] and "env" not in cfg["url-entry"]
+
+
+def test_claude_code_mcp_wired_once_per_machine():
+    """FR-23 (T-11): a machine with two project checkouts writes the server once, into Claude
+    Code's machine-wide config, and no MCP file into either checkout."""
+    import json
+    import tempfile
+
+    from agentic.commands import cmd_deploy
+    servers = {"svc": {"description": "S", "url": "http://localhost:9100/mcp"}}
+    r, tmp = _mcp_rig(servers, "svc", targets=("claude-code",),
+                      checkouts=("example-project", "mitos"))
+    outs = planner.plan_machine(r, "pm")
+    mcp = [o for o in outs if o.target == "claude-code" and o.lane == "connections"]
+    assert len(mcp) == 1 and mcp[0].kind == "json_merge", [o.deploy_path for o in mcp]
+    assert mcp[0].deploy_path.endswith("/.claude.json")
+    claude_md = [o.deploy_path for o in outs if o.deploy_path.endswith("/CLAUDE.md")]
+    assert len(claude_md) == 2, f"two checkouts expected: {claude_md}"
+
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+    written = list(root.rglob(".claude.json"))
+    assert len(written) == 1
+    assert list(json.loads(written[0].read_text(encoding="utf-8"))["mcpServers"]) == ["svc"]
+    assert not list(root.rglob(".mcp.json")), "no checkout gains an MCP file of its own"
+    assert len(list(root.rglob("CLAUDE.md"))) == 2
+
+
+def test_agent_mcp_json_keeps_server_name_keys():
+    """CON-3 (T-7): a harness target's mcp.json stays keyed by the server's own name — never its
+    `alias` — with the same bytes as before; a command server renders `command`/`args` and no
+    `headers` or `env`, even when its definition has them."""
+    import json
+
+    import yaml as _y
+    treg, tmp = _temp_registry()
+    odir = tmp / "registry" / "local" / "connections"
+    odir.mkdir(parents=True, exist_ok=True)
+    fixture = Path(__file__).parent / "fixtures" / "overlay-agent" / "connections" / "servers.yaml"
+    defs = _y.safe_load(fixture.read_text(encoding="utf-8"))
+    defs["servers"]["svc-cmd"] = {
+        "description": "C", "command": "my-server", "args": ["--flag"],
+        "headers": {"X-Test": "${SECRET}"}, "env": {"KEY": "${SECRET}"}, "tools": {"a": ["run"]}}
+    (odir / "servers.yaml").write_text(_y.safe_dump(defs), encoding="utf-8")
+    rig_file = tmp / "machines" / "rig.yaml"
+    rig_cfg = _y.safe_load(rig_file.read_text(encoding="utf-8"))
+    rig_cfg["document_store"] = ["gws", "svc-cmd"]
+    rig_file.write_text(_y.safe_dump(rig_cfg), encoding="utf-8")
+    fresh = loader.load(tmp)
+    mcp = next(o for o in planner.plan_machine(fresh, "rig") if o.deploy_path.endswith("/mcp.json"))
+    cfg = json.loads(mcp.content)["mcpServers"]
+    assert list(cfg) == ["gws", "svc-cmd"], "keyed by server key, not by alias"
+    assert cfg["gws"]["url"] == "http://localhost:8000/mcp" and "gws-mcp-local" not in mcp.content
+    assert cfg["svc-cmd"] == {"command": "my-server", "args": ["--flag"], "transport": "stdio",
+                              "tools": ["run"]}
+    assert "headers" not in mcp.content and "env" not in mcp.content and "SECRET" not in mcp.content
+
+
+def test_desktop_bridge_header_form_on_windows_and_posix():
+    """FR-19: Claude Desktop reaches a URL server's header through the bridge's `--header`
+    argument naming an environment variable, with the value in the entry's `env` — never in
+    `args`, whose `Bearer <token>` would be split at its space under `cmd /c`."""
+    from agentic.render import MCP_REMOTE_SPEC, claude_desktop_mcp_config
+    server = {"url": "https://remote.example/mcp", "transport": "streamable-http",
+              "headers": {"Authorization": "Bearer abc 123", "X-Api-Key": "k-1"}}
+    want_env = {"MCP_HEADER_AUTHORIZATION": "Bearer abc 123", "MCP_HEADER_X_API_KEY": "k-1"}
+    win = claude_desktop_mcp_config(_wired(server, "e"), os_name="windows")["mcpServers"]["e"]
+    nix = claude_desktop_mcp_config(_wired(server, "e"), os_name="linux")["mcpServers"]["e"]
+    assert win["command"] == "cmd" and win["args"][:4] == ["/c", "npx", "-y", MCP_REMOTE_SPEC]
+    assert nix["command"] == "npx" and nix["args"][:3] == ["-y", MCP_REMOTE_SPEC, "https://remote.example/mcp"]
+    for entry in (win, nix):
+        args = entry["args"]
+        assert args.count("--header") == 2
+        assert "Authorization:${MCP_HEADER_AUTHORIZATION}" in args
+        assert "X-Api-Key:${MCP_HEADER_X_API_KEY}" in args
+        assert not any("Bearer" in a or "abc" in a or "k-1" in a for a in args), args
+        assert entry["env"] == want_env
+    assert win["args"][2:] == nix["args"], "the same bridge arguments on both systems"
+    # no header, no env: an OAuth server stays a bare bridge
+    assert "env" not in claude_desktop_mcp_config(
+        _wired({"url": "https://x/mcp"}, "e"), os_name="linux")["mcpServers"]["e"]
+
+
+def _vendor_hits(text: str) -> list[str]:
+    """Whole-word `google` or `gws` in any case, or a capitalised whole-word `Drive`."""
+    import re
+    return sorted({m.group(0) for m in re.finditer(r"\b(?:google|gws)\b|\bDrive\b", text, re.I)
+                   if m.group(0).lower() in ("google", "gws") or m.group(0) == "Drive"})
+
+
+def _core_copy_without_overlay():
+    """A temp copy of the shipped core (no overlay, no test double): what a fresh clone is."""
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="ae-fresh-"))
+    for d in ("registry", "connections", "targets", "machines"):
+        ignore = shutil.ignore_patterns("local") if d == "registry" else None
+        shutil.copytree(REPO_ROOT / d, tmp / d, ignore=ignore)
+    return tmp
+
+
+def test_fresh_clone_with_user_server_mentions_no_google(monkeypatch):
+    """FR-12, FR-13 (T-5): on a fresh clone `init` offers no named server — None alone, naming the
+    connection guide — and with one user-defined server as the machine's only connection, the
+    machine profile `init` writes, every file a sandbox deploy writes, the console's state and the
+    console's labels and links name no whole-word `google` or `gws` and no capitalised `Drive`."""
+    import contextlib
+    import importlib
+    import io
+    import json
+    import tempfile
+
+    from agentic import init as initmod
+    from agentic import review
+    from agentic.commands import _local_os, cmd_deploy
+    tmp = _core_copy_without_overlay()
+    sys.path.insert(0, str(REPO_ROOT / "build"))
+    mitos = importlib.import_module("mitos")
+    monkeypatch.setattr(mitos, "REPO_ROOT", tmp)
+    monkeypatch.setattr(mitos, "_ask", lambda prompt="": "")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert mitos._ask_document_store(initmod) is None
+    asked = out.getvalue()
+    assert "[0] None" in asked and "[1]" not in asked, asked
+    assert "docs/connectors/custom-servers.md" in asked
+
+    # one user-defined server, the machine's only connection
+    conn = tmp / "registry" / "local" / "connections"
+    conn.mkdir(parents=True, exist_ok=True)
+    (conn / "servers.yaml").write_text(
+        "servers:\n  my-server:\n    description: My server — the documents I keep.\n"
+        "    url: http://localhost:9500/mcp\n    tools:\n      docs: [read_doc]\n", encoding="utf-8")
+    initmod.scaffold_machine(tmp, name="box", os_name=_local_os(),
+                             targets=["claude-code", "antigravity", "claude-app"],
+                             document_store="my-server")
+    profile_file = tmp / "registry" / "local" / "machines" / "box.yaml"
+    profile = profile_file.read_text(encoding="utf-8")
+    home = (tmp / "home").as_posix()
+    profile_file.write_text(profile + f'  claude_desktop_config: "{home}/Claude/claude_desktop_config.json"\n'
+                            f'  claude_code_config: "{home}/.claude.json"\n', encoding="utf-8")
+    r = loader.load(tmp)
+    texts = {"init machine profile": profile}
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert cmd_deploy(r, "box", dry_run=False, force=False, root=root) == 0
+    for f in root.rglob("*"):
+        if f.is_file() and f.name != ".deploy-lock.json":
+            texts[f"deployed {f.relative_to(root).as_posix()}"] = f.read_bytes().decode("utf-8", "ignore")
+    texts["console state"] = json.dumps(review.state(r), ensure_ascii=False)
+    ui = REPO_ROOT / "build" / "review_ui"
+    texts["console labels and links"] = "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted(ui.rglob("*"))
+        if p.suffix in (".js", ".html") and ".min." not in p.name and p.name != "marked.min.js")
+    assert any(k.startswith("deployed ") for k in texts) and len(texts) > 5
+    leaks = {k: _vendor_hits(v) for k, v in texts.items() if _vendor_hits(v)}
+    assert not leaks, f"a store-neutral setup must name no vendor: {leaks}"
+
+
+def test_example_skill_walkthrough_wires_copied_example_server():
+    """FR-15, FR-18 (T-10): following the example skill — copy the shipped example entry into the
+    overlay, fill in the address, name it in a machine's `document_store:` — wires the server into
+    all three harnesses; every setting the example file teaches is present with a comment; and
+    neither the example skill nor the example server appears in any shipped example machine's plan."""
+    import json
+    import re
+    import tempfile
+
+    import yaml as _y
+    from agentic.commands import cmd_deploy
+    from agentic.io import safe_rel
+    text = (REPO_ROOT / "connections" / "servers.example.yaml").read_text(encoding="utf-8")
+    entry = _y.safe_load(text)["servers"]["example-server"]
+    for setting in ("transport", "url", "urls", "hosted_on", "returns_container",
+                    "exclude_folders", "tools", "description"):
+        assert setting in entry, f"the example entry must carry `{setting}`"
+    lines = text.splitlines()
+    for setting in ("command", "args", "env", "alias", "headers", "env_local", "env_template",
+                    "graph_enum", "repo", "urls", "tools", "url"):
+        idx = [i for i, l in enumerate(lines) if re.match(rf"\s*#?\s*{setting}:", l)]
+        assert idx, f"the example file never shows `{setting}`"
+        i = idx[0]
+        assert "#" in lines[i].split(f"{setting}:", 1)[1] or lines[i - 1].lstrip().startswith("#"), (
+            f"`{setting}` is shown without a comment on what it controls")
+    assert "${EXAMPLE_API_TOKEN}" in text and "OAuth" in text      # the secret form and the OAuth note
+
+    copied = dict(entry, url="http://localhost:9400/mcp")           # "fill url" as the skill says
+    r, tmp = _mcp_rig({"my-server": copied}, "my-server")           # compiles first time
+    home = (tmp / "home").as_posix()
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    from contextlib import redirect_stdout
+    import io
+    with redirect_stdout(io.StringIO()):
+        assert cmd_deploy(r, "pm", dry_run=False, force=False, root=root) == 0
+    for path in (f"{home}/.claude.json", f"{home}/Claude/claude_desktop_config.json",
+                 f"{home}/.gemini/config/mcp_config.json"):
+        servers = json.loads((root / safe_rel(path)).read_text(encoding="utf-8"))["mcpServers"]
+        assert "my-server" in servers, f"{path} does not list the copied server"
+    # the shipped entry as it stands also loads (nothing in it is refused)
+    _mcp_rig({"example-server": entry}, "example-server")
+
+    core = loader.load(REPO_ROOT, ignore_local=True)
+    skill = core.skills["example-mcp-connection"]
+    assert skill.scope == "project" and not any(p.get("skills") for p in core.projects.values()
+                                                if "example-mcp-connection" in (p.get("skills") or []))
+    for name in sorted(core.machines):
+        for o in planner.plan_machine(core, name):
+            blob = o.deploy_path + "\n" + (o.content if isinstance(o.content, str) else "")
+            assert "example-mcp-connection" not in blob and "example-server" not in blob, (name, o.deploy_path)

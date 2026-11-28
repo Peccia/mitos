@@ -1,7 +1,7 @@
 # Connectors & document stores
 
 A **document store** is the system that holds a project's real documents (a local directory,
-Google Workspace, Notion, etc.). Mitos never copies those documents — it keeps a lean
+a hosted workspace suite, a notes app, etc.). Mitos never copies those documents — it keeps a lean
 knowledge-graph *index* of where each one lives. A **connector** is what reads a store to build
 that index.
 
@@ -17,12 +17,13 @@ Three built-in connector backends:
 If your documents live on a local disk, you don't need to set anything — `mitos connect` will use
 the local-file connector by default, scoped to whatever folder you pass.
 
-To use an MCP-backed store, define it in
-[`../../connections/servers.yaml`](../../connections/servers.yaml) and point the project at it:
+To use an MCP-backed store, define it in your overlay's `registry/local/connections/servers.yaml`
+(core ships no server; [`../../connections/servers.example.yaml`](../../connections/servers.example.yaml)
+shows every setting) and point the project at it:
 
 ```yaml
 # registry/local/projects/<slug>.yaml
-document_store: gws        # ← the server name from connections/servers.yaml
+document_store: my-server   # ← the server name from your servers.yaml
 ```
 
 Without this line (or with `document_store: none`), `mitos connect` defaults to the
@@ -33,8 +34,8 @@ local-file connector.
 1. **Create the project and bind the store** — `python build/mitos.py project add <slug> --document-store <server>`
    (or add the `document_store:` line to an existing manifest). Offline, no network.
 2. **Set up the document MCP server** — separately, on its own. It may already be running and may
-   be authless. Per-store guides live in this folder (e.g.
-   [Google Workspace](google-workspace.md)).
+   be authless. Per-store guides live in this folder (see [`custom-servers.md`](custom-servers.md)
+   for defining your own).
 3. **Map the documents** — `python build/mitos.py connect [--project <slug>]`. The connector is
    resolved from the project's `document_store`; it enumerates a scoped folder and proposes a
    `kind: graph` candidate you accept in the operator console (`python build/compile.py review`).
@@ -51,9 +52,8 @@ mtime as ISO date, a `file://` URL, and the file extension as the document `type
 calls the server's `list_tool` and maps the returned fields onto the lean graph shape
 (`id`, `name`, `dateModified`, `webUrl`, plus the optional `type` — the store's MIME/kind
 field, normalized to a friendly form like `spreadsheet` and stored as
-`schema:additionalType`). The `query_syntax: google-drive` flag enables
-Drive-specific query construction (folder parents, `mimeType` filter, recursive BFS); without it,
-scope is passed verbatim through `query_arg`. The output's `webUrl` is stored as-is in the graph
+`schema:additionalType`). The scope is passed verbatim through `query_arg`; a store whose
+guide describes a `query_syntax` builds its own query from it. The output's `webUrl` is stored as-is in the graph
 as a `schema:url` field — no URL is synthesized from an id. (`--backend mock` swaps in an
 in-process demo connector for tests and dry runs.)
 
@@ -130,13 +130,13 @@ Add `exclude_folders:` to the server entry in `connections/servers.yaml`:
 
 ```yaml
 servers:
-  gws:
+  my-server:
     exclude_folders:
       - Archive
       - Personal
 ```
 
-Each entry is a folder **name** or Drive **ID**. For the GWS connector, entire subtrees are
+Each entry is a folder **name** or **ID**. Where the store has folders, entire subtrees are
 excluded — if `Archive` has sub-folders, their contents are also skipped.
 
 ### At the project level (applies only to that project)
@@ -145,10 +145,10 @@ Add `exclude_folders:` directly to the project manifest:
 
 ```yaml
 # registry/local/projects/<slug>.yaml
-document_store: gws
+document_store: my-server
 exclude_folders:
   - Drafts
-  - 1BxyzDriveID   # store IDs also accepted
+  - 1BxyzFolderID   # store IDs also accepted
 ```
 
 Both lists are **merged** at connect time (project entries are appended to server entries, with
@@ -160,5 +160,5 @@ so they cannot be accidentally chosen as the staging scope.
 | Store / Connection | Guide |
 |---|---|
 | Local filesystem (default) | [local-file.md](local-file.md) |
-| Google Workspace (Drive/Docs/…) | [google-workspace.md](google-workspace.md) |
+| Other document suites | one guide per store in this folder (`docs/connectors/`) |
 | Custom MCP Servers | [custom-servers.md](custom-servers.md) |

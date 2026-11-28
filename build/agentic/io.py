@@ -86,6 +86,54 @@ def write_text(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
+def write_text_atomic(path: Path, content: str) -> None:
+    """Write through a temp file in the target's own folder, then `os.replace` it into place,
+    so a reader (or a crash mid-write) never sees half a file. Meant for files another program
+    owns and may read at any moment (a harness's live config); keeps the original's permission
+    bits, since such a file can hold credentials and the replacement must not widen them."""
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        try:
+            os.chmod(tmp, path.stat().st_mode & 0o7777)
+        except OSError:
+            pass                        # no original to copy from, or a filesystem without modes
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def parse_env(text: str) -> dict[str, str]:
+    """KEY=VALUE lines of an env file as a mapping (blank lines and `#` comments skipped)."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def read_server_secrets(root: Path, name: str, server: dict) -> dict[str, str]:
+    """The local secret values of one MCP server: the KEY=VALUE pairs of its `env_local` file
+    (default `.local/<name>.env`) under `root`, or {} when the file is absent. `.local/` is
+    gitignored, so these never reach git; callers read them at deploy and connect time only —
+    never at compile — so `dist/` and the inbox cannot hold a value."""
+    rel = server.get("env_local") or f".local/{name}.env"
+    path = Path(root) / rel
+    if not path.is_file():
+        return {}
+    return parse_env(path.read_text(encoding="utf-8"))
+
+
 def load_json(path: Path) -> dict:
     if not path.exists():
         return {}

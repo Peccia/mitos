@@ -82,7 +82,7 @@ def org_templates(root: Path) -> list[str]:
 
 def scaffold_overlay(root: Path, *, given_name: str, family_name: str = "",
                      address: str = "", email: str = "", location: str = "",
-                     backend: str = "gws",
+                     backend: str = "none",
                      overwrite: bool = False) -> list[str]:
     """Create registry/local/ and seed it: a starter identity
     partial from the user's answers, and the empty trees the user fills in. **Non-destructive by
@@ -262,7 +262,7 @@ def _machine_yaml(name: str, os_name: str, targets: list[str],
             "# the MCP wiring spliced into each harness's config AND any skill declaring",
             "# `requires_server:`. Uncomment once the server is really running, so this",
             "# machine never receives instructions for tools it cannot call.",
-            "# document_store: gws",
+            "# document_store: <server>",
         ]
     lines.append("paths:")
     lines += [f'  {key}: "{values[key]}"' for key in _PATH_ORDER if key in keys]

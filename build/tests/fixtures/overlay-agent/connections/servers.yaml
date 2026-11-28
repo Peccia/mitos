@@ -1,0 +1,30 @@
+# The gws definition an owner's overlay holds once core ships no default server: a test
+# fixture for the golden test, loaded as registry/local/connections/servers.yaml. The
+# private per-machine fields (urls, hosted_on, returns_container, exclude_folders) are
+# left out; `alias` is the entry name Claude Desktop and Antigravity list the server under.
+servers:
+  gws:
+    description: Google Workspace suite — the source of truth for user data.
+    transport: streamable-http
+    url: http://localhost:8000/mcp
+    alias: gws-mcp-local
+    tools:
+      calendar: [list_calendars, get_events, manage_event]
+      contacts: [list_contacts, get_contact, search_contacts]
+      docs: [get_doc_content, create_doc, modify_doc_text, import_to_google_doc]
+      drive:
+        [
+          search_drive_files,
+          get_drive_file_content,
+          get_drive_file_download_url,
+          get_drive_shareable_link,
+          create_drive_file,
+          create_drive_folder,
+        ]
+      forms: [create_form, get_form]
+      gmail:
+        [search_gmail_messages, get_gmail_message_content, get_gmail_messages_content_batch]
+      sheets:
+        [read_sheet_values, modify_sheet_values, create_spreadsheet, import_to_google_sheets]
+      slides: [create_presentation, get_presentation, import_to_google_slides]
+      tasks: [list_tasks, get_task, manage_task]

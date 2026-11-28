@@ -1,0 +1,78 @@
+# Example MCP server definition — NEVER loaded by Mitos (the file name ends in .example.yaml).
+#
+# Copy the `example-server` entry below into registry/local/connections/servers.yaml (your
+# private overlay), rename the key, fill in the address, and name that key in a machine's
+# `document_store:` to wire the server into Claude Code, Claude Desktop and Antigravity on
+# the next deploy. Walkthrough: registry/skills/example-mcp-connection/SKILL.md and
+# docs/connectors/custom-servers.md.
+#
+# What Mitos checks when it loads your copy (compile stops with a message otherwise):
+#   - `url` and `command` are exclusive: a server is reached by address OR started from a command.
+#   - the entry name its harness entries use (`alias`, else the key) holds only letters, digits,
+#     `-` and `_`, and is unique among the servers one machine names in `document_store:`.
+#   - `urls` and `hosted_on` may name only machines defined in machines/ (or your overlay's).
+#   - `${NAME}` is expanded only inside `headers` and `env` values, from `.local/<key>.env`; a
+#     secret the machine lacks is named at deploy time and the server is left unwired. Never
+#     write a secret value into this file or any tracked file.
+#
+# The key is the server's name — what a machine's or a project's `document_store:` points at.
+servers:
+  example-server:
+    # `description` heads the server's section in deployed context files as `<Name> (`key`)`:
+    # the words before " — " are the Name, the rest is a one-line blurb. Keep it stable.
+    description: Example server — a document store that shows every setting Mitos reads.
+    transport: streamable-http          # streamable-http | http | sse
+    url: http://localhost:9100/mcp      # where the server listens; omit it and set `command` instead
+
+    # ── Optional settings: each is empty or commented, so this entry compiles as copied. ──
+
+    # A server Mitos starts as a local process rather than reaching by address — use these
+    # INSTEAD of `url` (Mitos wires the command into each harness; no bridge, no address).
+    # command: my-mcp-server
+    # args: ["--port", "9100"]
+    # env:                              # the process's environment; secrets come from .local/<key>.env
+    #   EXAMPLE_API_KEY: "${EXAMPLE_API_KEY}"
+
+    urls: {}                            # per-machine addresses, e.g. {my-laptop: http://192.168.1.20:9100/mcp}
+    # alias: example-entry              # the entry name in Claude Code, Claude Desktop and Antigravity,
+    #                                   # and the prefix its tools carry there; default: the key
+    # headers:                          # request headers sent to a URL server; leave this out for a
+    #   Authorization: "Bearer ${EXAMPLE_API_TOKEN}"   # server that signs in through OAuth
+    # env_local: .local/example-server.env  # the file of NAME=value secrets (this is the default)
+    # env_template: connections/env/example-server.env.example  # optional tracked template for a
+    #                                   # merged env file; needs a `<key>_env` path on the machine
+    hosted_on: []                       # machines that run the server itself (must be defined machines)
+    returns_container: ""               # a folder id in the store where return records are published
+    exclude_folders: []                 # folder names or ids to skip when enumerating documents
+    # repo: https://example.test/org/example-mcp-server  # the upstream project that defines the
+    #                                   # server's config contract — read it before adding keys
+
+    # The tools the server exposes, by group. They become Antigravity's `mcp(<entry>/<tool>)`
+    # grants and the `tools` list in a harness target's mcp.json. Claude Code asks the first
+    # time each tool is used, so nothing is pre-approved there.
+    tools: {}                           # e.g. {documents: [list_documents, read_document]}
+
+    # How `mitos connect` lists this store's documents for a project's knowledge graph. Omit
+    # the block and `mitos connect` stops with a message pointing here. `list_tool` is required
+    # when the block is present, and `fields` must map `id` and `name`.
+    # graph_enum:
+    #   list_tool: list_documents       # the MCP tool that lists documents
+    #   query_arg: query                # the tool argument that carries a folder/name scope
+    #   default_query: ""               # sent when no scope is given; empty = a broad listing
+    #   folder_tool: list_folders       # optional: a tool listing folders for the scope picker
+    #   fields:                         # the tool's field names -> the lean graph shape
+    #     id: id
+    #     name: name
+    #     dateModified: modifiedTime
+    #     webUrl: url
+    #     type: mimeType                # optional: the store's kind/MIME field
+    #   # text_fields: for a tool that answers with a line-per-item text listing instead of JSON:
+    #   # one regex per field with a single capture group, applied to each line.
+    #   text_fields:
+    #     id: 'ID: ([^\s,)]+)'
+    #     name: 'Name: "([^"]+)"'
+    #   page_size_arg: page_size        # pagination: the argument that sets results per call
+    #   page_size: 100
+    #   page_token_arg: page_token      # the argument that carries the continuation token
+    #   text_next_token: 'nextPageToken: (\S+)'  # regex that finds the token in a text reply
+    #   query_syntax: generic           # `generic` passes the scope verbatim (the default)

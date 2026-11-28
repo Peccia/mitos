@@ -40,12 +40,14 @@ class MCPConnector(WorkspaceConnector):
 
     def __init__(self, root=None, *, endpoint: str | None = None,
                  enum: dict | None = None, server_name: str = "mcp",
-                 transport: Callable[[str, dict], list[dict]] | None = None):
+                 transport: Callable[[str, dict], list[dict]] | None = None,
+                 headers: dict[str, str] | None = None):
         self.root = root
         self.endpoint = endpoint
         self.enum = enum or {}
         self.server_name = server_name
         self._transport = transport
+        self._headers = dict(headers or {})     # secret request headers, already resolved
 
     def authenticate(self) -> None:
         """No-op: the MCP server holds its own credentials (and may be authless). We only need
@@ -296,7 +298,7 @@ class MCPConnector(WorkspaceConnector):
         if not self.endpoint:
             raise ConnectorError("no MCP endpoint configured")
         headers = {"Content-Type": "application/json",
-                   "Accept": "application/json, text/event-stream"}
+                   "Accept": "application/json, text/event-stream", **self._headers}
         session = requests.Session()
 
         def rpc(method: str, params: dict | None, want_result: bool):
@@ -306,6 +308,12 @@ class MCPConnector(WorkspaceConnector):
             if want_result:
                 body["id"] = 1
             resp = session.post(self.endpoint, headers=headers, json=body, timeout=30)
+            status = getattr(resp, "status_code", 200)
+            if isinstance(status, int) and status >= 400:
+                # name the server and the status, never a header: a 401 here is the server
+                # refusing the (missing or wrong) secret header
+                raise ConnectorError(
+                    f"MCP server {self.server_name!r} answered HTTP {status} to {method}")
             sid = resp.headers.get("Mcp-Session-Id")
             if sid:
                 headers["Mcp-Session-Id"] = sid

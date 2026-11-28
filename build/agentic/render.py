@@ -12,7 +12,8 @@ import re
 
 import yaml
 
-from .loader import Agent, Prompt, Registry, Skill, SkillResource, document_stores
+from .io import parse_env
+from .loader import Agent, Registry, Skill, SkillResource, document_stores
 
 # how many lines plain_document inserts between sections ("\n\n" -> one blank line)
 _SEP_LINES = 1
@@ -510,19 +511,6 @@ def render_skill(skill: Skill, target: str = "", body: str | None = None,
     raise ValueError(f"skill rendering not defined for target {target!r}")
 
 
-# ── Prompts ──────────────────────────────────────────────────────────────────
-def render_prompt(prompt: Prompt, target: str) -> str:
-    """Render a prompt body for a target.
-
-    claude-code: adds `description:` frontmatter so the slash-command picker shows it.
-    All other targets: plain body text, no frontmatter (harness-agnostic substrate).
-    """
-    if target == "claude-code":
-        meta = {"description": prompt.frontmatter.get("description", "")}
-        return _frontmatter_doc(meta, prompt.body)
-    return prompt.body.rstrip("\n") + "\n"
-
-
 def _frontmatter_doc(meta: dict, body: str) -> str:
     fm = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True).rstrip("\n")
     return f"---\n{fm}\n---\n\n{body.rstrip(chr(10))}\n"
@@ -611,24 +599,124 @@ def flat_tools(server: dict) -> list[str]:
     return tools
 
 
+_SECRET_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def secret_names(server: dict) -> list[str]:
+    """The secret names a server's `headers` and `env` values reference as `${NAME}`, in order.
+    Only those two mappings carry secrets — never `url`, `command` or `args`."""
+    names: list[str] = []
+    for mapping in (server.get("headers"), server.get("env")):
+        for value in (mapping or {}).values():
+            for name in _SECRET_REF.findall(str(value)):
+                if name not in names:
+                    names.append(name)
+    return names
+
+
+def resolve_server_secrets(server: dict, values: dict[str, str]) -> tuple[dict, list[str]]:
+    """A copy of `server` with every `${NAME}` in its `headers` and `env` values replaced from
+    `values`, and the names `values` lacks (those references stay as written in the copy).
+    `url`, `command` and `args` are never touched."""
+    missing: list[str] = []
+
+    def fill(mapping):
+        out = {}
+        for key, value in mapping.items():
+            def sub(m):
+                if m.group(1) in values:
+                    return values[m.group(1)]
+                if m.group(1) not in missing:
+                    missing.append(m.group(1))
+                return m.group(0)
+            out[key] = _SECRET_REF.sub(sub, str(value))
+        return out
+
+    resolved = dict(server)
+    for field_name in ("headers", "env"):
+        if server.get(field_name):
+            resolved[field_name] = fill(server[field_name])
+    return resolved, missing
+
+
+def bridge_env_name(header: str) -> str:
+    """The environment variable that carries one header's value into the Claude Desktop bridge:
+    `MCP_HEADER_` plus the header name upper-cased with every character other than A-Z0-9
+    turned into `_` (`X-Api-Key` -> `MCP_HEADER_X_API_KEY`)."""
+    return "MCP_HEADER_" + re.sub(r"[^A-Z0-9]", "_", header.upper())
+
+
+def _is_command_server(server: dict) -> bool:
+    """A server Mitos wires as a local process (`command:`), not by URL."""
+    return bool(server.get("command"))
+
+
 def mcp_servers_json(servers: dict) -> dict:
-    """The whole mcp.json format: one entry per wired store (keyed by server
-    name), each carrying its transport, the URL as seen from this machine, and the flat
-    tool list. A one-store machine yields a single entry. See planner._agent_servers for
-    the server map this consumes."""
-    return {"mcpServers": {alias: {
-        "url": server["url"],
-        "transport": server.get("transport", "streamable-http"),
-        "tools": flat_tools(server),
-    } for alias, server in servers.items()}}
+    """The whole mcp.json format: one entry per wired store, keyed by SERVER KEY (never the
+    harness entry name — a harness that reads this file finds a server by its name), each carrying its address (a
+    `url`, or a `command`/`args`), its transport and the flat tool list. Never `headers` or
+    `env`: this file is a whole-file output whose drift is captured to the inbox, so it holds
+    no secret. See planner.wired_servers for the server map this consumes."""
+    out: dict = {}
+    for key, server in servers.items():
+        if _is_command_server(server):
+            entry = {"command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            entry["transport"] = server.get("transport") or "stdio"
+        else:
+            entry = {"url": server["url"],
+                     "transport": server.get("transport", "streamable-http")}
+        entry["tools"] = flat_tools(server)
+        out[key] = entry
+    return {"mcpServers": out}
 
 
-def antigravity_mcp_config(server: dict, alias: str) -> dict:
-    url = server["url"]
-    return {"mcpServers": {alias: {"url": url, "serverUrl": url}}}
+def claude_code_mcp_config(servers: dict) -> dict:
+    """Claude Code's user-scope `mcpServers` shape (what `claude mcp add-json --scope user`
+    writes into ~/.claude.json), one entry per wired server under its harness entry name
+    (`server["entry"]`). A URL server is `type: http` (`sse` for an SSE server) with its
+    `url` and, when it names any, `headers`; a command server is `type: stdio` with its
+    `command`, `args` and `env`. A server with no `headers` carries no secret at all, so
+    an OAuth server signs in through Claude Code itself."""
+    out: dict = {}
+    for server in servers.values():
+        if _is_command_server(server):
+            entry = {"type": "stdio", "command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            if server.get("env"):
+                entry["env"] = dict(server["env"])
+        else:
+            entry = {"type": "sse" if server.get("transport") == "sse" else "http",
+                     "url": server["url"]}
+            if server.get("headers"):
+                entry["headers"] = dict(server["headers"])
+        out[server["entry"]] = entry
+    return {"mcpServers": out}
 
 
-def claude_desktop_mcp_config(server: dict, alias: str, *, os_name: str) -> dict:
+def antigravity_mcp_config(servers: dict) -> dict:
+    """Antigravity's mcp_config.json: one entry per wired server under its harness entry
+    name — `url` and `serverUrl` (both, as the file has always carried) plus `headers` for a
+    URL server, `command`/`args`/`env` for a command server."""
+    out: dict = {}
+    for server in servers.values():
+        if _is_command_server(server):
+            entry = {"command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            if server.get("env"):
+                entry["env"] = dict(server["env"])
+        else:
+            entry = {"url": server["url"], "serverUrl": server["url"]}
+            if server.get("headers"):
+                entry["headers"] = dict(server["headers"])
+        out[server["entry"]] = entry
+    return {"mcpServers": out}
+
+
+def claude_desktop_mcp_config(servers: dict, *, os_name: str) -> dict:
     """Claude Desktop's claude_desktop_config.json only launches **stdio** child
     processes — it does not consume a remote `url`/`type` entry, and Anthropic's
     Connectors UI rejects non-https URLs, so a LAN server can't be added there either.
@@ -641,31 +729,53 @@ def claude_desktop_mcp_config(server: dict, alias: str, *, os_name: str) -> dict
       • `--allow-http` when the url is plain `http://` — mcp-remote REFUSES a non-https
         URL without it. Not added for https urls (not needed there).
     On Windows `npx` is a `.cmd` shim that Electron's spawn can't resolve directly, so
-    the command is wrapped in `cmd /c`. A native stdio `command` server is passed through.
+    the command is wrapped in `cmd /c`. A server that starts from a local `command` is
+    passed through with its `args` and `env`.
 
-    The bridge package is pinned to an exact version (MCP_REMOTE_SPEC) so a floating
-    tag can't silently pull a compromised publish on launch — see that constant.
+    One entry per wired server under its harness entry name (`server["entry"]`). The bridge
+    package is pinned to an exact version (MCP_REMOTE_SPEC) so a floating tag can't
+    silently pull a compromised publish on launch — see that constant.
     """
-    transport = server.get("transport", "")
-    if transport in ("streamable-http", "sse", "http"):
-        url = server["url"]
-        mode = "sse-only" if transport == "sse" else "http-only"
-        bridge = [MCP_REMOTE_SPEC, url, "--transport", mode]
-        if url.startswith("http://"):           # plain http needs explicit opt-in
-            bridge.append("--allow-http")
-        npx_args = ["-y", *bridge]
-        if os_name == "windows":
-            return {"mcpServers": {alias: {"command": "cmd", "args": ["/c", "npx", *npx_args]}}}
-        return {"mcpServers": {alias: {"command": "npx", "args": npx_args}}}
-    # native stdio server: pass its command/args straight through
-    entry = {"command": server["command"]}
-    if server.get("args"):
-        entry["args"] = server["args"]
-    return {"mcpServers": {alias: entry}}
+    out: dict = {}
+    for server in servers.values():
+        if _is_command_server(server):
+            entry = {"command": server["command"]}
+            if server.get("args"):
+                entry["args"] = list(server["args"])
+            if server.get("env"):
+                entry["env"] = dict(server["env"])
+        else:
+            url = server["url"]
+            mode = "sse-only" if server.get("transport") == "sse" else "http-only"
+            bridge = [MCP_REMOTE_SPEC, url, "--transport", mode]
+            if url.startswith("http://"):           # plain http needs explicit opt-in
+                bridge.append("--allow-http")
+            # a header rides the bridge as `--header Name:${MCP_HEADER_<N>}` and its VALUE sits
+            # in the entry's env (mcp-remote's documented form for Claude Desktop on Windows:
+            # a literal `Bearer <token>` argument is split at its space under `cmd /c`). No
+            # value ever enters `args`, so the argument list is safe to show and to log.
+            env: dict[str, str] = {}
+            for header, value in (server.get("headers") or {}).items():
+                var = bridge_env_name(header)
+                bridge += ["--header", f"{header}:${{{var}}}"]
+                env[var] = value
+            npx_args = ["-y", *bridge]
+            if os_name == "windows":
+                entry = {"command": "cmd", "args": ["/c", "npx", *npx_args]}
+            else:
+                entry = {"command": "npx", "args": npx_args}
+            if env:
+                entry["env"] = env
+        out[server["entry"]] = entry
+    return {"mcpServers": out}
 
 
-def antigravity_permission_grants(server: dict, alias: str) -> dict:
-    allow = [f"mcp({alias}/{tool})" for tool in flat_tools(server)]
+def antigravity_permission_grants(servers: dict) -> dict:
+    """One `allow` list of `mcp(<entry>/<tool>)` grants across every wired server, in server
+    order. Only these entries are Mitos's: the merge owns them by prefix and keeps any other
+    grant the user holds."""
+    allow = [f"mcp({server['entry']}/{tool})"
+             for server in servers.values() for tool in flat_tools(server)]
     return {"sidecars": {}, "userSettings": {"globalPermissionGrants": {"allow": allow}}}
 
 
@@ -676,7 +786,7 @@ def merge_env(template_text: str, overlay_text: str | None) -> str:
     Comments and key order from the template are preserved; overlay-only keys are
     appended.
     """
-    overlay = _parse_env(overlay_text) if overlay_text else {}
+    overlay = parse_env(overlay_text) if overlay_text else {}
     used: set[str] = set()
     lines_out: list[str] = []
     for line in template_text.splitlines():
@@ -694,14 +804,3 @@ def merge_env(template_text: str, overlay_text: str | None) -> str:
         lines_out.append("# ── from .local overlay ──")
         lines_out.extend(f"{k}={overlay[k]}" for k in extra)
     return "\n".join(lines_out).rstrip("\n") + "\n"
-
-
-def _parse_env(text: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in text.splitlines():
-        s = line.strip()
-        if not s or s.startswith("#") or "=" not in s:
-            continue
-        k, v = s.split("=", 1)
-        out[k.strip()] = v.strip()
-    return out

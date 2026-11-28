@@ -1,8 +1,7 @@
-# Target: Claude Code — per code-project context and skills.
-# Emitted for each project that has a `local_path` on the machine being deployed to.
-# No MCP wiring today: no project opts in. If one ever needs a project-local
-# .mcp.json, add it as a `connections`-lane output — kept out of this target so
-# content and wiring stay on separate lanes.
+# Target: Claude Code — per code-project context, skills, and the machine's MCP servers.
+# Context and skills are emitted for each project that has a `local_path` on the machine
+# being deployed to. MCP wiring (below) is per MACHINE, not per project, and lives on its
+# own `connections` lane — kept out of the content lane so content and wiring stay separate.
 
 target: claude-code
 project_surface: true
@@ -43,13 +42,18 @@ skills:
   frontmatter: claude-code          # name + description only
   drift_policy: harvest
 
-# Prompts — harness-agnostic prompts bound per project in the manifest (`prompts:` list)
-# AND compatible (their `targets:` contains "claude-code"). Each prompt becomes a slash
-# command: deployed as .claude/commands/<name>.md, invoked as /<name> in Claude Code.
-# Rendered with `description:` frontmatter so the command picker shows the description.
-prompts:
-  subdir: .claude/commands
-  drift_policy: harvest
+# MCP servers — every server the machine names in `document_store:` is wired ONCE for the
+# whole machine into Claude Code's user-scope config, so every project opened there lists
+# it and no checkout gains an .mcp.json. A surgical merge (kind json_merge) owning just
+# `mcpServers.<entry>` per wired server: ~/.claude.json also holds Claude Code's own state
+# and any server you added by hand, and both survive. `deploy_to_key` is the machine `paths:`
+# key that overrides the file's location (default ~/.claude.json). No tool pre-approval:
+# Claude Code asks the first time each tool is used. Restart open Claude Code sessions after
+# a connections deploy.
+mcp_config:
+  deploy_to_key: claude_code_config
+  default: "~/.claude.json"
+  drift_policy: protect
 
 # Agents — Markdown subagents authored in registry/agents/ (and registry/local/agents/)
 # opting into claude-code. Deployed to claude_code_agents (~/.claude/agents/<name>.md).

@@ -669,7 +669,7 @@ def _apply_graph_candidate(reg: Registry, meta: dict, payload: str) -> tuple[lis
         by_id = {d.drive_id: d for d in existing.documents} if existing else {}
         removed_docs = [
             {"id": rid, "name": by_id[rid].name, "dateModified": by_id[rid].date_modified,
-             "webUrl": by_id[rid].drive_url}
+             "webUrl": _doc_web_url(reg, slug, by_id[rid])}
             for rid in removals if rid in by_id]
     try:
         merged = _merged_graph(reg, slug, payload, meta.get("removals"),
@@ -1620,7 +1620,7 @@ def propose_edit(reg: Registry, kind: str, ident: str, body: str,
 # onto a copy of the current frontmatter, it never drops unknown ones.
 _SKILL_META_WHITELIST = {"description", "version", "author", "license", "platforms",
                          "targets", "category", "scope", "requires_server"}
-_PROMPT_META_WHITELIST = {"description", "version", "category", "targets"}
+_PROMPT_META_WHITELIST = {"description", "version", "category"}
 _AGENT_META_WHITELIST = {"description", "goal", "skills", "targets"}
 
 
@@ -1943,12 +1943,6 @@ def _revalidate_verbatim(reg: Registry, meta: dict, payload: str) -> str | None:
         if prompt is not None:
             if fm.get("name") != prompt.frontmatter.get("name"):
                 return f"{rp!r}: 'name' must not change"
-            targets = fm.get("targets", [])
-            if targets and not isinstance(targets, list):
-                return f"{rp!r}: targets must be a list"
-            bad = set(targets or []) - reg.target_names
-            if bad:
-                return f"{rp!r}: unknown target(s) {sorted(bad)}"
     return None
 
 
@@ -2066,8 +2060,9 @@ def propose_new_prompt(reg: Registry, name: str, frontmatter_fields: dict,
     doesn't exist yet. Always lands in the user's private overlay
     (registry/local/prompts/<name>.md), never core.
 
-    Prompts are simpler than skills: no author/license/platforms/scope/extends/resources.
-    `targets` is optional — omitting it (or passing []) means console-only (not an error).
+    Prompts are simpler than skills: no author/license/platforms/scope/extends/resources,
+    and no targets — a prompt never deploys, it is used from the Prompts view. A `targets`
+    key in `frontmatter_fields` is ignored and never written.
     Returns {ok, id, registry_path} or {ok: False, error}.
     """
     name = str(name).strip()
@@ -2080,18 +2075,11 @@ def propose_new_prompt(reg: Registry, name: str, frontmatter_fields: dict,
         return {"ok": False, "error": f"prompt {name!r} already exists"}
     if not str(body).strip():
         return {"ok": False, "error": "body is required"}
-    targets = frontmatter_fields.get("targets") or []
-    if not isinstance(targets, list):
-        return {"ok": False, "error": "targets must be a list (may be empty for console-only)"}
-    bad = set(targets) - reg.target_names
-    if bad:
-        return {"ok": False, "error": f"unknown target(s) {sorted(bad)}"}
     meta_fm = {
         "name": name,
         "description": str(frontmatter_fields.get("description", "")),
         "version": str(frontmatter_fields.get("version", "") or "1.0.0"),
         "category": str(frontmatter_fields.get("category", "") or "general"),
-        "targets": targets,
     }
     registry_path = f"local/prompts/{name}.md"
     payload = ("---\n" + yaml.safe_dump(meta_fm, sort_keys=False, allow_unicode=True)
@@ -2382,14 +2370,9 @@ def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
             skills |= {s.name for s in _selected_skills(reg, {"include_target": target},
                                                         machine)}
             partials |= {p.rel for p in reg.partials.values() if p.visible_to(target)}
-    # A prompt with no `targets:` is console-only BY DESIGN (see registry/prompts/) — it was
-    # never meant to deploy, so "does a machine receive it" is the wrong question and it
-    # always reads as available. Ones that DO declare targets follow the same rule as skills.
-    prompts = {p.name for p in reg.prompts.values()
-               if not p.targets or any(
-                   t in p.targets
-                   for name in commands.real_machines(reg)
-                   for t in (reg.machines.get(name) or {}).get("targets", []))}
+    # A prompt never deploys (it is used from the Prompts view), so "does a machine receive
+    # it" is the wrong question: every prompt always reads as available.
+    prompts = {p.name for p in reg.prompts.values()}
     return skills, prompts, partials
 
 
@@ -2416,7 +2399,6 @@ def prompt_index(reg: Registry) -> dict:
         "name": p.name,
         "description": p.frontmatter.get("description", ""),
         "category": p.category,
-        "targets": p.targets,
         "body": p.body,
         "frontmatter": _meta_dict(p.frontmatter, _PROMPT_META_WHITELIST),
         "favorited": p.name in favorites,
@@ -2953,6 +2935,22 @@ def rename_watch(reg: Registry, slug: str, pool: str = "", scope_key: str = "",
     return {"ok": True, "staged": load_staged(reg, slug, pool)}
 
 
+def _doc_web_url(reg: Registry, slug: str, doc) -> str:
+    """The link the console opens for a document: its stored URL when it has one, else an
+    open-link built from its id ONLY for a store that declares `graph_enum.query_syntax:
+    google-drive` (the document's own `store` tag, else the project's first `document_store`),
+    else "" — a store that names no link scheme gets no guessed one."""
+    if doc.web_url:
+        return doc.web_url
+    proj = reg.projects.get(slug) or {}
+    stores = loader.document_stores(proj.get("document_store"))
+    store = doc.store or (stores[0] if stores else "")
+    server = ((reg.servers or {}).get("servers") or {}).get(store) or {}
+    if (server.get("graph_enum") or {}).get("query_syntax") == "google-drive":
+        return f"https://drive.google.com/open?id={doc.drive_id}"
+    return ""
+
+
 def graph_index(reg: Registry) -> list[dict]:
     """Every project with its current document mappings — the Projects view's data.
     Projects without a graph yet appear empty (you can still propose their first docs).
@@ -3000,7 +2998,7 @@ def graph_index(reg: Registry) -> list[dict]:
                         for e in (pg.efforts if pg else [])],
             "documents": [{"id": d.drive_id, "name": d.name,
                            "description": d.description, "dateModified": d.date_modified,
-                           "webUrl": d.drive_url, "parentId": _parent_id(d),
+                           "webUrl": _doc_web_url(reg, slug, d), "parentId": _parent_id(d),
                            "keywords": d.keywords, "type": d.doc_type}
                           for d in (pg.documents if pg else [])],
         })
@@ -3261,8 +3259,13 @@ def run_deploy_plan(reg: Registry, machine: str) -> dict:
             for s in plan.statuses
         ],
         "orphans": list(plan.orphans),
+        # merge entries a prior deploy wrote into a tool's own config that the plan no longer
+        # owns ("<path> → <key>"): reported here, removed only by `deploy --prune`
+        "entry_orphans": list(plan.entry_orphans),
         "blocked_count": len(plan.blocked),
         "skill_warnings": list(plan.skill_warnings),
+        # servers left unwired because their local secret is missing (named, never valued)
+        "secret_warnings": list(plan.secret_warnings),
         "clones": [{"dest": c.dest,
                     "present": commands._checkout_present(commands._dest(c.dest, None))}
                    for c in plan.clones],

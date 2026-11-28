@@ -59,11 +59,11 @@ manual flow rather than guessing what a type it has never heard of means.
   future second consumer) can tell an identity fragment from any other JSON-LD a document might
   carry.
 - `identifier` — the run's identifying string (`Evaluation.run`), the same value the document's
-  own summary line already shows the reader (`` _Run `<run>` · score …_ ``). Not a Drive id — this
+  own summary line already shows the reader (`` _Run `<run>` · score …_ ``). Not a store id — this
   document has none yet at render time.
 - No `@id` on the `DigitalDocument` node itself. The fragment is written before the document is
-  uploaded to any store, so it has no Drive id to carry; Mitos assigns the real
-  `http://peccia.net/document/<drive-id>` IRI itself, from the real id, once the document lands in
+  uploaded to any store, so it has no store id to carry; Mitos assigns the real
+  `http://peccia.net/document/<document-id>` IRI itself, from the real id, once the document lands in
   the graph.
 
 Omitted entirely — no `## Identity` section at all — when the dossier carries no effort id (a
