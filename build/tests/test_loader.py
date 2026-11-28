@@ -661,16 +661,19 @@ def test_scaffold_machine_rejects_illegal_target_sets():
         assert not (tmp / "registry/local/machines/box.yaml").exists(), \
             f"{kwargs}: refused, but still wrote a profile"
 
-def test_scaffold_machine_document_store_is_asked_not_assumed():
+def test_scaffold_machine_document_store_is_asked_not_assumed(tmp_path):
     """`document_store:` is written only when the user names a store. Omitting it is the
     honest state for a box whose server isn't running — and it is the one signal every
     connection-bound output is gated on, so a wrong default silently deploys MCP wiring
     and `requires_server:` skills for a connection the user never had."""
+    import shutil
     from agentic import init as initmod
 
-    assert initmod.known_servers(REPO_ROOT) == ["gws"]   # the choices are read, not hardcoded
+    shutil.copytree(REPO_ROOT / "connections", tmp_path / "connections")
+    assert initmod.known_servers(tmp_path) == []         # core ships no default server
 
     treg, tmp = _temp_registry()
+    assert initmod.known_servers(tmp) == ["gws"]         # the choices are read, not hardcoded
     initmod.scaffold_machine(tmp, name="box", os_name="windows", targets=["claude-code"])
     reg2 = loader.load(tmp)
     assert "document_store" not in reg2.machines["box"]
