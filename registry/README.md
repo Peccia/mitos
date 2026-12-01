@@ -385,7 +385,7 @@ scaffold tree you skipped the first time, or to configure a machine target you d
 |---|---|
 | Add a new project manifest (Stage 1 of graph init) | `python build/mitos.py project add <slug> [--name … --document-store …]` |
 | Bind a document store / build the knowledge graph | `python build/mitos.py connect --project <slug>` |
-| Pull or push the overlay across machines | `python build/mitos.py sync --machine <name> [all \| pull \| push \| refresh \| status]` (default `all`: pull → deploy → push); set up with `init`/`clone --hub <url>` |
+| Pull, push or commit the overlay across machines | `python build/mitos.py sync --machine <name> [all \| pull [--no-deploy] \| push \| commit --message <msg> \| refresh \| status [--json]] [--root <dir>]` (default `all`: pull → deploy → push; `pull --no-deploy` and `commit` are what the console's Pull and Commit run); set up with `init`/`clone --hub <url>` |
 | Pull core + overlay and deploy, unattended (never forces, prunes or pushes) | `python build/mitos.py update --machine <name> [--dry-run] [--json]` |
 | List the available workspace connectors | `python build/mitos.py connectors` |
 
@@ -402,8 +402,9 @@ python build/compile.py deploy --machine <name> --dry-run  # read the plan befor
 
 **The `review` console is the other update surface.** `python build/compile.py review` accepts
 inbox candidates into the registry and edits the knowledge graph through a localhost UI — it writes
-to the working tree (never commits), so your overlay edits land as ordinary file changes you then
-sync.
+to the working tree, so your overlay edits land as ordinary file changes. Its header's **Pull** and
+**Commit** sync the overlay with its hub for you (`mitos sync pull --no-deploy`, `mitos sync commit`),
+or you commit and run `mitos sync` yourself.
 
 ## How a machine carries it across hosts
 

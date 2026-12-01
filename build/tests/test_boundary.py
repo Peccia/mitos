@@ -176,3 +176,19 @@ def test_core_docs_and_examples_stay_store_neutral():
 
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "apdict" not in readme.lower() and "example-project" in readme
+
+
+def test_console_server_loads_no_sync_package():
+    """CON-3: network reach lives beside the compiler, never inside it. Importing the console server
+    (agentic.review) loads no module of the sync package — the console's Pull and Commit reach the hub
+    only by running `build/mitos.py sync` as a subprocess."""
+    import json
+    import subprocess
+    import sys
+
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import agentic.review; "
+            "print(json.dumps(sorted(m for m in sys.modules "
+            "if m == 'agentic.sync' or m.startswith('agentic.sync.'))))")
+    out = subprocess.run([sys.executable, "-c", code, str(BUILD_ROOT)], capture_output=True,
+                         text=True, check=True, cwd=str(REPO_ROOT)).stdout
+    assert json.loads(out) == [], f"agentic.review loads the sync package: {out}"

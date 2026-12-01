@@ -528,9 +528,10 @@ document mappings, and describe each effort's goal and status), **Skills**
 (one workbench for skills and agents: a filterable list, an editor with a tab for each supporting
 file, and a properties column, plus a **Permissions** view of what reaches each machine), and **Prompt Library** (browse, copy, and
 compose your registry prose for one-shot use in any chat app — plus a Ctrl/⌘K command
-palette that searches all of it). It edits the working tree and never commits
-— `git status` shows you exactly what changed. A header above every view can also trigger **Compile**
-and **Deploy** (and **Reload**), switch the **Dark/Light** theme and open **Appearance**, with a pre-deploy plan preview and a live log
+palette that searches all of it). It edits the working tree — `git status` shows you exactly what
+changed. A header above every view can also trigger **Compile** and **Deploy** (and **Reload**), **Pull**
+and **Commit** the overlay (`registry/local`) against its hub, switch the **Dark/Light** theme and open
+**Appearance**, with a pre-deploy plan preview and a live log
 drawer — `--force`/`--prune`/scoped `--lane`/`--target` deploys remain CLI-only. Full
 guide: [docs/operator-console.md](docs/operator-console.md).
 
@@ -558,7 +559,7 @@ reference:
 | `review [--port N] [--no-open]` | The operator console (localhost; default port 8765). |
 | `graph [--project <slug>] [--query Q]` | Inspect/query a project's knowledge graph; omit `--project` to list every graph. Add `--complete-effort <id> [--evaluation-doc <doc-id>]` to propose marking an effort Done (creates an Inbox candidate only). `graph strip-retired --project <slug>` (or `--all`) proposes graphs without the predicates v0.1.9 retired. |
 | `mitos.py init` / `project add` / `connect` / `connectors` | Scaffold the overlay / create a project (Stage 1) / map its docs into the graph (Stage 3) / list the available connectors — the separate, optional entrypoint. |
-| `mitos.py sync --machine M [init\|clone --hub URL\|status]` | Set up (`init`/`clone`) or run git-only overlay sync across your machines: pull → deploy → push. |
+| `mitos.py sync --machine M [all\|pull [--no-deploy]\|push\|commit --message MSG\|refresh\|status [--json]\|init\|clone --hub URL] [--root DIR]` | Set up (`init`/`clone`) or run git-only overlay sync across your machines: pull → deploy → push (default). `pull --no-deploy` and `commit` are what the console's Pull and Commit run. |
 | `mitos.py update --machine M [--dry-run] [--json]` | Unattended core pull → overlay pull → deploy; never force, prune, or push. `--json` prints one `schema: 1` outcome (see [managing state](docs/managing-state.md#automating-an-update)). |
 
 ## Documentation index

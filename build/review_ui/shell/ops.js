@@ -1,5 +1,7 @@
+import { field } from "../components/field.js";
+import { openModal } from "../components/modal.js";
 import { toast } from "../components/toast.js";
-import { refresh } from "../core/api.js";
+import { post, refresh } from "../core/api.js";
 import { $, el } from "../core/dom.js";
 import { S } from "../core/state.js";
 
@@ -217,4 +219,103 @@ async function confirmDeploy() {
   }
 }
 
-export { closeDeployConfirm, confirmDeploy, openDeployConfirm, renderOpsBar, repositionOpsDrawer, runCompile };
+// ── Pull and Commit: the overlay (registry/local) against its hub ──────────────────────────
+// Both run `mitos sync` on the server, for the machine the overlay records (not the Deploy
+// selector), through POST /api/overlay/pull and /api/overlay/commit; neither deploys, so Deploy
+// is the next press. A refusal or a conflict names its files and changes nothing: the overlay
+// is exactly as it was before the press.
+function opsCallout(kind, text) {
+  return el("div", `ops-callout ops-callout--${kind}`, text);
+}
+
+function opsFileList(lines) {
+  const list = el("div", "ops-file-list");
+  list.textContent = lines.join("\n");
+  return list;
+}
+
+// A failure answer ({error, files}) as a dialog body: its headline, then the files it names.
+function failureBody(out) {
+  const body = [opsCallout("error", String((out && out.error) || "Failed.").split("\n")[0])];
+  if (out && out.files && out.files.length) body.push(opsFileList(out.files));
+  return body;
+}
+
+async function runPull() {
+  const btn = $("nav-pull");
+  btn.disabled = true;
+  const out = await post("/api/overlay/pull", {});
+  btn.disabled = false;
+  if (!out) { toast("Pull failed: server unreachable.", 6000); return; }
+  if (out.ok) {
+    await refresh(out.state);
+    toast(out.line || "Pulled.", 4000);
+    return;
+  }
+  openModal({ title: "Pull", hasForm: false, cancelLabel: "Close", body: failureBody(out) });
+}
+
+async function openCommitDialog() {
+  let st = null;
+  try { st = await (await fetch("/api/overlay/status")).json(); } catch (err) { console.error(err); }
+  if (!st || !st.ok) {
+    openModal({ title: "Commit overlay changes", hasForm: false, cancelLabel: "Close",
+      body: failureBody(st || { error: "Request failed: server unreachable." }) });
+    return;
+  }
+  const changes = st.changes || [];
+  const plural = (n) => `${n} commit${n === 1 ? "" : "s"}`;
+  const body = [];
+  if (st.fetch_error) body.push(opsCallout("warn", `Could not reach the hub: ${st.fetch_error.split("\n")[0]}`));
+  if (st.rebase_in_progress) {
+    body.push(opsCallout("error", "A previous sync left an unresolved rebase in registry/local/ — "
+      + "resolve it with `mitos sync` in a terminal."));
+  }
+  if (st.behind > 0) {
+    body.push(opsCallout("warn", `The hub holds ${plural(st.behind)} this machine lacks — `
+      + "they are pulled in first, then your commit is pushed."));
+  }
+  if (st.ahead > 0) {
+    body.push(el("p", "muted", `This machine holds ${plural(st.ahead)} the hub lacks; \`mitos sync\` publishes them.`));
+  }
+  if (changes.length) body.push(opsFileList(changes.map(([xy, path]) => `${xy} ${path}`)));
+  else body.push(el("p", "muted", "Nothing to commit"));
+  const msgF = field({ label: "Message", placeholder: "What changed in the overlay" });
+  const slot = el("div", "ops-callout-slot");
+  body.push(msgF, slot);
+
+  const ref = openModal({
+    title: "Commit overlay changes", hasForm: true, body,
+    actions: [{ label: "Commit", variant: "primary", disabled: !changes.length || !!st.rebase_in_progress,
+      onClick: async (close, btn) => {
+        const message = msgF.input.value.trim();
+        slot.replaceChildren();
+        if (!message) {
+          slot.append(opsCallout("error", "Enter a commit message"));
+          msgF.input.focus();
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Committing…";
+        const out = await post("/api/overlay/commit", { message });
+        if (!out || !out.ok) {
+          btn.disabled = false;
+          btn.textContent = "Commit";
+          slot.replaceChildren(...(out ? failureBody(out)
+            : [opsCallout("error", "Request failed: server unreachable.")]));
+          return;
+        }
+        close("committed");
+        await refresh(out.state);
+        toast(out.line || "Committed and pushed.", 4000);
+      } }],
+  });
+  msgF.input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const go = [...ref.panel.querySelectorAll("button")].find((b) => b.textContent === "Commit");
+    if (go && !go.disabled) go.click();
+  });
+}
+
+export { closeDeployConfirm, confirmDeploy, openCommitDialog, openDeployConfirm, renderOpsBar, repositionOpsDrawer, runCompile, runPull };

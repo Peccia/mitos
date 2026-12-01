@@ -14,7 +14,8 @@ Usage:
   python build/mitos.py connectors
   python build/mitos.py peek --id ID [--store SERVER | --backend NAME]   (console-internal)
   python build/mitos.py sync --machine NAME init|clone --hub URL [--branch B] [--remote R] [--ssh-key PATH]
-  python build/mitos.py sync --machine NAME [all|pull|push|refresh|status] [--dry-run]
+  python build/mitos.py sync --machine NAME [all|pull [--no-deploy]|push|commit --message MSG|refresh|status [--json]]
+                             [--dry-run] [--root DIR]
   python build/mitos.py update --machine NAME [--scheduled] [--dry-run] [--json]
 """
 from __future__ import annotations
@@ -27,22 +28,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "build"))
 
 
-def _compiler_check(machine_name: str | None) -> None:
+def _compiler_check(machine_name: str | None, root: Path = REPO_ROOT, out=None) -> None:
     """Print a notice when build/ is behind upstream, unless compiler_sync is disabled.
 
     Non-fatal: any error (no git, no network, offline) is swallowed silently so this
-    never blocks init or sync. compiler_sync: false in the machine profile opts out."""
+    never blocks init or sync. compiler_sync: false in the machine profile opts out; the
+    profile is read from the registry at `root` (sync's `--root`). The notice goes to `out`
+    (stdout by default; `sync status --json` passes stderr to keep stdout one JSON object)."""
     try:
         from agentic import loader
         from agentic.sync.selfcheck import check_compiler
-        reg = loader.load(REPO_ROOT)
+        reg = loader.load(root)
         machine = reg.machines.get(machine_name or "") if machine_name else None
         sync_cfg = (machine or {}).get("sync") or {}
         if sync_cfg.get("compiler_sync") is False:
             return
         notice = check_compiler(REPO_ROOT)
         if notice:
-            print(notice)
+            print(notice, file=out or sys.stdout)
     except Exception:  # noqa: BLE001
         pass  # loader error, import error — never block the primary command
 
@@ -645,12 +648,40 @@ def _cmd_sync(args) -> int:
     """Set up and run git-only overlay sync. `init`/`clone` make the overlay repo on the first /
     subsequent machines (and install the auto-deploy hook); the default flow reconciles it with
     its hub: pull --rebase -> deploy -> push, stopping on conflict. The hub is `sync.git.hub` in
-    the machine profile — any git URL (a self-hosted server or a private GitHub repo)."""
-    _compiler_check(args.machine)
+    the machine profile — any git URL (a self-hosted server or a private GitHub repo).
+
+    `pull --no-deploy`, `commit --message M` and `status --json` are what the operator console
+    runs (as subprocesses, with `--root` naming its own checkout): Pull deploys nothing, Commit
+    commits every overlay change and pushes it, and `status --json` writes exactly one JSON
+    object to stdout — every notice and warning goes to stderr."""
+    import json
+    root = args.root.resolve() if getattr(args, "root", None) else REPO_ROOT
+    as_json = bool(getattr(args, "json", False))
+    no_deploy = bool(getattr(args, "no_deploy", False))
+    message = getattr(args, "message", None)
+
+    def _fail(text: str, rc: int) -> int:
+        """Report a failure: the message on stderr, and under --json the one object on stdout."""
+        print(text, file=sys.stderr)
+        if as_json:
+            print(json.dumps({"ok": False, "error": text}, ensure_ascii=True))
+        return rc
+
+    if as_json and args.action != "status":
+        return _fail("error: --json belongs to `sync status`", 2)
+    if no_deploy and args.action != "pull":
+        return _fail("error: --no-deploy belongs to `sync pull`", 2)
+    if args.action == "commit" and message is None:
+        return _fail("error: `mitos sync commit` needs --message <text>", 2)
+    if args.action != "commit" and message is not None:
+        return _fail("error: --message belongs to `sync commit`", 2)
+
+    _compiler_check(args.machine, root, out=sys.stderr if as_json else None)
     from agentic import loader
-    from agentic.sync import SyncError, git_clone, git_init, git_status, git_sync
+    from agentic.sync import (SyncError, git_clone, git_commit, git_init, git_overview,
+                              git_pull_only, git_status, git_sync)
     try:
-        reg = loader.load(REPO_ROOT)
+        reg = loader.load(root)
     except loader.RegistryError as e:
         # init/clone need a valid registry (the machine profile must be present in the overlay
         # they are about to set up). For all other actions the pull itself may fix the stale
@@ -681,18 +712,18 @@ def _cmd_sync(args) -> int:
         # tracked from the first push. clone: after the cloned tree lands, then prompt to commit.
         captured = None
         if args.action == "init":
-            captured = ensure_profile_sync_block(REPO_ROOT, args.machine, args.hub,
+            captured = ensure_profile_sync_block(root, args.machine, args.hub,
                                                  remote=remote, branch=branch, ssh_key=ssh_key)
         fn = git_init if args.action == "init" else git_clone
         try:
-            for line in fn(REPO_ROOT, args.machine, args.hub,
+            for line in fn(root, args.machine, args.hub,
                            remote=remote, branch=branch, ssh_key=ssh_key):
                 print(line)
         except SyncError as e:
             print(f"sync error: {e}", file=sys.stderr)
             return 1
         if args.action == "clone":
-            captured = ensure_profile_sync_block(REPO_ROOT, args.machine, args.hub,
+            captured = ensure_profile_sync_block(root, args.machine, args.hub,
                                                  remote=remote, branch=branch, ssh_key=ssh_key)
         if captured:
             print(captured)
@@ -702,25 +733,36 @@ def _cmd_sync(args) -> int:
         return 0
 
     machine = (reg.machines.get(args.machine) if reg is not None
-               else _load_machine_yaml(REPO_ROOT, args.machine))
+               else _load_machine_yaml(root, args.machine))
     if machine is None:
         known = (f"{', '.join(sorted(reg.machines))}" if reg is not None
                  else "(registry failed to load — check machine yaml files)")
-        print(f"error: unknown machine {args.machine!r}; known: {known}", file=sys.stderr)
-        return 2
+        return _fail(f"error: unknown machine {args.machine!r}; known: {known}", 2)
     cfg = machine.get("sync")
     if not cfg or not (cfg.get("git") or {}).get("hub"):
-        print(f"error: machine {args.machine!r} has no sync.git.hub configured — add a "
-              f"sync: block to its profile (see docs/lan-sync.md)", file=sys.stderr)
-        return 2
+        return _fail(f"error: machine {args.machine!r} has no sync.git.hub configured — add a "
+                     f"sync: block to its profile (see docs/lan-sync.md)", 2)
 
     if args.action == "status":
         try:
-            for line in git_status(REPO_ROOT, cfg, args.machine):
+            if as_json:
+                print(json.dumps({"ok": True, **git_overview(root, cfg)}, ensure_ascii=True))
+                return 0
+            for line in git_status(root, cfg, args.machine):
                 print(line)
+        except SyncError as e:
+            return _fail(f"sync error: {e}", 1)
+        return 0
+
+    if args.action == "commit" or (args.action == "pull" and no_deploy):
+        try:
+            lines = (git_commit(root, args.machine, cfg, message) if args.action == "commit"
+                     else git_pull_only(root, args.machine, cfg))
         except SyncError as e:
             print(f"sync error: {e}", file=sys.stderr)
             return 1
+        for line in lines:
+            print(line)
         return 0
 
     from agentic import commands
@@ -731,14 +773,14 @@ def _cmd_sync(args) -> int:
         # registry is STILL invalid here, the pull didn't carry the fix (or the error is a
         # genuine corruption no pull resolves) — fail loudly so push doesn't follow a bad deploy.
         try:
-            fresh_reg = loader.load(REPO_ROOT)
+            fresh_reg = loader.load(root)
         except loader.RegistryError as err:
             print(f"registry still invalid, deploy aborted: {err}", file=sys.stderr)
             return 1
         return commands.cmd_deploy(fresh_reg, m, False, False)
 
     try:
-        for line in git_sync(REPO_ROOT, args.machine, cfg, action=args.action,
+        for line in git_sync(root, args.machine, cfg, action=args.action,
                              dry_run=args.dry_run,
                              deploy=_deploy):
             print(line)
@@ -835,11 +877,12 @@ def main(argv: list[str] | None = None) -> int:
     ps = sub.add_parser("sync", help="set up and run git-only overlay sync")
     ps.add_argument("--machine", required=True)
     ps.add_argument("action", nargs="?", default="all",
-                    choices=["all", "pull", "push", "refresh", "init", "clone", "status"],
-                    help="all = pull→deploy→push (default); pull = pull+deploy; push = push; "
-                         "refresh = deploy only; init = make the overlay repo (needs --hub); "
-                         "clone = onboard this machine from the hub (needs --hub); "
-                         "status = report ahead/behind vs the hub")
+                    choices=["all", "pull", "push", "commit", "refresh", "init", "clone", "status"],
+                    help="all = pull→deploy→push (default); pull = pull+deploy (--no-deploy: "
+                         "pull only); push = push; commit = commit every overlay change under "
+                         "--message and push it; refresh = deploy only; init = make the overlay "
+                         "repo (needs --hub); clone = onboard this machine from the hub (needs "
+                         "--hub); status = report ahead/behind vs the hub (--json: one object)")
     ps.add_argument("--hub", default=None,
                     help="git remote URL or path for `init`/`clone` (self-hosted or private repo)")
     ps.add_argument("--ssh-key", default=None,
@@ -850,6 +893,15 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--remote", default=None,
                     help="git remote name, for `init`/`clone` (default: origin)")
     ps.add_argument("--dry-run", action="store_true")
+    ps.add_argument("--message", default=None,
+                    help="the commit message, for `commit` (a blank message is refused)")
+    ps.add_argument("--no-deploy", action="store_true",
+                    help="with `pull`: bring the overlay up to date and deploy nothing")
+    ps.add_argument("--json", action="store_true",
+                    help="with `status`: print exactly one JSON object to stdout (notices and "
+                         "warnings go to stderr)")
+    ps.add_argument("--root", type=Path, default=None,
+                    help="use this Mitos checkout instead of this one (the console passes its own)")
     pu = sub.add_parser("update",
                         help="unattended core pull → overlay pull → deploy (never force, "
                              "prune, or push)")

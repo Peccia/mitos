@@ -3285,6 +3285,128 @@ def run_deploy_apply(reg: Registry, machine: str) -> dict:
     return {"ok": True, "started": True}
 
 
+# ── the overlay's Pull and Commit ──────────────────────────────────────────────────────────
+# The console reaches the hub only through `build/mitos.py sync`, as a subprocess, the way
+# create_project and refresh_staging reach their CLIs: invariant #11 holds by construction, and this
+# module imports no sync package. Pull and Commit act for the machine the overlay RECORDS
+# (`git config mitos.machine`), not the header's Deploy selector, whose default may name a machine
+# with a different ssh key. Neither deploys: Pull brings the overlay up to date and Commit
+# publishes it; the owner presses Deploy next.
+_NOT_A_REPO = ("registry/local is not a git repo yet — run `mitos sync init` or "
+               "`mitos sync clone`")
+_BUSY = "an operation is already running"
+
+
+def _overlay_machine(reg: Registry) -> str:
+    """The machine name the overlay repo records, or '' when it is not a git repo (yet)."""
+    overlay = reg.root / "registry" / loader.LOCAL_OVERLAY
+    if not (overlay / ".git").exists():
+        return ""
+    try:
+        proc = subprocess.run(["git", "-C", str(overlay), "config", "mitos.machine"],
+                              capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _run_sync_cli(reg: Registry, machine: str, args: list[str], timeout: int):
+    cmd = [sys.executable, str(Path(__file__).resolve().parents[1] / "mitos.py"), "sync",
+           "--machine", machine, *args, "--root", str(reg.root)]
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          cwd=str(reg.root))
+
+
+def _cli_error(proc) -> str:
+    """The CLI's own words for a failure: what follows `sync error: ` on stderr (anything the
+    registry or the compiler said before it is left out), else whatever it did print."""
+    text = (proc.stderr or "").strip()
+    marker = "sync error: "
+    at = text.find(marker)
+    if at >= 0:
+        text = text[at + len(marker):]
+    text = text.strip() or (proc.stdout or "").strip() or f"exit {proc.returncode}"
+    return text[len("error: "):] if text.startswith("error: ") else text
+
+
+def _error_files(text: str) -> list[str]:
+    """The files an error names: the indented lines under a `files:` line, or the porcelain
+    lines under an "uncommitted changes" headline."""
+    lines = text.splitlines()
+    if "files:" in lines:
+        return [ln.strip() for ln in lines[lines.index("files:") + 1:]
+                if ln.startswith("  ") and ln.strip()]
+    if lines and "uncommitted changes" in lines[0]:
+        # `git status --porcelain` lines (`XY path`); the CLI strips the first line's leading blank
+        paths = (re.match(r"^[ MTADRCU?!]{1,2}\s+(\S.*)$", ln) for ln in lines[1:] if ln.strip())
+        return [m.group(1) for m in paths if m]
+    return []
+
+
+def _overlay_failure(proc) -> dict:
+    error = _cli_error(proc)
+    return {"ok": False, "error": error, "files": _error_files(error)}
+
+
+def overlay_status(reg: Registry, timeout: int = 90) -> dict:
+    """Where the overlay stands against its hub — what the Commit dialog opens with: the changed
+    files, how many commits the hub holds that this machine lacks (`behind`) and the reverse
+    (`ahead`). Fetches, changes nothing, takes no lock."""
+    machine = _overlay_machine(reg)
+    if not machine:
+        return {"ok": False, "error": _NOT_A_REPO}
+    try:
+        proc = _run_sync_cli(reg, machine, ["status", "--json"], timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return {"ok": False, "error": f"could not read the overlay's status: {e}"}
+    try:
+        out = json.loads(proc.stdout)
+    except ValueError:
+        return {"ok": False, "error": _cli_error(proc)}
+    if proc.returncode != 0 or not out.get("ok"):
+        return {"ok": False, "error": str(out.get("error") or _cli_error(proc))}
+    return out
+
+
+def _overlay_run(reg: Registry, args: list[str], timeout: int = 180) -> dict:
+    machine = _overlay_machine(reg)
+    if not machine:
+        return {"ok": False, "error": _NOT_A_REPO}
+    try:
+        proc = _run_sync_cli(reg, machine, args, timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return {"ok": False, "error": f"the overlay sync did not finish: {e}", "files": []}
+    if proc.returncode != 0:
+        return _overlay_failure(proc)
+    lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    return {"ok": True, "line": lines[-1] if lines else "", "lines": lines}
+
+
+def overlay_pull(reg: Registry, timeout: int = 180) -> dict:
+    """Bring the overlay up to date with its hub (`mitos sync pull --no-deploy`): refused, naming
+    the files, when the overlay holds uncommitted changes; a conflict is undone and named."""
+    if not _OPS_LOCK.acquire(blocking=False):
+        return {"ok": False, "error": _BUSY}
+    try:
+        return _overlay_run(reg, ["pull", "--no-deploy"], timeout)
+    finally:
+        _OPS_LOCK.release()
+
+
+def overlay_commit(reg: Registry, message: str, timeout: int = 180) -> dict:
+    """Commit every overlay change under `message` and push it (`mitos sync commit`). A blank
+    message is refused before anything runs."""
+    message = (message or "").strip()
+    if not message:
+        return {"ok": False, "error": "Enter a commit message", "files": []}
+    if not _OPS_LOCK.acquire(blocking=False):
+        return {"ok": False, "error": _BUSY}
+    try:
+        return _overlay_run(reg, ["commit", "--message", message], timeout)
+    finally:
+        _OPS_LOCK.release()
+
+
 # ── HTTP server (localhost only) ─────────────────────────────────────────────
 def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
     """The console server, bound to 127.0.0.1. Port 0 = ephemeral (tests)."""
@@ -3296,6 +3418,9 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                 return self._json(200, state(holder["reg"]))
             if self.path == "/api/ops/status":
                 return self._json(200, ops_status())
+            if self.path == "/api/overlay/status":
+                result = overlay_status(holder["reg"])
+                return self._json(200 if result.get("ok") else 400, result)
             if self.path.startswith("/api/graph/staged"):
                 from urllib.parse import parse_qs, urlsplit
                 q = parse_qs(urlsplit(self.path).query)
@@ -3356,6 +3481,7 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                                   "/api/prompts/favorite", "/api/prompts/new", "/api/skills/new",
                                   "/api/agents/new",
                                   "/api/ops/compile",
+                                  "/api/overlay/pull", "/api/overlay/commit",
                                   "/api/ops/deploy/plan", "/api/ops/deploy/apply"):
                 return self._json(404, {"ok": False, "error": "not found"})
             try:
@@ -3375,10 +3501,30 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                 return self._json(500, {"ok": False, "error": f"internal error: {e}"})
 
         def _dispatch_post(self, body):
+            if self.path in ("/api/overlay/pull", "/api/overlay/commit"):
+                # Pull / Commit the overlay (registry/local) against its hub, through the
+                # `mitos sync` CLI. Neither deploys. A success reloads the registry from disk
+                # (the overlay just changed) and answers the new state, as /api/project/new does.
+                if self.path == "/api/overlay/pull":
+                    result = overlay_pull(holder["reg"])
+                else:
+                    result = overlay_commit(holder["reg"], str(body.get("message", "")))
+                if result.get("ok"):
+                    try:
+                        holder["reg"] = loader.load(holder["reg"].root)
+                    except Exception as e:
+                        # The pulled overlay does not load: keep the last good registry, as
+                        # /api/reload does, and say what broke.
+                        return self._json(400, {"ok": False, "files": [],
+                                                "error": f"the overlay changed, but it does not "
+                                                         f"load: {e}"})
+                    result["state"] = state(holder["reg"])
+                return self._json(200 if result.get("ok") else 400, result)
             if self.path == "/api/reload":
-                # The explicit "Reload from disk" button. GET /api/state deliberately
-                # serves the cached registry (it is polled), so this is the ONLY path that
-                # re-reads registry/ + registry/local/ mid-session.
+                # The path for edits made OUTSIDE the console: the header's "Reload from disk"
+                # button. GET /api/state deliberately serves the cached registry (it is
+                # polled), so this is what re-reads registry/ + registry/local/ mid-session —
+                # Pull, Commit, New project and Accept reload by themselves after they write.
                 try:
                     reloaded = loader.load(holder["reg"].root)
                 except Exception as e:

@@ -30,7 +30,20 @@ Every machine is a peer of the same hub. `mitos sync --machine <this-machine>` r
 4. `git push` — publish your commits to the hub.
 
 Sub-commands: `push` / `pull` / `refresh` (deploy only) / `status` (ahead/behind vs the hub);
-`--dry-run` previews the pull/push counts without changing anything. Commit your overlay edits
+`--dry-run` previews the pull/push counts without changing anything. Three more serve the operator
+console's **Pull** and **Commit** buttons and work from a terminal too:
+
+- `pull --no-deploy` pulls and deploys nothing.
+- `commit --message "<text>"` commits every overlay change under that message, rebases the commit onto the
+  hub's and pushes it (a blank message and a clean tree are refused).
+- `status --json` prints exactly one JSON object (the machine the overlay records, `behind`, `ahead`, the
+  changed files and whether a rebase is stopped), with every notice on stderr.
+
+`--root <dir>` runs any of them against another Mitos checkout. On the console's two paths git runs with its
+hooks off, so the auto-deploy hook never fires on a console Pull, and a conflict is undone with
+`git rebase --abort`: the overlay is as it was before the press, a commit just made stays local, and the
+error names the conflicting files. `mitos sync` in a terminal keeps its own behaviour (it stops on a
+conflict for you to resolve). Commit your overlay edits
 before syncing — a dirty tree is refused:
 ```bash
 cd registry/local

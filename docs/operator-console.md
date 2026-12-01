@@ -1,6 +1,6 @@
 # Mitos Operator Console Guide
 
-The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Nothing it does reaches the registry until you accept it in the Inbox.
+The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Content, manifest and machine edits go through the Inbox before they reach the registry, while **New project** scaffolds a manifest into your overlay and **Pull** and **Commit** sync the overlay with its hub.
 
 Run the console to:
 1. Review and accept self-improvement proposals or drift from your tools (**Inbox**).
@@ -37,7 +37,7 @@ build/.venv/Scripts/python.exe build/compile.py review
 One header sits above every view. At the left it names the console and the current view
 (`mitos / skills`); then the **Compile** badge (green "Compiled" when `dist/` matches the current
 registry, orange "Compile needed" otherwise) and the machine selector for the **Deploy** button; at the
-right **Reload**, **Compile** and **Deploy**, then **Appearance** and the **Dark/Light** toggle. The sidebar
+right **Reload**, **Compile**, **Deploy**, **Pull** and **Commit**, then **Appearance** and the **Dark/Light** toggle. The sidebar
 keeps the four view icons, the pending count and the registry root.
 
 - **Dark/Light** switches every view between the two palettes of the design system and saves the choice in
@@ -88,6 +88,31 @@ callout banner appears across the top of the console:
 - **Retired manifest `prompts:`**: Warns for each project manifest that still lists `prompts:`. The list is ignored (prompts never deploy); delete it.
 
 ---
+
+## 🔄 Pull and Commit
+
+**Pull** and **Commit**, beside **Deploy** in the header, keep the overlay (`registry/local`, your private
+git repo) in step with its hub. They run `mitos sync` for you, on the machine the overlay itself records
+(`git config mitos.machine` inside `registry/local`), **not** the machine in the Deploy selector.
+Neither deploys: after a Pull, press **Deploy** when you want the harness files rewritten.
+
+- **Pull** brings the overlay up to date and reloads the console, so a prompt another machine pushed shows
+  in the Prompt Library at once, with no restart. If the overlay holds uncommitted changes it pulls nothing
+  and names the changed files; commit them first.
+- **Commit** opens a dialog that lists every changed file, a **Message** field, **Cancel** and **Commit**.
+  It commits all of them under your message, rebases the commit onto the hub's and pushes it. An empty
+  message asks for one and commits nothing. When the hub holds commits this machine lacks, the dialog says so
+  first ("The hub holds 1 commit this machine lacks — they are pulled in first, then your commit is
+  pushed"). With no changes it says **Nothing to commit**, and it says when this machine holds commits the hub
+  lacks (`mitos sync` publishes them).
+- **A conflict** (the hub's commits and yours change the same lines) stops, names the conflicting files and
+  pushes nothing. The console undoes the stopped rebase, so the overlay is exactly as it was before the
+  press; a commit you just made stays on this machine, unpushed. Resolve it with `mitos sync` in a
+  terminal. The console never forces a pull or a push.
+- While a Compile or Deploy runs, Pull and Commit answer "an operation is already running" and do nothing.
+
+The overlay is the only thing they touch: the Mitos checkout and your project repos are never pulled or
+committed from the console.
 
 ## 📥 The Inbox View: Drift & Candidate Review
 

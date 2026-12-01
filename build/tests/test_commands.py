@@ -1611,3 +1611,37 @@ def test_missing_secret_names_server_and_leaves_it_unwired():
         assert "url-miss" in wired(path), f"{path}: a held entry is never pruned"
     # the agent mcp.json is a whole file regenerated from what is wired: it simply lacks the server
     assert "url-miss" not in wired(f"{home}/ContextTree/mcp.json")
+
+
+def test_sync_status_json_stdout_is_one_object_under_a_compiler_notice(monkeypatch):
+    """ARB-02: `mitos sync status --json` writes exactly one JSON object to stdout even when the
+    compiler self-check has a notice to print — the notice goes to stderr — and the object holds
+    what the console's Commit dialog reads: behind, ahead and the changed files. The rig leaves
+    `compiler_sync` on, as a real profile has it, and the self-check is stubbed so nothing
+    touches the network."""
+    if not _git_available():
+        return
+    import contextlib
+    import io
+    import json
+
+    import mitos
+    from agentic.sync import selfcheck
+    from test_console_git import _dirty, _rig
+
+    monkeypatch.setattr(selfcheck, "check_compiler", lambda *a, **k: "NOTICE: this compiler is behind")
+    rig = _rig(compiler_sync=True)
+    _dirty(rig, "identity/who.md", "edited\n")
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = mitos.main(["sync", "--machine", "rig", "status", "--json", "--root", str(rig.root)])
+    assert rc == 0, err.getvalue()
+    obj = json.loads(out.getvalue())                    # one object: anything else is a decode error
+    assert obj["ok"] is True and obj["behind"] == 0 and obj["ahead"] == 0
+    assert obj["changes"] == [[" M", "identity/who.md"]] and obj["machine"] == "rig"
+    assert "NOTICE" in err.getvalue() and "NOTICE" not in out.getvalue()
+    # a failure is one object too, with the message on stderr
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = mitos.main(["sync", "--machine", "nope", "status", "--json", "--root", str(rig.root)])
+    assert rc == 2 and json.loads(out.getvalue())["ok"] is False and "nope" in err.getvalue()
