@@ -25,7 +25,7 @@ function openProjectEdit(slug) {
   openProjectEditModal(g);
 }
 
-// ── Project header: identity (name, id, stage, layer badges, store), the counts of mapped
+// ── Project header: identity (name, id, layer badges, store), the counts of mapped
 // documents, repositories and bound skills, and the View config and Edit properties controls.
 // Edits propose a `kind: project` inbox candidate (POST /api/project/edit) — reviewed and
 // Accepted in the Inbox like everything else; nothing here writes the registry directly.
@@ -58,7 +58,6 @@ function buildProjectPanel(container, g) {
   const title = el("div", "project-title-row");
   title.append(el("h1", "project-panel-title", g.name),
     chip({ label: g.slug, variant: "status", id: true, title: "Project id" }));
-  if (g.stage) title.append(chip({ label: g.stage, variant: "stage", title: "Stage" }));
   if (g.is_local) title.append(el("span", "badge overlay", "overlay"));
   if (g.hidden) {
     const badge = el("span", "badge", "hidden");
@@ -128,11 +127,11 @@ function repoBasename(url) {
   return parts[parts.length - 1] || "repo";
 }
 
-// ── Edit properties: a modal with the whole form (name, description, stage, document store,
+// ── Edit properties: a modal with the whole form (name, description, document store,
 // the hidden tick, bound skills, repositories with add and remove) and Cancel and Apply.
 function openProjectEditModal(g) {
   const vals = {
-    name: g.name || "", description: g.description || "", stage: g.stage || "",
+    name: g.name || "", description: g.description || "",
     document_store: g.document_store || "none",
     hidden: !!g.hidden,
     skills: (g.skills || []).slice(),
@@ -143,16 +142,13 @@ function openProjectEditModal(g) {
   const descF = field({ kind: "textarea", label: "Description", value: vals.description,
     placeholder: "one-line summary shown on the generated Project Roster" });
   descF.input.rows = 6;
-  const stageF = field({ kind: "select", label: "Stage", options: ["ideation", "speccing", "build", "maintain"],
-    value: vals.stage || "ideation" });
   const storeF = field({ kind: "select", label: "Document Store", value: vals.document_store || "none",
     options: [{ value: "none", label: "none (no document store)" }, ...(S.STATE.known_stores || []).map((s) => ({ value: s, label: s }))] });
-  form.append(nameF, descF, stageF, storeF);
+  form.append(nameF, descF, storeF);
 
   // Hidden — keeps a finished/parked project out of every deployed tree (no tree node, no
   // roster entry, no clone, no per-project AGENTS.md/CLAUDE.md) without touching the
-  // manifest or graph, which still load and query fine. Deliberately separate from Stage:
-  // a `maintain` project still needs its context deployed.
+  // manifest or graph, which still load and query fine.
   const hiddenBox = el("input"); hiddenBox.type = "checkbox"; hiddenBox.checked = !!vals.hidden;
   const hiddenLbl = el("label", "target-check");
   hiddenLbl.append(hiddenBox, document.createTextNode(" Hidden — keep out of every deployed tree"));
@@ -229,7 +225,7 @@ function openProjectEditModal(g) {
       const repoNotes = {};
       for (const r of repos) if (r.description) repoNotes[repoBasename(r.url)] = r.description;
       const fields = {
-        name, description: descF.input.value.trim(), stage: stageF.input.value,
+        name, description: descF.input.value.trim(),
         document_store: storeF.input.value,
         hidden: hiddenBox.checked,
         skills: Object.keys(skillBoxes).filter((n) => skillBoxes[n] && skillBoxes[n].checked),

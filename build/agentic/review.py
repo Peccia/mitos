@@ -1351,14 +1351,14 @@ def _project_file(reg: Registry, slug: str) -> Path:
     return reg.root / "registry" / sub / f"{slug}.yaml"
 
 
-_PROJECT_EDITABLE_FIELDS = {"name", "description", "stage", "repo", "repo_notes",
+_PROJECT_EDITABLE_FIELDS = {"name", "description", "repo", "repo_notes",
                             "hidden", "document_store", "skills"}
 
 
 def propose_project_edit(reg: Registry, slug: str, fields: dict,
                          reason: str = "") -> dict:
     """Propose an identity/repo edit to a project's manifest as a `kind: project` inbox
-    candidate: `name`, `description`, `stage`, `repo` (the full replacement URL list —
+    candidate: `name`, `description`, `repo` (the full replacement URL list —
     a single URL collapses to a plain string, matching manifest convention), `repo_notes`
     (the full replacement basename -> description map), `skills` (the full replacement
     bound skills list). Anything not named in `fields` is left untouched — every other
@@ -1389,12 +1389,6 @@ def propose_project_edit(reg: Registry, slug: str, fields: dict,
             updated["description"] = desc
         else:
             updated.pop("description", None)
-    if "stage" in fields:
-        stage = str(fields["stage"] or "").strip()
-        if stage not in loader.VALID_STAGES:
-            return {"ok": False,
-                    "error": f"stage must be one of {sorted(loader.VALID_STAGES)}"}
-        updated["stage"] = stage
     if "repo" in fields:
         raw = fields["repo"]
         if isinstance(raw, list):
@@ -2982,7 +2976,6 @@ def graph_index(reg: Registry) -> list[dict]:
             # POST /api/project/edit -> propose_project_edit -> the Inbox, same valve as
             # everything else). is_local flags where an accepted edit will land.
             "description": proj.get("description") or "",
-            "stage": proj.get("stage") or "",
             "document_store": proj.get("document_store") or "none",
             "hidden": bool(proj.get("hidden")),
             "is_local": bool(proj.get("_is_local")),

@@ -34,7 +34,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 │   └── <name>.md
 ├── prompts/                 ← reusable prompts, used from the console (never deployed)
 │   └── <name>.md
-├── projects/                ← project manifests (stage, repo, document_store)
+├── projects/                ← project manifests (repo, document_store)
 │   └── <slug>.yaml
 ├── graph/                   ← knowledge-graph document maps (schema.org JSON-LD)
 │   └── <slug>.jsonld
@@ -61,7 +61,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | target name |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
-| `projects/<slug>.yaml` | Project manifests — stage, repo, document_store, bound skills/agents | project slug |
+| `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills/agents | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
 | `machines/<name>.yaml` | Per-host profiles: targets, path keys, and the `sync:` block | machine `name` |
 | `connections/servers.yaml` | MCP server overrides (e.g. a server reachable over your LAN) | server key |
@@ -76,7 +76,7 @@ partial: a little YAML frontmatter on top of a Markdown body. Those are self-exp
 see one. The files below are different: they are **pure structured config** with several fields
 that drive real behaviour (where projects check out, which tools deploy where, how a server is
 reached). This section is the field-by-field map for those three. Every rule here is enforced by
-the loader at compile time — an unknown machine name, a bad stage, a dangling skill reference is a
+the loader at compile time — an unknown machine name or a dangling skill reference is a
 hard error, not a warning, so a malformed overlay never deploys silently.
 
 ### Personalization — `user.yaml`
@@ -153,7 +153,6 @@ field at once.
 ```yaml
 name: Acme Redesign           # display name (shown in rosters / the operator console)
 slug: acme-redesign           # unique key — keep it == the filename stem
-stage: build                  # ideation | speccing | build | maintain
 repo: "git@github.com:you/acme.git"   # optional; a single URL or a list of URLs — each cloned
 # into its own <basename>/ dir (clone-if-absent). List example:
 # repo:
@@ -176,8 +175,8 @@ context:                      # label → registry-relative partial (must resolv
 | `slug` | **yes** | Unique identity of the project; keys the manifest, the knowledge graph (`graph/<slug>.jsonld`), and `local_path`. Duplicate slugs are refused. |
 | `name` | recommended | Human-readable label used in rosters and the console. |
 | `example` | no | Set `true` on shipped sample projects (e.g. `example-project.yaml`). Example projects step aside automatically once you add your own overlay projects. Must be a boolean if set. |
-| `stage` | **yes** | Lifecycle phase — must be exactly one of `ideation`, `speccing`, `build`, `maintain`. Anything else aborts compile. |
-| `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `deploy --prune` removes them). Must be a boolean if set. Deliberately separate from `stage`: a `maintain` project still needs its context deployed, so stage can't double as visibility. |
+| `stage` | no | Retired. A leftover `stage:` line is ignored — the loader never validates it and no deployed file or console view shows it. |
+| `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `deploy --prune` removes them). Must be a boolean if set. |
 | `description` | no | One line shown beside the project on the generated roster (`Projects/AGENTS.md`). A non-empty string if set. |
 | `aliases` | no | List of other names the project goes by, shown on roster lines. Strings only; no `]` or `_`. |
 | `repo` | no | Git URL, or a list of them. On a **context-tree machine with `context_root`**, each is cloned if absent into `<context_root>/Projects/<Name>/<basename>` and fast-forwarded on later deploys — never reset or deleted. **Workstation checkouts** (`local_path`) are yours: never cloned or pulled. |

@@ -122,14 +122,14 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   box with a clear control (**×**), each project's document count (and draft count), and **+ New**. The
   **‹** control collapses the list and gives its width to the project; **›** brings it back, and the choice
   is remembered in this browser (`localStorage`).
-- **The project header** names the project, its id chip (the slug), its stage chip, the `overlay` and
+- **The project header** names the project, its id chip (the slug), the `overlay` and
   `hidden` badges and a chip for its document store, then one line of counts: documents mapped,
   repositories and bound skills. A **bound skill note** chip appears when a bound skill has no effect (a
   global skill) or is unknown, and opens View config. **View config** and **Edit properties** sit at the right.
 - **View config** opens a panel under the header with the project's description, its document store, its
   bound skills (with the *no effect* and *unknown* notes) and its linked repositories with each repository's
   description; press it again to close the panel.
-- **Edit properties** opens a dialog with the project's name, stage, description, document store, the
+- **Edit properties** opens a dialog with the project's name, description, document store, the
   hidden tick, its bound skills and its repositories (add and remove), with **Cancel** and **Apply**. Apply
   proposes a `kind: project` candidate to the Inbox, exactly as before.
 - **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the

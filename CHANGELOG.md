@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A project manifest's `stage:` is retired. The loader no longer validates it, so a leftover line of any value loads and is ignored; the console no longer shows it (no chip in the project header, no Stage field in Edit properties) and no longer proposes it; and `mitos project add`, which New project runs, no longer writes it. Delete the line when convenient. The `--stage` colour tokens stay, because the `departments` category badge uses them.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

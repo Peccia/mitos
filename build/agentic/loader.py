@@ -1,6 +1,6 @@
 """Load and validate the registry, target specs, and machine profiles.
 
-Validation fails loudly: unknown audiences, bad project stages, missing partials, and
+Validation fails loudly: unknown audiences, bad context labels, missing partials, and
 dangling references are errors, not warnings. Schema validation is the first test.
 """
 from __future__ import annotations
@@ -13,7 +13,6 @@ from typing import Any
 import yaml
 
 KNOWN_TARGETS = {"claude-code", "antigravity", "context-tree", "claude-app"}
-VALID_STAGES = {"ideation", "speccing", "build", "maintain"}
 VALID_SKILL_SCOPES = {"global", "project"}
 # Targets with a project-scoped skill deploy path (claude-code: <local_path>/.claude/skills/,
 # antigravity: <local_path>/.agents/skills/) — the only targets a project's `skills:` list
@@ -984,20 +983,16 @@ def _validate(reg: Registry) -> None:
                 if "]" in a or "_" in a:
                     raise RegistryError(
                         f"project {slug}: alias {a!r} contains invalid character (']' or '_')")
-    # project stages valid; context partials exist
+    # project manifests: a leftover `stage:` key is ignored (retired, never validated or shown)
     for slug, proj in reg.projects.items():
-        stage = proj.get("stage")
-        if stage not in VALID_STAGES:
-            raise RegistryError(f"project {slug}: invalid stage {stage!r}")
         # `example: true` marks a shipped sample project (steps aside once the user supplies
         # their own overlay projects). Optional, but must be a bool if set — same as machines.
         if "example" in proj and not isinstance(proj["example"], bool):
             raise RegistryError(f"project {slug}: 'example' must be true/false")
         # `hidden: true` — a finished/parked project stays in the registry and graph
         # (still loads, still queries) but plans no output on any machine (planner._visible_projects
-        # is the single choke point). Reusing `stage:` was considered and rejected: a `maintain`
-        # project still needs context, so stage cannot double as visibility. Optional, default
-        # absent/false, same bool-or-nothing shape as `example`.
+        # is the single choke point). Optional, default absent/false, same bool-or-nothing
+        # shape as `example`.
         if "hidden" in proj and not isinstance(proj["hidden"], bool):
             raise RegistryError(f"project {slug}: 'hidden' must be true/false")
         # `description:` feeds the generated Project Roster on Projects/AGENTS.md.

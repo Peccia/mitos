@@ -1714,3 +1714,49 @@ def test_server_schema_validation_alias_transport_and_headers():
     with raises(RegistryError) as e:                     # the error names machine and both servers
         _validate(rig_with(a={**url, "alias": "same"}, b={**cmd, "alias": "same"}))
     assert "example-windows" in str(e.value) and "'a'" in str(e.value) and "'b'" in str(e.value)
+
+
+def _write_manifest(tmp, slug: str, body: str) -> None:
+    d = tmp / "registry" / loader.LOCAL_OVERLAY / "projects"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{slug}.yaml").write_text(body, encoding="utf-8")
+
+
+def test_any_stage_value_is_ignored():
+    """FR-17: a manifest's `stage:` is retired. A leftover line of ANY value loads, draws no
+    warning, reaches no deployed output, and the console state carries no stage."""
+    from agentic import commands, review
+    _treg, tmp = _temp_registry()
+    # the label the context tree reads, so the project reaches a deployed node
+    key = loader.load(tmp).targets["context-tree"]["trees"]["projects"]["project_context_key"]
+    _write_manifest(tmp, "zeta", "slug: zeta\nname: Zeta\nstage: banana\n"
+                                 f"context:\n  {key}: registry/context/projects/example-project.md\n")
+    from agentic.graph import ProjectGraph, canonical_jsonld
+    gdir = tmp / "registry" / loader.LOCAL_OVERLAY / "graph"
+    gdir.mkdir(parents=True, exist_ok=True)
+    (gdir / "zeta.jsonld").write_text(canonical_jsonld(ProjectGraph(
+        slug="zeta", name="Zeta", description="", documents=[], efforts=[], path=None)),
+        encoding="utf-8")
+    reg2 = loader.load(tmp)
+    assert "zeta" in reg2.projects
+    assert any(o.deploy_path.endswith("Zeta/AGENTS.md") for o in planner.plan_machine(reg2, "rig")), (
+        "the project reaches no deployed output, so the banana check below proves nothing")
+    assert not [w for w in reg2.warnings if "stage" in w.lower() or "banana" in w], reg2.warnings
+    for machine in reg2.machines:
+        for out in planner.plan_machine(reg2, machine):
+            assert "banana" not in out.content, (machine, out.deploy_path)
+    st_projects = review.state(reg2)["graphs"]
+    assert any(g["slug"] == "zeta" for g in st_projects)
+    assert all("stage" not in g for g in st_projects)
+    assert commands.cmd_compile(reg2, tmp / "dist-ignored") == 0
+
+
+def test_manifest_without_stage_loads():
+    """FR-20: a manifest that holds no `stage:` line loads, and compile reports no error."""
+    from agentic import commands
+    _treg, tmp = _temp_registry()
+    _write_manifest(tmp, "eta", "slug: eta\nname: Eta\n")
+    reg2 = loader.load(tmp)
+    assert reg2.projects["eta"]["name"] == "Eta"
+    assert "stage" not in reg2.projects["eta"]
+    assert commands.cmd_compile(reg2, tmp / "dist-eta") == 0

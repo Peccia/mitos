@@ -151,7 +151,7 @@ def test_graph_index_shows_all_when_no_local_overlay():
 
 
 def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly():
-    """propose_project_edit -> decide() round-trip: name/description/stage/repo/repo_notes
+    """propose_project_edit -> decide() round-trip: name/description/repo/repo_notes
     land in the manifest verbatim, everything else (document_store, local_path, context)
     passes through untouched, and the result reloads cleanly from disk."""
     from agentic import loader as loadermod
@@ -161,7 +161,6 @@ def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly
     out = propose_project_edit(treg, "example-project", {
         "name": "Example Project Renamed",
         "description": "an updated one-line summary",
-        "stage": "maintain",
         "repo": ["git@github.com:you/x.git", "git@github.com:you/y.git"],
         "repo_notes": {"x": "the main checkout"},
     }, "")
@@ -181,12 +180,10 @@ def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly
     text = written.read_text(encoding="utf-8")
     assert "Example Project Renamed" in text
     assert "an updated one-line summary" in text
-    assert "maintain" in text
 
     reloaded = loadermod.load(tmp)
     proj = reloaded.projects["example-project"]
     assert proj["name"] == "Example Project Renamed"
-    assert proj["stage"] == "maintain"
     assert proj["repo"] == ["git@github.com:you/x.git", "git@github.com:you/y.git"]
     assert proj["repo_notes"] == {"x": "the main checkout"}
     # untouched fields survive the edit
@@ -194,7 +191,6 @@ def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly
     assert proj["local_path"] == {"example-windows": "example-project"}
 
     idx = next(g for g in graph_index(reloaded) if g["slug"] == "example-project")
-    assert idx["stage"] == "maintain"
     assert idx["repo_notes"] == {"x": "the main checkout"}
 
 
@@ -4564,13 +4560,13 @@ def test_project_list_filters_and_shows_counts():
 
 
 def test_project_header_shows_chips_counts_and_view_config():
-    """FR-35 / FR-36 / CON-1: the header carries the name, id chip, stage chip, layer badges, a store chip,
+    """FR-35 / FR-36 / CON-1: the header carries the name, id chip, layer badges, a store chip,
     the counts of mapped documents, repositories and bound skills, a note warning chip, View config and
     Edit properties; View config opens a panel with the description, store, bound skills with their notes
     and the repositories with their descriptions, and closes on a second press."""
     hdr = _ui_file("views/projects/header.js")
     for needle in ('el("h1", "project-panel-title", g.name)', "chip({ label: g.slug, variant: \"status\", id: true",
-                   'variant: "stage"', 'el("span", "badge overlay", "overlay")', 'el("span", "badge", "hidden")',
+                   'el("span", "badge overlay", "overlay")', 'el("span", "badge", "hidden")',
                    "label: g.document_store || \"none\"", "`${docCount} mapped`", "repo${repoCount === 1", "bound skill${projectScopedBound.length",
                    "bound skill note", 'S.projectConfigOpen ? "Hide config" : "View config"', 'label: "Edit properties"',
                    "S.projectConfigOpen = !S.projectConfigOpen"):
@@ -4584,11 +4580,11 @@ def test_project_header_shows_chips_counts_and_view_config():
 
 
 def test_edit_properties_opens_a_modal_and_applies_through_project_edit():
-    """FR-44: Edit properties opens a dialog with the name, stage, description, document store, the hidden
+    """FR-44: Edit properties opens a dialog with the name, description, document store, the hidden
     tick, bound skills and repositories (add and remove), and Apply proposes through /api/project/edit."""
     hdr = _ui_file("views/projects/header.js")
     modal = hdr[hdr.index("function openProjectEditModal"):hdr.index("function openNewProjectModal")]
-    for needle in ('title: "Edit properties"', "hasForm: true", 'label: "Name"', 'label: "Description"', 'label: "Stage"',
+    for needle in ('title: "Edit properties"', "hasForm: true", 'label: "Name"', 'label: "Description"',
                    'label: "Document Store"', "Hidden — keep out of every deployed tree", "Bound skills (this project's checkouts)",
                    'label: "+ Add repo"', 'title: "Remove this repository"', '"Repositories"', 'label: "Apply"',
                    'post("/api/project/edit", { slug: g.slug, fields })', "Proposed → inbox/", "Duplicate repo URL:",
@@ -5575,3 +5571,38 @@ def test_doc_web_url_synthesizes_drive_link_only_for_google_drive_store():
 
     docs_js = _ui_src("views/projects/documents.js")
     assert "if (doc.webUrl) {" in docs_js and "drive.google.com" not in docs_js
+
+
+def test_console_carries_no_stage():
+    """FR-13: the console serves, edits and shows no stage. A manifest that still holds
+    `stage: build` loads, `state()` never carries it, a proposed edit naming it is refused as an
+    unknown field, and the Projects header and Edit properties dialog have no chip or field."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    manifest = tmp / "registry" / loadermod.LOCAL_OVERLAY / "projects" / "stagey.yaml"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text("slug: stagey\nname: Stagey\nstage: build\n", encoding="utf-8")
+    reg2 = loadermod.load(tmp)
+    graphs = review.state(reg2)["graphs"]
+    assert any(g["slug"] == "stagey" for g in graphs)
+    assert all("stage" not in g for g in graphs)
+    out = review.propose_project_edit(reg2, "stagey", {"stage": "build"})
+    assert out["ok"] is False and "stage" in out["error"] and "non-editable" in out["error"]
+    hdr = _ui_file("views/projects/header.js")
+    assert 'variant: "stage"' not in hdr and 'label: "Stage"' not in hdr
+
+
+def test_new_project_manifest_holds_no_stage():
+    """FR-14: a project made by the console's New project (the real `mitos project add`
+    subprocess, which the console and the CLI share through `_project_manifest_yaml`) holds no
+    `stage:` line, and the registry still loads."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    out = review.create_project(treg, "no-stage", name="No Stage", document_store="none")
+    assert out["ok"] is True, out
+    text = (tmp / "registry" / loadermod.LOCAL_OVERLAY / "projects" / "no-stage.yaml").read_text(
+        encoding="utf-8")
+    assert not [l for l in text.splitlines() if l.lstrip().startswith("stage:")], text
+    assert "no-stage" in loadermod.load(tmp).projects

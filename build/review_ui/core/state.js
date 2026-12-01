@@ -69,7 +69,7 @@ export const S = {
   recoverFilter: "",    // client-side search text for the recovery list
   openEditor: null,     // { where:"registry"|"staged", vals:{id,name,description,dateModified,keywords}, lockId }
   projectEditOpen: false,   // is the Project panel's identity/repo editor open, for graphSlug
-  projectEditVals: null,    // { name, description, stage, repos:[{url,description}] } while editing
+  projectEditVals: null,    // { name, description, repos:[{url,description}] } while editing
   projectConfigOpen: false, // is the Project panel's read-only "View config" detail expanded
   newProjectOpen: false,       // is the new project creation form open in Projects view
   newProjectDraft: { slug: "", name: "", document_store: "none" },

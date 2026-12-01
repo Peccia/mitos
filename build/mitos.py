@@ -576,10 +576,9 @@ def _cmd_project(args) -> int:
 
 def _project_manifest_yaml(slug: str, name: str, store: str) -> str:
     return (f"# Project manifest — created by `mitos project add`. Fill in the rest as the\n"
-            f"# project takes shape (context partials, local_path, skills/agents).\n"
+            f"# project takes shape (context partials, local_path, skills).\n"
             f"name: {name}\n"
             f"slug: {slug}\n"
-            f"stage: ideation          # ideation | speccing | build | maintain\n"
             f"repo: \"\"\n"
             f"document_store: {store}   # MCP server (connections/servers.yaml) backing graph "
             f"init; 'none' = unmapped\n"
