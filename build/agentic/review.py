@@ -1352,7 +1352,7 @@ def _project_file(reg: Registry, slug: str) -> Path:
 
 
 _PROJECT_EDITABLE_FIELDS = {"name", "description", "repo", "repo_notes",
-                            "hidden", "document_store", "skills"}
+                            "hidden", "document_store", "skills", "local_path"}
 
 
 def propose_project_edit(reg: Registry, slug: str, fields: dict,
@@ -1449,6 +1449,20 @@ def propose_project_edit(reg: Registry, slug: str, fields: dict,
             updated["document_store"] = [str(s).strip() for s in raw_ds if str(s).strip()]
         else:
             return {"ok": False, "error": "document_store must be a string or list of strings"}
+    if "local_path" in fields:
+        # one folder per machine; the manifest's whole map is replaced, an empty map removes the
+        # key, and `context` (and every other key) passes through untouched. The trial
+        # `loader._validate` below refuses a machine the registry does not know.
+        raw_lp = fields["local_path"] or {}
+        if not isinstance(raw_lp, dict):
+            return {"ok": False, "error": "local_path must be a mapping of machine to folder"}
+        folders = {str(k).strip(): str(v).strip() for k, v in raw_lp.items()}
+        if any(not m or not f for m, f in folders.items()):
+            return {"ok": False, "error": "local_path needs a machine and a folder on every row"}
+        if folders:
+            updated["local_path"] = folders
+        else:
+            updated.pop("local_path", None)
     if "skills" in fields:
         raw_skills = fields["skills"]
         if not isinstance(raw_skills, list):
@@ -1496,9 +1510,11 @@ def propose_project_edit(reg: Registry, slug: str, fields: dict,
 
 
 def create_project(reg: Registry, slug: str, name: str = "", document_store: str = "",
-                   timeout: int = 30) -> dict:
+                   create_context: bool = False, timeout: int = 30) -> dict:
     """Create a new project manifest in the overlay by delegating to the CLI:
-    `python build/mitos.py project add <slug> [--name <name>] [--document-store <store>] [--root <root>]`.
+    `python build/mitos.py project add <slug> [--name <name>] [--document-store <store>]
+    [--context] [--root <root>]`. `create_context` also writes the project's context file from the
+    shipped starter and binds it under `builder`; the CLI refuses, naming the file, when one exists.
 
     Invariant #11 holds by construction: this shells out to the separate `build/mitos.py`
     entrypoint. The reach lives in a child process, mirroring refresh_staging and
@@ -1513,6 +1529,8 @@ def create_project(reg: Registry, slug: str, name: str = "", document_store: str
            "--document-store", (document_store or "none").strip()]
     if name and name.strip():
         cmd.extend(["--name", name.strip()])
+    if create_context:
+        cmd.append("--context")
     if reg.root:
         cmd.extend(["--root", str(reg.root)])
 
@@ -2982,6 +3000,7 @@ def graph_index(reg: Registry) -> list[dict]:
             "hidden": bool(proj.get("hidden")),
             "is_local": bool(proj.get("_is_local")),
             "skills": list(proj.get("skills") or []),
+            "local_path": dict(proj.get("local_path") or {}),
             "repo": _project_repos(proj),
             "repo_notes": dict(proj.get("repo_notes") or {}),
             "efforts": [{"id": e.id, "name": e.name, "description": e.description,
@@ -3648,7 +3667,8 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                 slug = str(body.get("slug", "")).strip()
                 name = str(body.get("name", "")).strip()
                 store = str(body.get("document_store", "") or "").strip()
-                result = create_project(holder["reg"], slug, name=name, document_store=store)
+                result = create_project(holder["reg"], slug, name=name, document_store=store,
+                                       create_context=bool(body.get("create_context")))
                 if result.get("ok"):
                     holder["reg"] = loader.load(holder["reg"].root)
                     result["state"] = state(holder["reg"])

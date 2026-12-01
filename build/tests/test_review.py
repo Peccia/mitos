@@ -5631,3 +5631,90 @@ def test_identity_candidate_accepts_a_role_audience():
     res = review.decide(loadermod.load(tmp), "role-bad", "accept", "")
     assert not res["ok"] and "unknown audience" in res["error"] and "role" in res["error"]
     assert not (tmp / "registry" / "local" / "identity" / "bad-role.md").exists()
+
+
+def test_new_project_with_create_context_binds_builder_file():
+    """T-2 / FR-4: New project with Create context ticked (the real `mitos project add --context`
+    subprocess) writes a manifest binding the slug's context file under `builder` and no stage, writes
+    that file in the overlay holding the shipped example's starter text byte for byte, and the registry
+    loads and compiles."""
+    from agentic import commands
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    out = review.create_project(treg, "acme-web", name="Acme Web", document_store="none", create_context=True)
+    assert out["ok"] is True, out
+    overlay = tmp / "registry" / loadermod.LOCAL_OVERLAY
+    manifest = loadermod.yaml.safe_load((overlay / "projects" / "acme-web.yaml").read_text(encoding="utf-8"))
+    assert manifest["context"] == {"builder": "registry/context/projects/acme-web.md"}
+    assert "stage" not in manifest
+    ctx = overlay / "context" / "projects" / "acme-web.md"
+    assert ctx.read_bytes() == (tmp / "registry" / "context" / "projects" / "example-project.md").read_bytes()
+    reloaded = loadermod.load(tmp)
+    assert reloaded.projects["acme-web"]["context"] == {"builder": "registry/context/projects/acme-web.md"}
+    assert "context/projects/acme-web.md" in reloaded.partials
+    assert commands.cmd_compile(reloaded, tmp / "dist-acme") == 0
+    # unticked: no context file and no binding, as before
+    plain = review.create_project(reloaded, "plain-one", name="Plain", document_store="none")
+    assert plain["ok"] is True, plain
+    assert not (overlay / "context" / "projects" / "plain-one.md").exists()
+    assert "context" not in loadermod.load(tmp).projects["plain-one"]
+
+
+def test_create_context_refuses_an_existing_context_file():
+    """FR-4 (ARB-06): when the overlay already holds a context file for the slug, New project refuses,
+    names the file and creates nothing — it neither overwrites the file nor binds it."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    overlay = tmp / "registry" / loadermod.LOCAL_OVERLAY
+    ctx = overlay / "context" / "projects" / "acme-web.md"
+    ctx.parent.mkdir(parents=True, exist_ok=True)
+    ctx.write_bytes(b"mine")
+    out = review.create_project(treg, "acme-web", name="Acme Web", document_store="none", create_context=True)
+    assert out["ok"] is False
+    assert "registry/local/context/projects/acme-web.md" in out["error"], out
+    assert ctx.read_bytes() == b"mine"
+    assert not (overlay / "projects" / "acme-web.yaml").exists()
+    assert not (overlay / "graph" / "acme-web.jsonld").exists()
+
+
+def test_edit_properties_folders_land_one_project_candidate():
+    """T-3 / FR-5 / CON-2: one Edit properties apply that adds a machine, changes a folder and removes a
+    machine lands exactly one `kind: project` Inbox candidate. Its `local_path` is the new map, its
+    `context` is the manifest's own, and the manifest file's bytes do not change until it is accepted."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    treg.projects["example-project"]["local_path"] = {
+        "example-windows": "example-project", "example-linux": "~/code/example"}
+    manifest = tmp / "registry" / "projects" / "example-project.yaml"
+    before = manifest.read_bytes()
+    context_before = dict(treg.projects["example-project"]["context"])
+    shown = next(g for g in review.state(treg)["graphs"] if g["slug"] == "example-project")
+    assert shown["local_path"] == {"example-windows": "example-project", "example-linux": "~/code/example"}
+
+    rig_folder = (tmp / "home" / "code" / "example").as_posix()
+    new_map = {"example-windows": "renamed-checkout", "rig": rig_folder}
+    out = review.propose_project_edit(treg, "example-project", {"local_path": new_map})
+    assert out["ok"], out
+    inbox = tmp / "registry" / loadermod.LOCAL_OVERLAY / "inbox"
+    candidates = [d for d in inbox.iterdir() if d.is_dir()
+                  and loadermod.yaml.safe_load((d / "meta.yaml").read_text(encoding="utf-8")).get("kind") == "project"]
+    assert len(candidates) == 1, candidates
+    payload = loadermod.yaml.safe_load((candidates[0] / "example-project.yaml").read_text(encoding="utf-8"))
+    assert payload["local_path"] == new_map
+    assert payload["context"] == context_before
+    assert manifest.read_bytes() == before, "nothing reaches the manifest before the owner accepts"
+
+    # an empty map removes the key; an unknown machine and a blank folder are refused
+    gone = review.propose_project_edit(treg, "example-project", {"local_path": {}})
+    assert gone["ok"], gone
+    assert not review.propose_project_edit(treg, "example-project", {"local_path": {"no-such-box": "x"}})["ok"]
+    blank = review.propose_project_edit(treg, "example-project", {"local_path": {"rig": " "}})
+    assert not blank["ok"] and "folder" in blank["error"]
+
+    # accepting the first candidate writes the manifest
+    res = review.decide(treg, out["id"], "accept", "")
+    assert res["ok"], res
+    assert loadermod.load(tmp).projects["example-project"]["local_path"] == new_map

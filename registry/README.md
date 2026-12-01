@@ -383,7 +383,7 @@ scaffold tree you skipped the first time, or to configure a machine target you d
 
 | Want to… | Command |
 |---|---|
-| Add a new project manifest (Stage 1 of graph init) | `python build/mitos.py project add <slug> [--name … --document-store …]` |
+| Add a new project manifest (Stage 1 of graph init) | `python build/mitos.py project add <slug> [--name … --document-store … --context]` (`--context` also writes `registry/local/context/projects/<slug>.md` from the shipped starter and binds it under `builder`; it refuses, writing nothing, when that file exists) |
 | Bind a document store / build the knowledge graph | `python build/mitos.py connect --project <slug>` |
 | Pull, push or commit the overlay across machines | `python build/mitos.py sync --machine <name> [all \| pull [--no-deploy] \| push \| commit --message <msg> \| refresh \| status [--json]] [--root <dir>]` (default `all`: pull → deploy → push; `pull --no-deploy` and `commit` are what the console's Pull and Commit run); set up with `init`/`clone --hub <url>` |
 | Pull core + overlay and deploy, unattended (never forces, prunes or pushes) | `python build/mitos.py update --machine <name> [--dry-run] [--json]` |

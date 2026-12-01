@@ -550,6 +550,12 @@
 }
 .project-repo-row input:first-child { flex: 1.2; font-family: var(--mono); font-size: .82rem; }
 .project-repo-row input:nth-child(2) { flex: 1; }
+/* Folders in Edit properties: a machine select and a monospace folder per row, wrapping on a narrow dialog. */
+.project-folder-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
+.project-folder-row .ui-field--select { flex: 0 1 11rem; }
+.project-folder-row .ui-field--text { flex: 1 1 12rem; }
+.project-folder-row .ui-field--text .ui-field__input { font-family: var(--type-code-md-family); }
+.project-folder-row > button { flex: none; }
 
 /* One column: the Work items, the registry header, the Discovery / Recovery drawer, then the documents. */
 .graph-panes {

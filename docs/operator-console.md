@@ -155,11 +155,19 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   bound skills (with the *no effect* and *unknown* notes) and its linked repositories with each repository's
   description; press it again to close the panel.
 - **Edit properties** opens a dialog with the project's name, description, document store, the
-  hidden tick, its bound skills and its repositories (add and remove), with **Cancel** and **Apply**. Apply
-  proposes a `kind: project` candidate to the Inbox, exactly as before.
+  hidden tick, its bound skills, its repositories and its **Folders** (add and remove), with **Cancel** and
+  **Apply**. A folder row is a machine and the folder the project lives in on it (a relative folder resolves
+  under that machine's `projects_root`, an absolute one is taken as it stands); **+ Add folder** adds a row and
+  **×** removes one. Apply proposes a `kind: project` candidate to the Inbox, exactly as before, and the
+  manifest changes only when you accept it. A project's context file is not shown or edited here: after it is
+  created you edit it, and the manifest's `context:` entry, by hand and then press **Reload**.
 - **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the
-  open project still visible behind it: slug, display name and document store. **Create project** scaffolds
-  the manifest in your overlay. **Esc** or **Cancel** closes any dialog and leaves the view behind it as it
+  open project still visible behind it: slug, display name, document store and **Create context**.
+  **Create context** is ticked when the dialog opens: it writes the project's context file,
+  `registry/local/context/projects/<slug>.md`, from the shipped starter and binds it as the project's builder
+  context, so the project's page in the context tree has prose from the start. If that file already exists
+  the dialog refuses, naming it, and creates nothing (remove the file, or untick the box).
+  **Create project** scaffolds the manifest in your overlay. **Esc** or **Cancel** closes any dialog and leaves the view behind it as it
   was; a click on the backdrop closes only a dialog that holds no form.
 
 ### 🧱 Work items, documents and the Discovery panel

@@ -8,7 +8,7 @@ imported by the compiler's deterministic verbs, and connector backend deps stay 
 
 Usage:
   python build/mitos.py init
-  python build/mitos.py project add SLUG [--name NAME] [--document-store SERVER] [--root DIR]
+  python build/mitos.py project add SLUG [--name NAME] [--document-store SERVER] [--context] [--root DIR]
   python build/mitos.py connect --project SLUG [--folder-id ID [--recursive]] [--query TEXT] [--stage]
                                 [--store SERVER] [--backend NAME]
   python build/mitos.py connectors
@@ -513,7 +513,11 @@ def _pick_folder(connector, exclude_folders=None):
 def _cmd_project(args) -> int:
     """Stage 1 of the graph pipeline: scaffold a project manifest in the overlay so there is a
     slug — and a `document_store` binding — to map documents against later. Offline, no network.
-    The graph file itself is created when you accept the first `kind: graph` candidate."""
+    The graph file itself is created when you accept the first `kind: graph` candidate.
+
+    `--context` also writes the project's context file, `registry/local/context/projects/<slug>.md`
+    (a byte-for-byte copy of the shipped starter, `example-project.md`), and binds it under
+    `builder` in the manifest. It refuses, writing nothing, when that file exists already."""
     from agentic import loader
     if args.action != "add":
         print(f"error: unknown project action {args.action!r}", file=sys.stderr)
@@ -530,6 +534,18 @@ def _cmd_project(args) -> int:
         print(f"error: project {slug!r} already exists at "
               f"registry/{loader.LOCAL_OVERLAY}/projects/{slug}.yaml", file=sys.stderr)
         return 2
+    context = bool(getattr(args, "context", False))
+    context_file = overlay / "context" / "projects" / f"{slug}.md"
+    starter = root / "registry" / "context" / "projects" / "example-project.md"
+    if context:
+        if context_file.exists():
+            print(f"error: context file registry/{loader.LOCAL_OVERLAY}/context/projects/{slug}.md "
+                  f"already exists — remove it or untick Create context", file=sys.stderr)
+            return 2
+        if not starter.is_file():
+            print("error: the starter registry/context/projects/example-project.md is missing",
+                  file=sys.stderr)
+            return 2
     try:
         reg = loader.load(root)
         stores = sorted(reg.servers.get("servers") or {})
@@ -558,8 +574,14 @@ def _cmd_project(args) -> int:
               f"{', '.join(stores)}", file=sys.stderr)
         return 2
     manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(_project_manifest_yaml(slug, name, store), encoding="utf-8")
+    if context:
+        import shutil
+        context_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(starter, context_file)
+    manifest.write_text(_project_manifest_yaml(slug, name, store, context), encoding="utf-8")
     print(f"created registry/{loader.LOCAL_OVERLAY}/projects/{slug}.yaml")
+    if context:
+        print(f"created registry/{loader.LOCAL_OVERLAY}/context/projects/{slug}.md")
     graph_file = overlay / "graph" / f"{slug}.jsonld"
     if not graph_file.exists():
         from agentic.graph import ProjectGraph, canonical_jsonld
@@ -577,7 +599,11 @@ def _cmd_project(args) -> int:
     return 0
 
 
-def _project_manifest_yaml(slug: str, name: str, store: str) -> str:
+def _project_manifest_yaml(slug: str, name: str, store: str, context: bool = False) -> str:
+    hint = (f"context:\n"
+            f"  builder: registry/context/projects/{slug}.md\n" if context else
+            f"# context:\n"
+            f"#   builder: registry/context/projects/{slug}.md\n")
     return (f"# Project manifest — created by `mitos project add`. Fill in the rest as the\n"
             f"# project takes shape (context partials, local_path, skills).\n"
             f"name: {name}\n"
@@ -585,8 +611,7 @@ def _project_manifest_yaml(slug: str, name: str, store: str) -> str:
             f"repo: \"\"\n"
             f"document_store: {store}   # MCP server (connections/servers.yaml) backing graph "
             f"init; 'none' = unmapped\n"
-            f"# context:\n"
-            f"#   builder: registry/context/projects/{slug}.md\n")
+            + hint)
 
 
 def _cmd_connectors(_args) -> int:
@@ -842,6 +867,9 @@ def main(argv: list[str] | None = None) -> int:
     pp.add_argument("--name", default=None, help="display name (defaults to the slug)")
     pp.add_argument("--document-store", default=None,
                     help="MCP server (connections/servers.yaml) backing graph init, or 'none'")
+    pp.add_argument("--context", action="store_true",
+                    help="also write registry/local/context/projects/<slug>.md from the shipped "
+                         "starter and bind it under `builder` (refuses if that file exists)")
     pp.add_argument("--root", type=Path, default=None,
                     help="repo root (defaults to mitos checkout root)")
     pc = sub.add_parser("connect",

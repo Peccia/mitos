@@ -471,9 +471,10 @@ cp registry/projects/example-project.yaml registry/local/projects/example-projec
 document_store: my-server   # the server from your servers.yaml that holds this project's docs
 ```
 
-For a new project, `python build/mitos.py project add <slug> --document-store my-server` writes
+For a new project, `python build/mitos.py project add <slug> --document-store my-server [--context]` writes
 `registry/local/projects/<slug>.yaml` with that line (omit `--document-store` and the prompt
-explains the choice). Already have a project without a store? **Just edit that one line** in
+explains the choice; `--context` also writes the project's context file, `registry/local/context/projects/<slug>.md`,
+from the shipped starter and binds it under `builder`). Already have a project without a store? **Just edit that one line** in
 `registry/local/projects/<slug>.yaml` (change `none` → a server name). That's the whole binding.
 
 **Multiple stores per project** — `document_store:` also accepts a list when a project's
@@ -558,7 +559,7 @@ reference:
 | `harvest [--machine M] [--adopt-all]` | Digest of `harvest`-policy drift — proposals from self-improving tools. |
 | `review [--port N] [--no-open]` | The operator console (localhost; default port 8765). |
 | `graph [--project <slug>] [--query Q]` | Inspect/query a project's knowledge graph; omit `--project` to list every graph. Add `--complete-effort <id> [--evaluation-doc <doc-id>]` to propose marking an effort Done (creates an Inbox candidate only). `graph strip-retired --project <slug>` (or `--all`) proposes graphs without the predicates v0.1.9 retired. |
-| `mitos.py init` / `project add` / `connect` / `connectors` | Scaffold the overlay / create a project (Stage 1) / map its docs into the graph (Stage 3) / list the available connectors — the separate, optional entrypoint. |
+| `mitos.py init` / `project add [--context]` / `connect` / `connectors` | Scaffold the overlay / create a project (Stage 1) / map its docs into the graph (Stage 3) / list the available connectors — the separate, optional entrypoint. |
 | `mitos.py sync --machine M [all\|pull [--no-deploy]\|push\|commit --message MSG\|refresh\|status [--json]\|init\|clone --hub URL] [--root DIR]` | Set up (`init`/`clone`) or run git-only overlay sync across your machines: pull → deploy → push (default). `pull --no-deploy` and `commit` are what the console's Pull and Commit run. |
 | `mitos.py update --machine M [--dry-run] [--json]` | Unattended core pull → overlay pull → deploy; never force, prune, or push. `--json` prints one `schema: 1` outcome (see [managing state](docs/managing-state.md#automating-an-update)). |
 
