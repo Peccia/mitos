@@ -67,8 +67,8 @@ test runner has no verb, so run it with the interpreter path as shown below.
 5. **Set up Mitos as a self-managed project on your machine.** Add a machine profile under
    `registry/local/machines/` whose `projects_root` is the parent of your `Mitos/` folder, and
    point the `mitos` project's `local_path` for that machine at your `Mitos/mitos` checkout.
-   Deploying that machine then materializes Mitos's own `AGENTS.md` / `CLAUDE.md` and keeps the
-   repo in your project tree like any other — see
+   Compiling writes Mitos's own `AGENTS.md` at the registry root, and deploying that machine writes
+   the pointer `CLAUDE.md` beside it and keeps the repo in your project tree like any other — see
    [Make it yours](README.md#make-it-yours) for the machine-profile walkthrough.
 
 Working on a connector backend? Install its optional deps too — `requests` for the `mcp`

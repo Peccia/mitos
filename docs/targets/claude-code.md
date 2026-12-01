@@ -8,7 +8,7 @@ receives the personal persona.
 
 | Surface | Support | Mechanism |
 |---|---|---|
-| Context | ✅ | `CLAUDE.md` per project or at repo root |
+| Context | ✅ | `AGENTS.md` (the coding persona, the project's `context.builder` prose, the generated navigation roster and document map) plus a `CLAUDE.md` whose only line is `@AGENTS.md`, in every project folder |
 | Skills | ✅ | `.claude/skills/<name>/SKILL.md` (project) or `~/.claude/skills/<name>/SKILL.md` (personal/global) — see [Skill scope](#skill-scope-global-vs-project) below |
 | Agents | ✅ | `~/.claude/agents/<name>.md` (personal/global) — see [Agents](#agents--claudeagents) below |
 | Prompts (slash-commands) | Not deployed | Claude Code supports `.claude/commands/<name>.md`, but Mitos prompts are used from the console's Prompts view only — see [Prompts](#prompts--not-deployed) below |

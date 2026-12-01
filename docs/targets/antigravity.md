@@ -77,8 +77,10 @@ paths:
 ### 1. Context delivery (`AGENTS.md`)
 Antigravity natively reads `AGENTS.md` files to understand identity and project background. The
 `antigravity` target writes none itself; on the same machine these do:
-- **`claude-code`** (a workstation, no `context-tree`): `<local_path>/AGENTS.md` for each project
-  with a knowledge graph — the project's prose plus its document index.
+- **`claude-code`**: `<local_path>/AGENTS.md` in every project folder, with a pointer `CLAUDE.md`
+  beside it — the coding persona, the project's `context.builder` prose and its document index
+  (an empty index when it has no knowledge graph). Where `context-tree` is also a target and
+  already writes that folder's `AGENTS.md`, claude-code adds only the pointer.
 - **`context-tree`**: the roster `<context_root>/Projects/AGENTS.md` with a `<Name>/AGENTS.md` per
   project, or the same tree inside one project's checkout (`context_tree:`); and, for a
   project with `builder` context, an `AGENTS.md` at its `local_path`.
