@@ -5397,9 +5397,11 @@ def test_tabs_never_shrink_or_overlap_and_the_selected_one_joins_the_panel():
     assert "overflow-x: auto" in css
 
 
-def test_editor_dialog_keeps_apply_and_cancel_in_view():
+def test_editor_dialog_leaves_apply_and_cancel_below_the_last_field():
+    """FR-6: in its dialog the editor is one scroll area (the dialog body) and Apply and Cancel are its
+    last row, with no rule of their own that pins them to the dialog's edge."""
     css = _ui_file("views/projects.css")
-    assert ".editor-modal .inline-actions { top: -1rem;" in css
+    assert ".editor-modal .inline-actions" not in css
     assert ".editor-modal .inline-editor {" in css and "max-height: none; overflow: visible;" in css
 
 
@@ -5434,12 +5436,18 @@ def test_field_inputs_keep_their_field_class():
     assert 'inp.classList.add("prompt-input-field", "choice")' in det
 
 
-def test_editor_actions_sit_at_the_top_and_the_workspace_keeps_its_scroll():
+def test_editor_actions_sit_below_the_last_field_and_the_workspace_keeps_its_scroll():
+    """FR-6: Apply and Cancel are appended after the editor's last field (never prepended), and their row is
+    not pinned: no sticky position, no offset, no canvas background, a top border in place of the bottom one."""
     for view in ("views/projects/work-items.js", "views/projects/documents.js"):
         src = _ui_file(view)
-        assert "card.prepend(actions);" in src and "card.append(actions);" not in src, view
+        assert "card.append(actions);" in src and "card.prepend(actions);" not in src, view
     css = _ui_file("views/projects.css")
-    assert ".inline-actions { display: flex; gap: .4rem; position: sticky; top: 0;" in css
+    rule = next(ln for ln in css.splitlines() if ln.startswith(".inline-actions {"))
+    assert "border-top: 1px solid var(--line)" in rule and "border-bottom" not in rule
+    import re
+    for pinned in (r"position\s*:\s*sticky", r"(?<![\w-])top\s*:", r"z-index", r"background"):
+        assert not re.search(pinned, rule), f".inline-actions still carries {pinned!r}"
     lst = _ui_file("views/projects/list.js")
     assert "const sameProject = renderedSlug === S.graphSlug;" in lst and "setTimeout(restore, 0);" in lst
 

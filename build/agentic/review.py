@@ -17,6 +17,7 @@ import contextlib
 import datetime as _dt
 import difflib
 import json
+import os
 import re
 import shutil
 import socket
@@ -3332,7 +3333,10 @@ def _overlay_machine(reg: Registry) -> str:
 def _run_sync_cli(reg: Registry, machine: str, args: list[str], timeout: int):
     cmd = [sys.executable, str(Path(__file__).resolve().parents[1] / "mitos.py"), "sync",
            "--machine", machine, *args, "--root", str(reg.root)]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+    # UTF-8 both ways: the CLI's messages carry an em dash, and a pipe is decoded with the Windows
+    # code page otherwise, which turned it into mojibake in the dialog.
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=timeout,
                           cwd=str(reg.root))
 
 

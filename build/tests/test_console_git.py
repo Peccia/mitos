@@ -257,6 +257,7 @@ def test_conflicting_pull_names_the_file_and_forces_neither_side():
     res = review.overlay_pull(rig.reg)
     assert not res["ok"], res
     assert "prompts/shared.md" in res["files"], res
+    assert "overlay's — nothing was forced" in res["error"], res["error"]   # UTF-8 survives the pipe
     assert _head(rig.overlay) == head_before
     assert (rig.overlay / "prompts" / "shared.md").read_text(encoding="utf-8") == text_before
     assert "<<<<<<<" not in text_before

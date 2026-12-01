@@ -180,8 +180,10 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
 - **Copy a Work item's id.** Click the id chip beside the name: the id (for example `mitos-qol-enhance`) is
   copied to the clipboard and a message says so.
 - **Edit in place.** **Edit** turns that card into the Work item's editor (id, name, description, aliases,
-  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Apply** and **Cancel**; the other cards
-  stay where they were. **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
+  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Apply** and **Cancel** below its last
+  field; the other cards stay where they were. Apply and Cancel are the editor's last row, not pinned to a
+  window edge: on a tall editor you scroll to its bottom to reach them (the page scrolls when the editor's
+  bottom is below the window). **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
   closes them and nothing is drafted.
 - **Hidden (n)** opens a slide-over from the right listing the hidden Work items with their descriptions and
   **Undo**, **Unhide**, **Edit** and **Remove**. **Edit** closes it and shows that Work item's editor card in
@@ -190,8 +192,8 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   columns *Document name*, *Description*, *Date* and *Actions*, grouped under a heading with its count for
   each Work item, each goal (`Work item › Goal n`) and *Unassigned*. Each row keeps **Open**, the move
   selector, **Undo**, **Edit** and **Remove**; **Edit** opens the document's editor (Document ID, title,
-  modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**,
-  and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
+  modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**
+  below its last field, and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
   **Apply**.
 - **Discovery and Recovery** are one panel: a switch between them, **Hide Discovery** (when it is hidden,
   **Discovery (n)** above the table brings it back), a card for each watch with its document count, staged

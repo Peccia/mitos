@@ -95,3 +95,74 @@ def test_readme_project_manifest_example_compiles():
     assert set(proj["context"]) == {"builder"} and "stage" not in proj
     assert set(proj["local_path"]) <= set(reg2.machines)
     assert commands.cmd_compile(reg2, tmp / "dist-readme") == 0
+
+
+# The behaviours goal 1 of mitos-ui-enhnacements retired, each as a rule over a page's text. A rule reads
+# one page and returns what it found (an empty list when the page is clean).
+def _retired_findings(text: str) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+
+    def add(rule: str, hits) -> None:
+        hits = [h for h in hits if h]
+        if hits:
+            found.setdefault(rule, []).extend(hits)
+
+    lines = text.splitlines()
+    add("a context.assistant or context.repo reference", re.findall(r"context\.(?:assistant|repo)\b", text))
+    add("stub_import", re.findall(r"stub_import", text))
+    add("the retired persona test", re.findall(r"test_coding_harness_context_carries_no_assistant_persona", text))
+    add("an Inbox-only claim", re.findall(
+        r"Nothing it does reaches the registry until you accept it in the Inbox", text))
+    add("a stage chip or Stage field", re.findall(r"(?i)\bstage chip\b|\bStage field\b|\bstage select\b", text))
+    # an `assistant:` or `repo:` binding under a `context:` key (live or commented) in an example
+    add("an assistant or repo context binding", [
+        m.group(0).strip() for m in re.finditer(
+            r"^[ \t]*#?[ \t]*context:[ \t]*\n(?:[ \t]*#?[ \t]+[\w./-]+:[^\n]*\n)*?[ \t]*#?[ \t]+(?:assistant|repo):[^\n]*",
+            text, re.M)])
+    # a `stage:` line inside a fenced example that is a project manifest (it holds a `slug:` line)
+    for block in re.findall(r"```[a-z]*\n(.*?)```", text, re.S):
+        if re.search(r"^\s*slug:", block, re.M):
+            add("a stage line in a manifest example", re.findall(r"^\s*stage:[^\n]*", block, re.M))
+    # "never commits" said of the console or `review`
+    add("a console that never commits", [
+        ln.strip() for ln in lines
+        if re.search(r"never commits?\b", ln) and re.search(r"\b(?:console|review)\b", ln, re.I)])
+    for m in re.finditer(r"never commits?\b", text):                 # a sentence broken across lines
+        window = text[max(0, m.start() - 160):m.start()]
+        if re.search(r"\b(?:console|review)\b[^.]*$", window, re.I | re.S) and "never commit" in text:
+            add("a console that never commits", [window.strip().splitlines()[-1] + " … " + m.group(0)])
+    add("Apply and Cancel at the top of an editor", re.findall(
+        r"(?i)Apply and Cancel[^.\n]{0,80}\bat the top\b|\bat the top of (?:an|the) editor\b", text))
+    return found
+
+
+def test_docs_describe_no_retired_behaviour():
+    """T-10 / CON-6 / FR-15: no page of the README, CONTRIBUTING, the registry README, docs/ or the repo's
+    AGENTS.md describes a retired behaviour: the assistant or repo context labels, a manifest's stage, a
+    stage chip or field, a console that never commits, Apply and Cancel at the top of an editor, the
+    inlined repo CLAUDE.md (`stub_import`) or the Inbox-only claim. CHANGELOG.md is outside the search (it
+    records what was retired), and the `--stage` colour tokens are not a stage chip."""
+    pages = [REPO_ROOT / "README.md", REPO_ROOT / "CONTRIBUTING.md", REPO_ROOT / "registry" / "README.md",
+             REPO_ROOT / "AGENTS.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
+    offenders = {}
+    for page in pages:
+        found = _retired_findings(page.read_text(encoding="utf-8"))
+        if found:
+            offenders[page.relative_to(REPO_ROOT).as_posix()] = found
+    assert not offenders, f"pages describe a retired behaviour: {offenders}"
+
+    # the rules bite: a page that still said each of these is reported for each rule
+    stale = "\n".join([
+        "The compiler reads `context.assistant` and `context.repo`.",
+        "```yaml", "slug: acme", "stage: build", "context:", "  assistant: registry/context/projects/acme.md",
+        "```", "The project header shows a stage chip and Edit properties a Stage field.",
+        "`stub_import` inlines it; see test_coding_harness_context_carries_no_assistant_persona.",
+        "Nothing it does reaches the registry until you accept it in the Inbox.",
+        "The console edits the working tree and never commits.",
+        "Apply and Cancel sit at the top of the editor.",
+    ])
+    assert set(_retired_findings(stale)) == {
+        "a context.assistant or context.repo reference", "stub_import", "the retired persona test",
+        "an Inbox-only claim", "a stage chip or Stage field", "an assistant or repo context binding",
+        "a stage line in a manifest example", "a console that never commits",
+        "Apply and Cancel at the top of an editor"}

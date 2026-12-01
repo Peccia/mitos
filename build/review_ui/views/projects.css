@@ -419,8 +419,8 @@
   background: var(--panel); color: var(--ink); font: inherit;
   resize: vertical; min-height: 3.5rem;
 }
-/* Apply and Cancel sit at the top of an editor and stay there while the form scrolls beneath them. */
-.inline-actions { display: flex; gap: .4rem; position: sticky; top: 0; z-index: 1; margin: 0 0 .2rem; padding: 0 0 .5rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+/* Apply and Cancel are an editor's last row, below its last field: reached by scrolling, never pinned. */
+.inline-actions { display: flex; gap: .4rem; margin: .2rem 0 0; padding: .5rem 0 0; border-top: 1px solid var(--line); }
 
 /* ── Graph proposal dock ─────────────────────────────────────────────────── */
 #graph-dock {
@@ -640,9 +640,8 @@
 .hidden-work-panel .hidden-effort-card { margin-bottom: var(--space-sm); }
 .editor-modal.ui-modal__panel { width: min(680px, 94vw); }
 /* In its dialog the editor is not a card of its own: the dialog body is the one scroll area, and the
-   Apply / Cancel row sticks to its top edge so it is never out of view of a tall form. */
+   Apply / Cancel row is the form's last row, reached by scrolling to the bottom of the body. */
 .editor-modal .inline-editor { border: 0; padding: 0; margin: 0; background: transparent; max-height: none; overflow: visible; }
-.editor-modal .inline-actions { top: -1rem; margin: -1rem -1rem .5rem; padding: .75rem 1rem; background: var(--flyout); }
 .editor-modal .ui-modal__body { gap: 0; }
 
 /* The documents table (views/projects/documents.js) */
