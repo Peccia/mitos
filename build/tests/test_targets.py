@@ -3087,3 +3087,80 @@ def test_example_skill_walkthrough_wires_copied_example_server():
         for o in planner.plan_machine(core, name):
             blob = o.deploy_path + "\n" + (o.content if isinstance(o.content, str) else "")
             assert "example-mcp-connection" not in blob and "example-server" not in blob, (name, o.deploy_path)
+
+
+def test_assistant_harness_context_carries_the_personal_persona():
+    """Role split: a target that declares `role: assistant` receives the personal persona, the
+    operating rules, security, communication style and the session protocol in its context
+    file (SOUL.md) — through the identity partials' ROLE audiences, not by naming the target.
+    The fixture's planted audiences are replaced with the shipped core's, so only the role
+    can make them visible."""
+    treg, tmp = _temp_registry()
+    for rel in ("identity/who-i-am.md", "identity/operating-rules.md", "identity/security.md",
+                "identity/comms-style.md"):
+        treg.partials[rel].audience = list(reg.partials[rel].audience)
+    assert "assistant" in treg.partials["identity/who-i-am.md"].audience
+    assert "overlay-harness" not in treg.partials["identity/who-i-am.md"].audience
+    root = treg.machines["rig"]["paths"]["context_root"].rstrip("/")
+    soul = next(o for o in planner.plan_machine(treg, "rig") if o.deploy_path == f"{root}/SOUL.md")
+    for needle in ("personal assistant", "The *project root* is", "Security & Privacy Philosophy",
+                   "Communication style", "Session Protocol"):
+        assert needle in soul.content, f"SOUL.md lacks {needle!r}"
+    assert "coding agent" not in soul.content, "the coding persona must not reach an assistant harness"
+
+
+def _builder_projects_rig(base, machine: str, folder_a: str, folder_b: str):
+    """A registry copy with two builder projects on `machine`: `alpha` with a knowledge graph
+    and `beta` without. Returns (rig, [alpha folder, beta folder])."""
+    import copy
+    from agentic import graph as graphmod
+    from agentic.loader import Partial
+    rig = copy.deepcopy(base)
+    for slug, name, folder in (("alpha", "Alpha", folder_a), ("beta", "Beta", folder_b)):
+        rig.projects[slug] = {"name": name, "slug": slug, "_is_local": True,
+                              "local_path": {machine: folder},
+                              "context": {"builder": f"registry/context/projects/{slug}.md"}}
+        rig.partials[f"context/projects/{slug}.md"] = Partial(
+            rel=f"context/projects/{slug}.md", audience=["context-tree"],
+            body=f"# {name}\n\n{name} prose")
+    rig.graphs["alpha"] = graphmod.upsert_document(
+        graphmod.ProjectGraph(slug="alpha", name="Alpha", description="d", efforts=[], path=None),
+        _doc("ALPHA_DOC", "Alpha Spec", "spec", "2026-06-14"))
+    folders = [planner._local(rig, machine, rig.projects[s]).rstrip("/") for s in ("alpha", "beta")]
+    return rig, folders
+
+
+def test_project_folder_files_carry_no_personal_facts():
+    """Personal facts never reach a project checkout, whatever shape of machine deploys it:
+    a claude-code-only workstation, claude-code plus the context tree, and a tree-only box
+    with a checkout outside its tree. Every output under a project's folder — with a graph
+    and without — carries no personal-assistant persona, no owner email or location and no
+    operating-rules text."""
+    from agentic.init import MACHINE_USE_CASES
+    user = reg.user or {}
+    shapes: list[tuple[str, object, str, list[str]]] = []
+    for use_case in ("workstation", "coding"):
+        base = _full_windows_rig()
+        base.machines["example-windows"]["targets"] = list(MACHINE_USE_CASES[use_case])
+        base.machines["example-windows"].pop("document_store", None)
+        rig, folders = _builder_projects_rig(base, "example-windows", "alpha", "beta")
+        shapes.append((use_case, rig, "example-windows", folders))
+    rig, folders = _builder_projects_rig(_full_windows_rig(), "example-windows", "alpha", "beta")
+    shapes.append(("claude-code+context-tree", rig, "example-windows", folders))
+    rig, folders = _builder_projects_rig(reg, "example-linux", "~/code/alpha", "~/code/beta")
+    shapes.append(("tree-only", rig, "example-linux", folders))
+
+    for label, rig, machine, folders in shapes:
+        checked = 0
+        for out in planner.plan_machine(rig, machine):
+            path = out.deploy_path.replace("\\", "/")
+            if not any(path.startswith(f + "/") for f in folders):
+                continue
+            checked += 1
+            assert "personal assistant" not in out.content, f"{label}: {path} casts the assistant persona"
+            assert "The *project root* is" not in out.content, f"{label}: {path} carries operating rules"
+            for field in ("email", "location"):
+                value = (user.get(field) or "").strip()
+                if value:
+                    assert value not in out.content, f"{label}: {path} leaks the owner's {field}"
+        assert checked >= 2, f"{label}: planned only {checked} file(s) under the project folders"

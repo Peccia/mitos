@@ -1874,12 +1874,13 @@ def _revalidate_verbatim(reg: Registry, meta: dict, payload: str) -> str | None:
         if not isinstance(aud, list) or not aud:
             return f"{rp!r}: audience must be a non-empty list"
         if not all(isinstance(a, str) and a.strip() for a in aud):
-            return f"{rp!r}: audience must be a list of target names"
+            return f"{rp!r}: audience must be a list of target or role names"
         if "agents-md" in aud:
             return f"{rp!r}: audience 'agents-md' is retired — use 'context-tree'"
-        bad = set(aud) - reg.target_names
+        bad = set(aud) - reg.target_names - loader.HARNESS_ROLES
         if bad:
-            return f"{rp!r}: unknown audience(s) {sorted(bad)}"
+            return (f"{rp!r}: unknown audience(s) {sorted(bad)} — an audience names a target "
+                    f"or a role ({', '.join(sorted(loader.HARNESS_ROLES))})")
         return None
 
     # 3. General (skills, agents, prompts)
@@ -2363,7 +2364,8 @@ def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
         for target in machine.get("targets", []):
             skills |= {s.name for s in _selected_skills(reg, {"include_target": target},
                                                         machine)}
-            partials |= {p.rel for p in reg.partials.values() if p.visible_to(target)}
+            role = (reg.targets.get(target) or {}).get("role")
+            partials |= {p.rel for p in reg.partials.values() if p.visible_to(target, role)}
     # A prompt never deploys (it is used from the Prompts view), so "does a machine receive
     # it" is the wrong question: every prompt always reads as available.
     prompts = {p.name for p in reg.prompts.values()}

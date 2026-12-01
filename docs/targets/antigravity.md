@@ -1,5 +1,8 @@
 # Mitos Target Guide: Antigravity
 
+Antigravity is a **`coding`** harness (`role: coding` in `targets/antigravity.yaml`): identity partials
+addressed to the `coding` role are the ones it reads.
+
 This guide describes how to configure and deploy Mitos registry assets for **Antigravity**,
 the agentic IDE + CLI (`target: antigravity`) — the successor to Gemini CLI, which retires
 2026-06-18. One target key covers both the Antigravity IDE and Antigravity CLI; there is no

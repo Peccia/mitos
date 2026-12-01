@@ -1786,3 +1786,70 @@ def test_builder_only_context_is_accepted():
     reg2 = loader.load(tmp)
     assert reg2.projects["goodlabel"]["context"] == {
         "builder": "registry/context/projects/example-project.md"}
+
+
+def _plant_target_spec(tmp, name: str, body: str) -> None:
+    d = tmp / "registry" / loader.LOCAL_OVERLAY / "targets"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.yaml").write_text(body, encoding="utf-8")
+
+
+def test_target_role_is_validated():
+    """A target declares `role: assistant | coding`. An unknown role is refused, a target that
+    lists `identity/` partials in a sources list must declare one, a target named after a role
+    is refused (an audience would be ambiguous), and a valid role loads."""
+    from conftest import raises
+    identity = ("context_file:\n  sources: [identity/security.md]\n"
+                "  deploy_to_key: context_root\n  filename: SOUL.md\n  drift_policy: protect\n")
+    # 1. an unknown role
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "bananatool", "target: bananatool\nrole: banana\n")
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "bananatool" in str(e.value) and "'banana'" in str(e.value)
+    assert "assistant" in str(e.value) and "coding" in str(e.value)
+    # 2. identity sources with no role
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "soultool", "target: soultool\n" + identity)
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "soultool" in str(e.value) and "role" in str(e.value)
+    # 3. a target named after a role
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "coding", "target: coding\nrole: coding\n")
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "'coding'" in str(e.value) and "named after a harness role" in str(e.value)
+    # 4. a valid role loads, with and without identity sources
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "soultool", "target: soultool\nrole: assistant\n" + identity)
+    _plant_target_spec(tmp, "plaintool", "target: plaintool\n")
+    reg2 = loader.load(tmp)
+    assert reg2.targets["soultool"]["role"] == "assistant"
+    assert "role" not in reg2.targets["plaintool"]
+    assert {t: reg2.targets[t]["role"] for t in ("claude-code", "antigravity", "context-tree", "claude-app")} == {
+        "claude-code": "coding", "antigravity": "coding",
+        "context-tree": "assistant", "claude-app": "assistant"}
+
+
+def test_audience_accepts_roles_and_refuses_unknown_names():
+    """A partial's `audience:` names targets and roles. `[assistant]` and `[coding, claude-code]`
+    load, and visibility follows the target or its role; `[banana]` is refused, naming it."""
+    from conftest import raises
+    _treg, tmp = _temp_registry()
+    ctx = tmp / "registry" / loader.LOCAL_OVERLAY / "context"
+    ctx.mkdir(parents=True, exist_ok=True)
+    (ctx / "for-assistants.md").write_text("---\naudience: [assistant]\n---\n# A\n", encoding="utf-8")
+    (ctx / "for-coders.md").write_text("---\naudience: [coding, claude-code]\n---\n# C\n", encoding="utf-8")
+    reg2 = loader.load(tmp)
+    a = reg2.partials["context/for-assistants.md"]
+    c = reg2.partials["context/for-coders.md"]
+    assert a.visible_to("context-tree", "assistant") and not a.visible_to("claude-code", "coding")
+    assert not a.visible_to("context-tree") and not a.visible_to("context-tree", "coding")
+    assert c.visible_to("claude-code") and c.visible_to("antigravity", "coding")
+    assert not c.visible_to("context-tree", "assistant")
+    (ctx / "for-nobody.md").write_text("---\naudience: [banana]\n---\n# B\n", encoding="utf-8")
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "for-nobody.md" in str(e.value) and "'banana'" in str(e.value)
+    assert "target or a role" in str(e.value)

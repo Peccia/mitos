@@ -43,6 +43,8 @@
 #   Use the leading "~" form — io.expand() does NOT expand %APPDATA%.
 
 target: claude-app
+# The harness role this target feeds: a partial whose `audience:` names `assistant` reaches it.
+role: assistant
 
 skills:
   include_target: claude-app        # ship skills whose `targets:` contains "claude-app"

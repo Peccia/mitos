@@ -239,6 +239,15 @@ Similarly, the shipped `example-project` is a sample project manifest (`example:
 | **context_root** | *(machine-wide)* A machine path key (`machines/<name>.yaml`) where the `context-tree` target deploys the project tree at `<context_root>/Projects/` — the roster `AGENTS.md` plus one `<Name>/AGENTS.md` and `AGENTS_DETAILS.md` per project — and where project repos are cloned beside each node. |
 | **project checkouts** | Deployed files at each project's `local_path` directory. On a **workstation** (claude-code without context-tree), Mitos writes a full-context `AGENTS.md` — the inline doc index from the knowledge graph plus the project's prose — and a thin `CLAUDE.md` stub pointing at it (`@AGENTS.md`). Where `context-tree` is also a target, `CLAUDE.md` carries identity and repo context and the graph materializes in the context tree's project node. |
 
+**Harness roles.** Every target feeds one kind of agent, declared as `role:` in its spec: `assistant`
+for a personal-assistant harness (the context tree, claude.ai) and `coding` for a coding harness (Claude
+Code, Antigravity). An identity partial's `audience:` names roles as well as targets. `who-i-am.md`
+(`[assistant]`, with your email and location) and `operating-rules.md` reach an assistant harness only,
+while `who-i-am-coding.md` (`[coding]`, no personal facts) is the persona a coding harness reads, and
+`security.md` and `comms-style.md` serve both. The folder decides: a file written into a project's
+`local_path` always reads identity as `coding`, so your personal details never land in a repo you
+commit. A target of your own that lists `identity/` partials in its `sources:` must declare `role:`.
+
 ### Project manifest
 
 A project is one YAML file, `registry/local/projects/<slug>.yaml`. The slug is the file's name.

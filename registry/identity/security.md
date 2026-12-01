@@ -1,5 +1,5 @@
 ---
-audience: [claude-code, antigravity, context-tree]
+audience: [assistant, coding]
 ---
 ## Security & Privacy Philosophy
 

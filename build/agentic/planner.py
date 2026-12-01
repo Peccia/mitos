@@ -434,13 +434,14 @@ def _suppressed_examples(reg: Registry) -> set[str]:
     return {slug for slug, p in reg.projects.items() if p.get("example")}
 
 
-def _sections(reg: Registry, source_rels: list[str], target: str) -> list[tuple[str, str]]:
+def _sections(reg: Registry, source_rels: list[str], target: str,
+              role: str | None = None) -> list[tuple[str, str]]:
     """Resolve registry-relative partial paths to (source, body) sections, honoring
-    each partial's audience for this target."""
+    each partial's audience for this target and the harness `role` it is written for."""
     out: list[tuple[str, str]] = []
     for rel in source_rels:
         p = reg.partial(rel)
-        if p.visible_to(target):
+        if p.visible_to(target, role):
             out.append((rel, p.body))
     return out
 
@@ -811,20 +812,24 @@ def _plan_context_tree_mounts(reg: Registry, machine_name: str) -> list[Output]:
             if not local:
                 continue
             mount_root = f"{local.rstrip('/')}/{subdir}/{TREE_DIR}"
-            outputs += _emit_tree(reg, machine_name, tree, mount_root)
+            outputs += _emit_tree(reg, machine_name, tree, mount_root, role="coding")
     return outputs
 
 
 _plan_agentic_tree_mounts = _plan_context_tree_mounts
 
 
-def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
+def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[Output]:
     """Render one project tree at `root` — `<mount>/Projects`, where the mount is a
     machine's tree-root path key or a project's `context_tree` folder inside its own
     checkout. Mount-point-agnostic: the output (the project roster `AGENTS.md` and one
-    node per project) is identical either way, only the deploy root differs.
+    node per project) is identical either way, only the deploy root differs. Identity
+    partials resolve under `role`: the context-tree spec's own, unless a caller says the
+    files land in a project's folder (a project mount), which always reads as `coding`.
     """
     machine = reg.machines[machine_name]
+    if role is None:
+        role = (reg.targets.get("context-tree") or {}).get("role")
     outputs: list[Output] = []
     policy = tree.get("drift_policy", "protect")
 
@@ -842,7 +847,7 @@ def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
                 roster.append(proj)
 
     for rel_file, srcs in tree["files"].items():
-        sections = _sections(reg, srcs, "context-tree")
+        sections = _sections(reg, srcs, "context-tree", role)
         deploy_path = f"{root.rstrip('/')}/{rel_file}"
         # For the root AGENTS.md, append the generated Project Roster as ONE <generated>
         # section — always reflects the active registry.
@@ -889,7 +894,7 @@ def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
             src_rel = _strip_reg(ctx[ctx_key])
             name = proj.get("name", slug)
             rel_file = f"{name}/AGENTS.md"
-            sections = _sections(reg, [src_rel], "context-tree")
+            sections = _sections(reg, [src_rel], "context-tree", role)
             if not sections:
                 continue
             deploy_path = f"{root.rstrip('/')}/{rel_file}"
@@ -1000,7 +1005,7 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
 
             srcs = [(_strip_reg(ctx["builder"]) if s == "{project.context.builder}"
                      else s) for s in pa_sources]
-            sections = _sections(reg, srcs, "context-tree")
+            sections = _sections(reg, srcs, "context-tree", "coding")
             deploy_path = f"{local}/{pa.get('filename', 'AGENTS.md')}"
             policy = pa.get("drift_policy", "protect")
             pg = reg.graphs.get(slug)
@@ -1095,7 +1100,7 @@ def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict,
         if root_dir:
             filename = cf.get("filename") or cf.get("name", "CONTEXT.md")
             sources = cf.get("sources") or []
-            sections = _sections(reg, sources, tname) if sources else []
+            sections = _sections(reg, sources, tname, spec.get("role")) if sources else []
             content = render.plain_document(sections) if sections else ""
             deploy_path = f"{root_dir.rstrip('/')}/{filename}"
             outputs.append(Output(
@@ -1277,7 +1282,7 @@ def _plan_claude_code(reg, machine_name, spec, paths, servers=None) -> list[Outp
                     continue  # nothing to inline → no CLAUDE.md
                 srcs = [(_strip_reg(builder) if s == "{project.context.repo}" else s)
                         for s in cf["sources"]]
-                sections = _sections(reg, srcs, "claude-code")
+                sections = _sections(reg, srcs, "claude-code", "coding")
                 content, sources, section_bodies = (
                     render.plain_document(sections), srcs, _multi(sections))
             else:
@@ -1285,7 +1290,7 @@ def _plan_claude_code(reg, machine_name, spec, paths, servers=None) -> list[Outp
                     continue  # no code-structure context → no CLAUDE.md
                 srcs = [(_strip_reg(ctx["repo"]) if s == "{project.context.repo}" else s)
                         for s in cf["sources"]]
-                sections = _sections(reg, srcs, "claude-code")
+                sections = _sections(reg, srcs, "claude-code", "coding")
                 content, sources, section_bodies = (
                     render.plain_document(sections), srcs, _multi(sections))
             outputs.append(Output(

@@ -1,5 +1,9 @@
 # Target: Claude Code
 
+Claude Code is a **`coding`** harness (`role: coding` in `targets/claude-code.yaml`): identity partials
+addressed to the `coding` role reach it, and every file it writes lands in a project folder, so it never
+receives the personal persona.
+
 ## What it officially supports
 
 | Surface | Support | Mechanism |

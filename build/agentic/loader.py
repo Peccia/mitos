@@ -14,6 +14,11 @@ import yaml
 
 KNOWN_TARGETS = {"claude-code", "antigravity", "context-tree", "claude-app"}
 VALID_SKILL_SCOPES = {"global", "project"}
+# A harness role: what kind of agent a target feeds. `assistant` is a personal-assistant harness
+# (the context tree, claude.ai, a planning harness); `coding` is a coding harness (Claude Code,
+# Antigravity). A target declares one with `role:`, and a partial's `audience:` may name a role
+# as well as a target (`Partial.visible_to`).
+HARNESS_ROLES = {"assistant", "coding"}
 # Targets with a project-scoped skill deploy path (claude-code: <local_path>/.claude/skills/,
 # antigravity: <local_path>/.agents/skills/) — the only targets a project's `skills:` list
 # binds a skill for, and the only targets where `scope: project` changes anything. claude-app
@@ -116,8 +121,10 @@ class Partial:
     audience: list[str] | None     # None == all targets
     body: str
 
-    def visible_to(self, target: str) -> bool:
-        return self.audience is None or target in self.audience
+    def visible_to(self, target: str, role: str | None = None) -> bool:
+        """True when the audience is absent, names `target`, or names the harness `role`."""
+        return (self.audience is None or target in self.audience
+                or (role is not None and role in self.audience))
 
 
 @dataclass
@@ -878,15 +885,46 @@ def validate_skill_scope(skill_name: str, frontmatter: dict) -> str | None:
     return None
 
 
+def _lists_identity_sources(node: Any) -> bool:
+    """Does a target spec list any `identity/` partial in a `sources:` list, at any depth?"""
+    if isinstance(node, dict):
+        for key, val in node.items():
+            if key == "sources" and isinstance(val, list) and any(
+                    isinstance(s, str) and s.startswith("identity/") for s in val):
+                return True
+            if _lists_identity_sources(val):
+                return True
+    elif isinstance(node, list):
+        return any(_lists_identity_sources(v) for v in node)
+    return False
+
+
 def _validate(reg: Registry) -> None:
-    # audiences reference known targets
+    # harness roles: a target declares at most one, no target is named after one, and a target
+    # that lists identity partials must declare it (they address roles)
+    roles = sorted(HARNESS_ROLES)
+    for tname, spec in reg.targets.items():
+        if tname in HARNESS_ROLES:
+            raise RegistryError(
+                f"target {tname!r}: a target cannot be named after a harness role "
+                f"{roles} — an audience names a target or a role, and this would be ambiguous")
+        role = spec.get("role") if isinstance(spec, dict) else None
+        if role is not None and role not in HARNESS_ROLES:
+            raise RegistryError(f"target {tname}: role {role!r} must be one of {roles}")
+        if role is None and _lists_identity_sources(spec):
+            raise RegistryError(
+                f"target {tname}: it lists identity/ partials in a sources list, so it must "
+                f"declare `role:` (one of {roles})")
+    # audiences reference known targets or roles
     for p in reg.partials.values():
         if p.audience:
             if "agents-md" in p.audience:
                 raise RegistryError(f"{p.rel}: audience 'agents-md' is retired — use 'context-tree'")
-            bad = set(p.audience) - reg.target_names
+            bad = set(p.audience) - reg.target_names - HARNESS_ROLES
             if bad:
-                raise RegistryError(f"{p.rel}: unknown audience(s) {sorted(bad)}")
+                raise RegistryError(
+                    f"{p.rel}: unknown audience(s) {sorted(bad)} — an audience names a "
+                    f"target or a role ({', '.join(roles)})")
     # skills reference known targets
     for s in reg.skills.values():
         if "agents-md" in s.targets:

@@ -6,6 +6,10 @@
 # path (resolved per machine), with a drift policy.
 
 target: context-tree
+# The harness role this target feeds: a partial whose `audience:` names `assistant` reaches the
+# tree's own pages. A per-project AGENTS.md written into a project's folder (`project_agents`
+# below) resolves identity as `coding` instead: the folder decides, not the writing target.
+role: assistant
 # Each output is the raw concatenation of its registry source partials — no banners,
 # no provenance markers, no per-file template (invariant #5). render.plain_document
 # joins the sections; there is no .j2 layer.
@@ -41,6 +45,9 @@ project_agents:
   drift_policy: protect
   # filename at the project's local_path root:
   filename: AGENTS.md
+  # Written into a project's folder, so every identity partial here resolves under the
+  # `coding` role: `who-i-am.md` and `operating-rules.md` (audience `assistant`) drop out, and
+  # `who-i-am-coding.md` (audience `coding`, no personal facts) heads the file.
   # When another target writes a context_file into the same root, the identity/* sources
   # are dropped at plan time: the other file already carries the persona.
-  sources: [identity/who-i-am.md, identity/security.md, identity/comms-style.md, identity/operating-rules.md, "{project.context.builder}"]
+  sources: [identity/who-i-am.md, identity/who-i-am-coding.md, identity/security.md, identity/comms-style.md, identity/operating-rules.md, "{project.context.builder}"]

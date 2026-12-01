@@ -5606,3 +5606,28 @@ def test_new_project_manifest_holds_no_stage():
         encoding="utf-8")
     assert not [l for l in text.splitlines() if l.lstrip().startswith("stage:")], text
     assert "no-stage" in loadermod.load(tmp).projects
+
+
+def test_identity_candidate_accepts_a_role_audience():
+    """An identity candidate's `audience:` may name a harness role as well as a target: `[assistant]`
+    and `[coding, claude-code]` are accepted, and an unknown name is refused naming the rule."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    meta = {"registry_path": "local/identity/role-rules.md", "kind": "new",
+            "source": {"machine": "test", "tool": "overlay-harness"}, "base_hash": "",
+            "deploy_path": "", "captured_at": "2026-12-01T00:00:00Z", "note": "role audience"}
+    for cid, name, audience in (("role-a", "role-rules.md", "[assistant]"),
+                                ("role-b", "role-and-target.md", "[coding, claude-code]")):
+        _plant_candidate(tmp, cid, dict(meta, registry_path=f"local/identity/{name}"), name,
+                         f"---\naudience: {audience}\n---\n## Rules\n")
+        res = review.decide(loadermod.load(tmp), cid, "accept", "")
+        assert res["ok"], res
+        assert (tmp / "registry" / "local" / "identity" / name).is_file()
+    assert {"identity/role-rules.md", "identity/role-and-target.md"} <= set(
+        loadermod.load(tmp).partials)
+    _plant_candidate(tmp, "role-bad", dict(meta, registry_path="local/identity/bad-role.md"),
+                     "bad-role.md", "---\naudience: [banana]\n---\nbody\n")
+    res = review.decide(loadermod.load(tmp), "role-bad", "accept", "")
+    assert not res["ok"] and "unknown audience" in res["error"] and "role" in res["error"]
+    assert not (tmp / "registry" / "local" / "identity" / "bad-role.md").exists()

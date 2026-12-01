@@ -53,7 +53,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | Folder | Holds | Overrides the core by… |
 |---|---|---|
 | `user.yaml` | Field-level merged over the core's neutral defaults: identity (`given_name`/`full_name`/`email`/`location`), plus the console's own `console:` preferences block | field key |
-| `identity/` | Personas and your "about me" — name, form of address | filename (e.g. `who-i-am.md`) |
+| `identity/` | Personas and your "about me" — name, form of address. A partial's `audience:` may name targets or the harness roles `assistant` and `coding` | filename (e.g. `who-i-am.md`) |
 | `context/` | Domain and project background prose the agents read | partial path |
 | `skills/<name>/SKILL.md` | Your own skills, or overrides of a core skill | skill name |
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |

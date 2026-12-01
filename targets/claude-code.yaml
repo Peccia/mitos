@@ -4,6 +4,9 @@
 # own `connections` lane — kept out of the content lane so content and wiring stay separate.
 
 target: claude-code
+# The harness role this target feeds: a partial whose `audience:` names `coding` reaches it.
+# Every file it writes lands in a project folder, so identity always resolves as `coding`.
+role: coding
 project_surface: true
 
 # CLAUDE.md per project. For most projects this is identity + the project's repo/builder
@@ -12,12 +15,13 @@ project_surface: true
 # context) — see `stub_import` below.
 context_file:
   filename: CLAUDE.md
-  # Both who-i-am partials are listed; `audience:` picks exactly one. who-i-am.md is
-  # [context-tree] (the assistant persona — it names the operating tree and carries
-  # the owner's email/location), who-i-am-coding.md is [claude-code]. A project's CLAUDE.md
-  # is normally committed to that repo, so the coding variant deliberately carries no
-  # personal facts. Same reason operating-rules.md stays [context-tree]: it names a
-  # tree and a skill a coding-harness box never receives.
+  # Both who-i-am partials are listed; their `audience:` (a ROLE) picks exactly one, and
+  # this target's files always resolve as `coding`. who-i-am.md is [assistant] (the
+  # personal persona — it names the operating tree and carries the owner's email/location),
+  # who-i-am-coding.md is [coding]. A project's CLAUDE.md is normally committed to that
+  # repo, so the coding variant deliberately carries no personal facts. Same reason
+  # operating-rules.md stays [assistant]: it names a tree and a skill a coding-harness box
+  # never receives.
   sources: [identity/who-i-am.md, identity/who-i-am-coding.md, identity/security.md, identity/comms-style.md, identity/operating-rules.md, "{project.context.repo}"]
   drift_policy: protect
   # Projects listed here get a stub `@AGENTS.md` import instead of inlined context,
