@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** `builder` is the only context label in a project manifest's `context:`. Compile refuses any other label (`project <slug>: context label '<label>' is not supported — builder is the only context label`). The context tree now reads `context.builder`, the workstation's per-project `AGENTS.md` reads it too, and `project_context_key` in `targets/context-tree.yaml` is `builder`. To migrate, rename `assistant:` to `builder:`; fold a `repo:` partial's prose into the `builder` partial (its `audience:` must include `context-tree`) and delete the `repo:` entry; and drop `stage:` if you like. A project whose folder lies inside a context-tree machine's tree root gets its page from the tree alone. The shipped `registry/context/projects/example-project-repo.md` is deleted.
 - A project manifest's `stage:` is retired. The loader no longer validates it, so a leftover line of any value loads and is ignored; the console no longer shows it (no chip in the project header, no Stage field in Edit properties) and no longer proposes it; and `mitos project add`, which New project runs, no longer writes it. Delete the line when convenient. The `--stage` colour tokens stay, because the `departments` category badge uses them.
 
 ## [0.3.0] - 2026-11-28

@@ -31,10 +31,12 @@ trees:
       "AGENTS.md": [context/projects-index.md]
     # Per-project entries: for each project that declares context.<key>,
     # generate "<project.name>/AGENTS.md" from that partial.
-    project_context_key: assistant
+    project_context_key: builder
 
 # Tree 2 — per code-project root AGENTS.md (builder context). Emitted for projects
-# whose context declares a `builder` partial and which have a local_path on the machine.
+# whose context declares a `builder` partial and which have a local_path on the machine,
+# except a folder that lies inside this machine's tree root: tree 1 above already writes
+# that project's page, so planning one here would collide.
 project_agents:
   drift_policy: protect
   # filename at the project's local_path root:

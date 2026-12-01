@@ -104,8 +104,8 @@ is still ordinary, adoptable drift.
 
 Only project nodes whose checkouts are actually siblings of the file get a roster — the
 workstation `local_path` node, reference mounts, or a harness context root
-(which mounts repos beside the project node). That includes a `context.builder` project such as Mitos
-self-hosting: its node carries the roster when checkouts are present beside it.
+(which mounts repos beside the project node). A project's node is built from its `context.builder`
+partial, Mitos self-hosting included: its node carries the roster when checkouts are present beside it.
 A `context_tree:` mount puts clones beside the mount rather than inside it.
 
 ## Skills

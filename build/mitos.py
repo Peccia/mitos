@@ -583,7 +583,7 @@ def _project_manifest_yaml(slug: str, name: str, store: str) -> str:
             f"document_store: {store}   # MCP server (connections/servers.yaml) backing graph "
             f"init; 'none' = unmapped\n"
             f"# context:\n"
-            f"#   assistant: registry/local/context/projects/{slug}.md\n")
+            f"#   builder: registry/context/projects/{slug}.md\n")
 
 
 def _cmd_connectors(_args) -> int:

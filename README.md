@@ -239,6 +239,50 @@ Similarly, the shipped `example-project` is a sample project manifest (`example:
 | **context_root** | *(machine-wide)* A machine path key (`machines/<name>.yaml`) where the `context-tree` target deploys the project tree at `<context_root>/Projects/` — the roster `AGENTS.md` plus one `<Name>/AGENTS.md` and `AGENTS_DETAILS.md` per project — and where project repos are cloned beside each node. |
 | **project checkouts** | Deployed files at each project's `local_path` directory. On a **workstation** (claude-code without context-tree), Mitos writes a full-context `AGENTS.md` — the inline doc index from the knowledge graph plus the project's prose — and a thin `CLAUDE.md` stub pointing at it (`@AGENTS.md`). Where `context-tree` is also a target, `CLAUDE.md` carries identity and repo context and the graph materializes in the context tree's project node. |
 
+### Project manifest
+
+A project is one YAML file, `registry/local/projects/<slug>.yaml`. The slug is the file's name.
+`./mitos project add <slug>` scaffolds one, and the shipped
+[`registry/projects/example-project.yaml`](registry/projects/example-project.yaml) shows every field.
+This is the smallest manifest that compiles, bound to its context file:
+
+```yaml
+# registry/local/projects/acme-web.yaml
+name: Acme Web
+slug: acme-web
+description: one-line summary shown on the generated Project Roster
+document_store: none
+local_path:
+  my-pc: acme-web
+context:
+  builder: registry/context/projects/acme-web.md
+```
+
+| Field | What it holds |
+|---|---|
+| `slug` | Required. The project's unique key; keep it equal to the file name. |
+| `name` | The display name used in rosters and the console. |
+| `description` | One line shown beside the project on the generated roster. |
+| `aliases` | Other names the project goes by, shown on roster lines. |
+| `example` | `true` marks a shipped sample that steps aside once you add your own projects. |
+| `hidden` | `true` keeps a finished or parked project out of every deployed tree. |
+| `repo` | A git URL, or a list of them. A machine with a context tree clones each one beside the project's page. |
+| `repo_notes` | One line per repo, keyed by the repo's folder name, shown in the project's page. |
+| `repo_branches` | The branch to clone and fast-forward per repo, keyed by folder name. |
+| `repo_ssh_keys` | The SSH key to clone and pull each repo with, keyed by folder name. |
+| `document_store` | The MCP server that holds the project's documents (a name from `connections/servers.yaml`, a list of names, or `none`). |
+| `exclude_folders` | Folder names or ids that `mitos connect` skips. |
+| `local_path` | One folder per machine, keyed by machine name. A relative folder resolves under that machine's `projects_root`. |
+| `context` | The project's context file, under the one label `builder`. Any other label is refused. |
+| `skills` | Skills bound to this project's checkout. |
+| `context_tree` | A folder name that mounts the project tree inside the project's checkout. |
+
+Two rules for the context file. In the manifest it keeps its logical path,
+`registry/context/projects/<slug>.md`, even when the file lives in your overlay at
+`registry/local/context/projects/<slug>.md`. And its frontmatter `audience:` must list
+`context-tree` (or be absent), or the project's page deploys empty. Validation rules for every
+field are in the [overlay configuration reference](registry/README.md#project-manifest--projectsslugyaml).
+
 ## How skills reach a tool
 
 A skill reaching a given tool is governed by **two independent axes** — keeping them separate is

@@ -645,16 +645,13 @@ def test_coding_harness_context_carries_no_assistant_persona():
         m = rig.machines["example-windows"]
         m["targets"] = list(MACHINE_USE_CASES[use_case])
         m.pop("document_store", None)
-        # a user's OWN project: no knowledge graph, repo context only — the branch that
-        # inlines the identity partials rather than emitting a stub or an AGENTS.md
-        rig.projects["myapp"] = {
-            "name": "MyApp", "slug": "myapp", "stage": "build",
-            "local_path": {"example-windows": "myapp"},
-            "context": {"repo": "registry/context/projects/example-project-repo.md"},
-        }
+        # a project with no knowledge graph that claude-code lists in `stub_import` — the
+        # branch that inlines the identity partials into CLAUDE.md on a machine with no
+        # AGENTS.md of its own
+        rig.projects["mitos"]["local_path"]["example-windows"] = "myapp"
         claude_mds = [o for o in planner.plan_machine(rig, "example-windows")
                       if o.deploy_path.endswith("myapp/CLAUDE.md")]
-        assert claude_mds, f"{use_case}: expected a CLAUDE.md for a repo-context project"
+        assert claude_mds, f"{use_case}: expected a CLAUDE.md for an inlined-context project"
         for o in claude_mds:
             assert "personal assistant" not in o.content, \
                 f"{use_case}: coding harness cast as the assistant persona"
@@ -1084,9 +1081,10 @@ def test_context_tree_targets_name_no_assistant_tree():
         assert "agentic-root" not in text, f"{f.name} names agentic-root"
         assert not _re.search(r"^\s*assistant:\s*$", text, _re.M), f"{f.name} has an assistant: tree key"
 
-def test_context_assistant_key_feeds_mitosprojects_node():
-    """CON-1: a manifest's context.assistant partial still renders the project's node, now
-    at <root>/Projects/<Name>/AGENTS.md, and the loader accepts the key."""
+def test_context_builder_key_feeds_project_node():
+    """FR-18: a manifest's context.builder partial renders the project's node at
+    <root>/Projects/<Name>/AGENTS.md, and the loader accepts the key — `builder` is the only
+    context label."""
     treg, tmp = _temp_registry()
     treg.projects["example-project"].pop("example", None)
     loader._validate(treg)
@@ -1111,21 +1109,33 @@ def test_context_tree_outputs_and_clones_land_under_projects():
     for c in clones:
         assert c.dest.startswith(prefix), c.dest
 
-def test_builder_project_under_projects_is_on_roster():
-    """A builder-context project whose local_path lies under <root>/Projects/ is on
-    the roster (the reason both linux-box builder projects move with the tree)."""
+def test_builder_folder_inside_tree_root_plans_one_agents_md():
+    """FR-18 / ARB-09: the tree is keyed on `builder`, so a builder project whose folder lies
+    inside this machine's tree root (<context_root>/Projects/) gets its AGENTS.md from the tree
+    alone — `project_agents` skips it, and plan_machine raises on two outputs for one path.
+    A folder outside the root gets project_agents' file, and the project is on the roster
+    either way."""
     import copy
     treg, tmp = _temp_registry()
     rig = copy.deepcopy(treg)
     root = rig.machines["rig"]["paths"]["context_root"].rstrip("/")
+    home = (tmp / "home").as_posix()
+
     rig.projects["mitos"]["local_path"]["rig"] = f"{root}/Projects/Mitos"
-    roster = next(o for o in planner.plan_machine(rig, "rig")
-                  if o.deploy_path == f"{root}/Projects/AGENTS.md")
+    outs = planner.plan_machine(rig, "rig")
+    page = [o for o in outs if o.deploy_path == f"{root}/Projects/Mitos/AGENTS.md"]
+    assert len(page) == 1 and page[0].target == "context-tree"
+    assert page[0].sources == ["context/projects/mitos.md"], page[0].sources
+    roster = next(o for o in outs if o.deploy_path == f"{root}/Projects/AGENTS.md")
     assert "- `Mitos/` (mitos)" in roster.content
-    rig.projects["mitos"]["local_path"]["rig"] = f"{root}/Elsewhere/Mitos"
-    roster = next(o for o in planner.plan_machine(rig, "rig")
-                  if o.deploy_path == f"{root}/Projects/AGENTS.md")
-    assert "- `Mitos/` (mitos)" not in roster.content
+
+    rig.projects["mitos"]["local_path"]["rig"] = f"{home}/code/Mitos"
+    outs = planner.plan_machine(rig, "rig")
+    own = [o for o in outs if o.deploy_path == f"{home}/code/Mitos/AGENTS.md"]
+    assert len(own) == 1 and own[0].target == "context-tree"
+    assert "context/projects/mitos.md" in own[0].sources
+    roster = next(o for o in outs if o.deploy_path == f"{root}/Projects/AGENTS.md")
+    assert "- `Mitos/` (mitos)" in roster.content
 
 def test_compiler_selfcheck_prefers_upstream_then_origin():
     """The compiler self-check compares against the OFFICIAL remote: `upstream` when a

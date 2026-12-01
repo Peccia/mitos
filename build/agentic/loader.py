@@ -1135,6 +1135,10 @@ def _validate(reg: Registry) -> None:
                         f"with the checkout dir of repo {url.strip()!r} — choose a "
                         f"different subdirectory name")
         for label, rel in (proj.get("context") or {}).items():
+            if label != "builder":
+                raise RegistryError(
+                    f"project {slug}: context label {label!r} is not supported — "
+                    f"builder is the only context label")
             rel_in_reg = rel.split("registry/", 1)[-1]
             if rel_in_reg not in reg.partials:
                 raise RegistryError(

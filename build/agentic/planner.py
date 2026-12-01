@@ -598,14 +598,13 @@ def _project_doc_block(reg: Registry, proj: dict, pg, render_fn, **kwargs) -> st
 def _project_prose(reg: Registry, proj: dict, audience: str) -> tuple[str | None, str]:
     """A project's human-authored context prose for a target audience: (source_rel, body),
     or (None, "") if the manifest declares no context partial visible to this audience.
-    Tries the `assistant` key, then `builder` (the mitos self-hosting key)."""
+    `builder` is the only context label (the loader refuses any other)."""
     ctx = proj.get("context") or {}
-    for key in ("assistant", "builder"):
-        if key in ctx:
-            src_rel = _strip_reg(ctx[key])
-            sections = _sections(reg, [src_rel], audience)
-            if sections:
-                return src_rel, render.plain_document(sections).rstrip("\n")
+    if "builder" in ctx:
+        src_rel = _strip_reg(ctx["builder"])
+        sections = _sections(reg, [src_rel], audience)
+        if sections:
+            return src_rel, render.plain_document(sections).rstrip("\n")
     return None, ""
 
 
@@ -830,26 +829,17 @@ def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
     policy = tree.get("drift_policy", "protect")
 
     # Roster for the generated Project Roster block on the root AGENTS.md: exactly
-    # the projects that get a <name>/ folder in this tree — via the
-    # ctx-key route (context.<project_context_key>) or the builder route (a
-    # builder-context project whose local_path lands under <root>/, e.g.
-    # Mitos self-hosting). Shipped examples suppressed, same as the folders.
+    # the projects that get a <name>/ folder in this tree — those declaring
+    # context.<project_context_key>. Shipped examples suppressed, same as the folders.
     roster_key = tree.get("project_context_key")
     roster: list[dict] = []
     if roster_key:
         _sup = _suppressed_examples(reg)
-        proj_prefix = f"{root.rstrip('/')}/".replace("\\", "/")
         for slug, proj in sorted(reg.projects.items()):
             if slug in _sup:
                 continue
-            ctx = proj.get("context") or {}
-            if roster_key in ctx:
+            if roster_key in (proj.get("context") or {}):
                 roster.append(proj)
-                continue
-            if "builder" in ctx:
-                local = _local(reg, machine_name, proj)
-                if local and local.replace("\\", "/").rstrip("/").startswith(proj_prefix):
-                    roster.append(proj)
 
     for rel_file, srcs in tree["files"].items():
         sections = _sections(reg, srcs, "context-tree")
@@ -990,6 +980,8 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
     pa = spec.get("project_agents")
     if pa:
         reg_root = _reg_root_norm(reg)
+        tree_roots = [f"{str(paths[t['root_key']]).rstrip('/')}/{TREE_DIR}"
+                      for t in (spec.get("trees") or {}).values() if t["root_key"] in paths]
         for slug, proj in reg.projects.items():
             local = _local(reg, machine_name, proj)
             ctx = proj.get("context") or {}
@@ -997,6 +989,10 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
                 continue
             local = local.rstrip("/")
             local_norm = local.replace("\\", "/").rstrip("/")
+            # A folder inside this machine's tree root gets its page from the tree (the tree
+            # node is keyed on `builder` too), so planning one here would collide with it.
+            if any(_roster_folder(local, r) != local_norm for r in tree_roots):
+                continue
 
             pa_sources = list(pa["sources"])
             if _other_context_file_in_root(reg, machine_name, slug, local_norm):

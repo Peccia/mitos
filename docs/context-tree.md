@@ -16,7 +16,7 @@ format or siloed configuration, context drifts and diverges.
 
 A Mitos Context Tree solves this by organizing your operating context as a filesystem tree:
 - **`Projects/AGENTS.md` (Root):** The project roster: one line per project folder beside it.
-- **`Projects/<name>/AGENTS.md`:** Per-project context, repositories, and documentation graphs.
+- **`Projects/<name>/AGENTS.md`:** Per-project context, repositories, and documentation graphs. Its prose is the context file the project's manifest binds under `context.builder`, the only context label.
 - **`Projects/<name>/AGENTS_DETAILS.md`:** On-demand document index with deep links and summaries.
 
 ---

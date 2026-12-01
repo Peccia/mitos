@@ -154,8 +154,9 @@ def test_local_path_resolution():
 def test_resolved_project_paths_unchanged():
     # the manifests' relative entries must land exactly where the absolute ones did;
     # uses only example-project (core registry, no overlay dependency)
-    outs = planner.plan_machine(_full_windows_rig(), "example-windows")
-    assert any(o.deploy_path == "C:/Projects/example-project/CLAUDE.md" for o in outs)
+    rig = _full_windows_rig()
+    assert planner._local(rig, "example-windows", rig.projects["example-project"]) == (
+        "C:/Projects/example-project")
 
 def test_per_machine_server_url():
     # the neutral core ships gws at localhost with no per-machine overrides (urls: {}).
@@ -1760,3 +1761,28 @@ def test_manifest_without_stage_loads():
     assert reg2.projects["eta"]["name"] == "Eta"
     assert "stage" not in reg2.projects["eta"]
     assert commands.cmd_compile(reg2, tmp / "dist-eta") == 0
+
+
+def test_context_label_other_than_builder_is_refused():
+    """FR-16 / T-7: a manifest that binds context under any label but `builder` is refused at
+    load, and the error names the project, the label and the rule."""
+    from conftest import raises
+    for label in ("assistant", "repo"):
+        _treg, tmp = _temp_registry()
+        _write_manifest(tmp, "badlabel", "slug: badlabel\nname: Bad Label\n"
+                                         f"context:\n  {label}: registry/context/projects/example-project.md\n")
+        with raises(loader.RegistryError) as e:
+            loader.load(tmp)
+        msg = str(e.value)
+        assert "project badlabel" in msg and repr(label) in msg, msg
+        assert "builder is the only context label" in msg, msg
+
+
+def test_builder_only_context_is_accepted():
+    """T-7: a manifest binding only `builder` loads, and its partial is the one it names."""
+    _treg, tmp = _temp_registry()
+    _write_manifest(tmp, "goodlabel", "slug: goodlabel\nname: Good Label\n"
+                                      "context:\n  builder: registry/context/projects/example-project.md\n")
+    reg2 = loader.load(tmp)
+    assert reg2.projects["goodlabel"]["context"] == {
+        "builder": "registry/context/projects/example-project.md"}

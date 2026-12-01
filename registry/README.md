@@ -166,8 +166,8 @@ local_path:
 exclude_folders:              # optional; folder names or IDs to skip during `mitos connect` staging
   - Archive
 skills: [plan]                # optional; each skill must exist AND target claude-code or antigravity
-context:                      # label → registry-relative partial (must resolve to a real file)
-  assistant: registry/context/projects/acme-redesign.md
+context:                      # `builder` is the only label → a registry-relative partial
+  builder: registry/context/projects/acme-redesign.md
 ```
 
 | Field | Required | What it does / how it's validated |
@@ -188,7 +188,7 @@ context:                      # label → registry-relative partial (must resolv
 | `exclude_folders` | no | List of folder **names or IDs** to skip during `mitos connect` staging. Merged with any `exclude_folders` defined on the server in `connections/servers.yaml` (server entries first, then project entries, deduped). |
 | `skills` | no | Skills bound to *this project's* checkout (deployed to `<checkout>/.claude/skills/` or `.agents/skills/`). Each must exist **and** list `claude-code` or `antigravity` in its own `targets:` — the manifest decides *which projects*, the skill decides *which tools*. |
 | `prompts` | retired | A manifest's `prompts:` list is retired: prompts never deploy. `compile` reports the list and ignores it (a list naming an unknown prompt compiles too); delete it. |
-| `context` | no | Map of **label → partial path** (under `registry/…`). Each must resolve to a real partial; a dangling reference aborts compile. These prose files are what the agents actually read for the project. |
+| `context` | no | Map with the single label `builder` → a partial path (under `registry/…`). Any other label aborts compile, naming the project and the label. The path is the logical `registry/context/projects/<slug>.md`, even for a file in your overlay (`registry/local/context/projects/<slug>.md`), and must resolve to a real partial; a dangling reference aborts compile. The partial must be readable by the `context-tree` audience: its `audience:` lists `context-tree`, or it has none. This prose is what agents read for the project. |
 | `context_tree` | no | One subdirectory name. Mounts the whole project tree at `<local_path>/<subdir>/Projects/` inside this project's checkout, on machines without a `context_root`. Must not collide with a repo checkout basename. |
 
 > **Overriding a core project.** Drop a file with the same `slug` into `registry/local/projects/` and
@@ -263,7 +263,7 @@ The `claude-code` target behaves differently depending on whether `context-tree`
 
 On a **workstation machine**, for each project that has a knowledge graph (`registry/local/graph/<slug>.jsonld`) and a `local_path` on that machine, deploy writes two files into the project's directory:
 
-- **`<local_path>/AGENTS.md`** — the project's context prose (from `context.assistant` in the manifest, resolved under the `context-tree` audience) followed by the document index. The index is headed by the bound store's stable label `<Name> (`key`)` — `<Name>` is the part of the server's `description` in `connections/servers.yaml` before ` — ` (falls back to "<project name> — Documents" when no store is set) — then one concise line per document (title, document ID, modified date, plus description and tags when present), grouped by effort. No URLs — the document store resolves by ID. The prose section is `protect`-policy (hand-edits drift-capture to inbox); the generated doc block is silently regenerated every deploy.
+- **`<local_path>/AGENTS.md`** — the project's context prose (from `context.builder` in the manifest, resolved under the `context-tree` audience) followed by the document index. The index is headed by the bound store's stable label `<Name> (`key`)` — `<Name>` is the part of the server's `description` in `connections/servers.yaml` before ` — ` (falls back to "<project name> — Documents" when no store is set) — then one concise line per document (title, document ID, modified date, plus description and tags when present), grouped by effort. No URLs — the document store resolves by ID. The prose section is `protect`-policy (hand-edits drift-capture to inbox); the generated doc block is silently regenerated every deploy.
 - **`<local_path>/CLAUDE.md`** — a thin `@AGENTS.md` stub so Claude Code auto-loads the full context above.
 
 A workstation machine does **not** need `context_root`. The `local_path` in the project manifest is what activates this for each project.

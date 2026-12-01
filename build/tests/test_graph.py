@@ -745,7 +745,7 @@ def test_workstation_emits_single_self_contained_agents_md():
     rig.projects["sampledict"] = {
         "name": "Sample Predictions", "slug": "sampledict", "_is_local": True,
         "local_path": {"example-windows": "sampledict"},
-        "context": {"assistant": "registry/context/projects/sampledict.md"},
+        "context": {"builder": "registry/context/projects/sampledict.md"},
         "document_store": "gws",
     }
     rig.partials["context/projects/sampledict.md"] = Partial(
@@ -997,7 +997,7 @@ def test_context_tree_details_regenerate_without_capture():
     reg2.projects["sampledict"] = {
         "name": "Sample Predictions", "slug": "sampledict", "_is_local": True,
         "local_path": {"example-windows": "sampledict"},
-        "context": {"assistant": "registry/context/projects/sampledict.md"},
+        "context": {"builder": "registry/context/projects/sampledict.md"},
     }
     reg2.partials["context/projects/sampledict.md"] = Partial(
         rel="context/projects/sampledict.md", audience=["context-tree"],
