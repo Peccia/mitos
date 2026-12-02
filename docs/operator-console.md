@@ -16,15 +16,13 @@ The shared components, design tokens and type roles the console draws from are l
 
 ## 🚀 Launching the console
 
-The console runs locally on your loopback interface (`127.0.0.1`) and does not listen on the public network. Launch it from the root of your Mitos repository using the virtual environment's Python interpreter:
+The console runs locally on your loopback interface (`127.0.0.1`) and does not listen on the public network. Launch it from the root of your Mitos repository:
 
 ```bash
-# Linux / macOS
-build/.venv/bin/python build/compile.py review
-
-# Windows (PowerShell)
-build/.venv/Scripts/python.exe build/compile.py review
+./mitos review
 ```
+
+For other ways to run Mitos (virtualenv interpreter paths or putting `mitos` on your `PATH`), see [Running Mitos](../README.md#running-mitos).
 
 ### Options:
 - `--port <number>`: Change the local port (default is `8765`). Useful if another application is binding to the default port.
@@ -64,10 +62,10 @@ keeps the four view icons, the pending count and the registry root.
   appears in a deployed file.
 
 - **Compile** runs the registry render into `dist/` and opens the log drawer with
-  the result — the same work `compile.py compile` does from the CLI.
+  the result — the same work `./mitos compile` does from the CLI.
 - **Deploy** first shows a **plan preview**: every output's classification
   (`create`/`unchanged`/`drift`/`conflict`/…), orphans, skill warnings, and repo clones for
-  the selected machine — exactly what `deploy --dry-run` would print. Protected drift is
+  the selected machine — exactly what `./mitos deploy --dry-run` would print. Protected drift is
   flagged but never silently bypassed: the console never sends `--force`, so a blocked file
   still blocks the deploy (resolve it with `adopt`/`harvest` first). Click **Confirm &
   Deploy** to run it for real; a log drawer tracks progress and the final result.
@@ -82,7 +80,7 @@ keeps the four view icons, the pending count and the registry root.
 If the registry loader encounters non-fatal configuration anomalies, a prominent **Registry Warning(s)**
 callout banner appears across the top of the console:
 - **Retired `user.yaml` keys**: Warnings if retired keys such as `default_deliverables` are found, naming the exact line to remove.
-- **Retired graph predicates**: Alerts if any project graph contains retired predicates (`peccia:deliverable`, `peccia:requirementsCoverage`, `peccia:orgDomain`), prompting you to run `./mitos graph strip-retired --all` (or `python build/compile.py graph strip-retired --all`).
+- **Retired graph predicates**: Alerts if any project graph contains retired predicates (`peccia:deliverable`, `peccia:requirementsCoverage`, `peccia:orgDomain`), prompting you to run `./mitos graph strip-retired --all`.
 - **Unknown targets**: Alerts if a machine profile lists an unknown or missing target adapter, which safely skips deployment for that target on that machine.
 - **Retired prompt `targets:`**: Warns for each prompt whose frontmatter still has a `targets:` key (empty or not). Prompts are used from the Prompt Library only and never deploy; the key is ignored. Delete it.
 - **Retired manifest `prompts:`**: Warns for each project manifest that still lists `prompts:`. The list is ignored (prompts never deploy); delete it.
@@ -92,7 +90,7 @@ callout banner appears across the top of the console:
 ## 🔄 Pull and Commit
 
 **Pull** and **Commit**, beside **Deploy** in the header, keep the overlay (`registry/local`, your private
-git repo) in step with its hub. They run `mitos sync` for you, on the machine the overlay itself records
+git repo) in step with its hub. They run `./mitos sync` for you, on the machine the overlay itself records
 (`git config mitos.machine` inside `registry/local`), **not** the machine in the Deploy selector.
 Neither deploys: after a Pull, press **Deploy** when you want the harness files rewritten.
 
@@ -104,10 +102,10 @@ Neither deploys: after a Pull, press **Deploy** when you want the harness files 
   message asks for one and commits nothing. When the hub holds commits this machine lacks, the dialog says so
   first ("The hub holds 1 commit this machine lacks — they are pulled in first, then your commit is
   pushed"). With no changes it says **Nothing to commit**, and it says when this machine holds commits the hub
-  lacks (`mitos sync` publishes them).
+  lacks (`./mitos sync` publishes them).
 - **A conflict** (the hub's commits and yours change the same lines) stops, names the conflicting files and
   pushes nothing. The console undoes the stopped rebase, so the overlay is exactly as it was before the
-  press; a commit you just made stays on this machine, unpushed. Resolve it with `mitos sync` in a
+  press; a commit you just made stays on this machine, unpushed. Resolve it with `./mitos sync` in a
   terminal. The console never forces a pull or a push.
 - While a Compile or Deploy runs, Pull and Commit answer "an operation is already running" and do nothing.
 
@@ -203,7 +201,7 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
 ### 📋 Using the Curation Checklist
 1. First, stage your document list using the connector CLI (see [Connectors & Document Stores Guide](connectors/README.md)):
    ```bash
-   python build/mitos.py connect --project <project-slug> --stage
+   ./mitos connect --project <project-slug> --stage
    ```
 2. Open the **Projects** view and select your project from the list. (The shipped
    `example: true` sample projects appear here only on a fresh clone — as soon as your
@@ -315,8 +313,8 @@ In **Tweak & map**, the identity peek may find an Implemented Document fragment 
 this project. If it does, the card also shows **Mark effort as Done with this Implemented
 Document**. The checkbox starts unticked, because mapping a document doesn't change an
 effort's status by itself. If you tick it, the effort edit goes into the same draft, so one
-proposal carries both the mapping and the Done change. From the CLI, `python build/compile.py
-graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]` proposes the same
+proposal carries both the mapping and the Done change. From the CLI,
+`./mitos graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]` proposes the same
 change without writing the graph.
 
 ---

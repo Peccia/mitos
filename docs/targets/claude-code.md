@@ -68,7 +68,7 @@ somewhere else.
 - Mitos pre-approves no tool: Claude Code asks the first time each tool is used.
 - Claude Code keeps `~/.claude.json` open in running sessions. **Restart open Claude Code sessions
   after a connections deploy** so they read the merged file.
-- Run `deploy --lane connections` to touch only this wiring. A server that leaves the machine's
+- Run `./mitos deploy --lane connections` to touch only this wiring. A server that leaves the machine's
   `document_store:` stays in the file until you prune it (see `docs/managing-state.md`).
 
 ## Prompts — not deployed
@@ -79,7 +79,7 @@ Code's own `.claude/commands/<name>.md` slash commands are yours to write by han
 writes nor reads them. Content Claude Code should load by itself belongs in a skill (above). A
 leftover `targets:` key on a prompt or a `prompts:` list in a project manifest is retired —
 `compile` reports it and ignores it. A machine that deployed slash commands before keeps those files
-until `deploy --prune`.
+until `./mitos deploy --prune`.
 
 ---
 

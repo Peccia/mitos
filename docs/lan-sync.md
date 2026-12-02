@@ -5,28 +5,16 @@ own git repository, synced to a **hub** you choose — any git remote: a server 
 repo on a box/NAS, or a private GitHub repo. (`inbox/` proposals live within the overlay repo itself.)
 Secrets in `.local/` are never synced.
 
-## Running these commands — what `mitos` means
+Commands on this page are written `./mitos` — for every other way to run Mitos (virtualenv interpreter paths, `.\mitos`, or putting `mitos` on your `PATH`), see [Running Mitos](../README.md#running-mitos).
 
-**`mitos` is the repo-root shim** — run it from the repo root as `./mitos` (Linux / macOS) or
-`.\mitos` (Windows PowerShell), or put the repo root on your `PATH` to type a bare `mitos`. It
-picks the venv interpreter and routes `sync` to `build/mitos.py`, so it equals calling the script
-directly:
+## What `./mitos sync` does
 
-| Platform | Shim | Direct equivalent |
-|---|---|---|
-| Windows (PowerShell) | `.\mitos` | `build\.venv\Scripts\python.exe build\mitos.py` |
-| Linux / macOS | `./mitos` | `build/.venv/bin/python build/mitos.py` |
-
-So `mitos sync --machine main` is `./mitos sync --machine main`.
-
-## What `mitos sync` does
-
-Every machine is a peer of the same hub. `mitos sync --machine <this-machine>` runs:
+Every machine is a peer of the same hub. `./mitos sync --machine <this-machine>` runs:
 
 1. `git pull --rebase` the overlay — fetch peers' changes, replay yours on top.
 2. **On conflict: stop.** It reports the conflicted files and leaves them for you to resolve
    (`git rebase --continue` / `--abort`). It never auto-resolves and never forces.
-3. `deploy --machine <this-machine>` — materialize the merged overlay into this host's harnesses.
+3. `./mitos deploy --machine <this-machine>` — materialize the merged overlay into this host's harnesses.
 4. `git push` — publish your commits to the hub.
 
 Sub-commands: `push` / `pull` / `refresh` (deploy only) / `status` (ahead/behind vs the hub);
@@ -42,7 +30,7 @@ console's **Pull** and **Commit** buttons and work from a terminal too:
 `--root <dir>` runs any of them against another Mitos checkout. On the console's two paths git runs with its
 hooks off, so the auto-deploy hook never fires on a console Pull, and a conflict is undone with
 `git rebase --abort`: the overlay is as it was before the press, a commit just made stays local, and the
-error names the conflicting files. `mitos sync` in a terminal keeps its own behaviour (it stops on a
+error names the conflicting files. `./mitos sync` in a terminal keeps its own behaviour (it stops on a
 conflict for you to resolve). Commit your overlay edits
 before syncing — a dirty tree is refused:
 ```bash
@@ -50,7 +38,7 @@ cd registry/local
 git add -A
 git commit -m "describe what changed"
 cd ../..
-mitos sync --machine <this-machine> push
+./mitos sync --machine <this-machine> push
 ```
 
 ## The hub — any git remote
@@ -79,13 +67,13 @@ the **overlay repo** (`registry/local/`) against its hub; `repo_ssh_keys:` authe
 own cloned repos** against their own remotes. A box can need both at once — one key for the overlay
 hub, a different key per project repo.
 
-## Setup — `mitos sync` does it for you
+## Setup — `./mitos sync` does it for you
 
 **On your first machine** (`init` makes the overlay a repo, commits it, installs the auto-deploy
 hook, records this machine's name, and pushes):
 
 ```bash
-mitos sync --machine <this-machine> init --hub <hub-url> [--branch <b>] [--ssh-key <path>]
+./mitos sync --machine <this-machine> init --hub <hub-url> [--branch <b>] [--ssh-key <path>]
 ```
 
 - **It captures the config for you.** `init` writes the `sync:` block (hub, branch, and ssh key if
@@ -106,10 +94,10 @@ machine's name, and captures the same `sync:` block into this machine's profile;
 `registry/local/` is moved aside first, never clobbered):
 
 ```bash
-mitos sync --machine <this-machine> clone --hub <hub-url> [--branch <b>] [--ssh-key <path>]
+./mitos sync --machine <this-machine> clone --hub <hub-url> [--branch <b>] [--ssh-key <path>]
 ```
 
-The resulting `sync:` block looks like this — what `init`/`clone` write, and what `mitos sync`
+The resulting `sync:` block looks like this — what `init`/`clone` write, and what `./mitos sync`
 reads on every run:
 
 ```yaml
@@ -121,8 +109,8 @@ sync:
     # ssh_key: "~/.ssh/mitos"  # a specific private key, for an ssh hub
 ```
 
-From then on, `mitos sync --machine <that-machine>` keeps it in step, and
-`mitos sync --machine <that-machine> status` shows how far ahead/behind the hub it is.
+From then on, `./mitos sync --machine <that-machine>` keeps it in step, and
+`./mitos sync --machine <that-machine> status` shows how far ahead/behind the hub it is.
 
 Auto-deploy: after a sync pulls new overlay content, the installed `post-merge` hook re-runs
 `deploy` for this machine, so its harnesses update without a second command. (It no-ops when the
@@ -131,7 +119,7 @@ overlay didn't change and never force-deploys.)
 ### Recovering a machine that's behind
 
 If a machine hasn't synced in a while, its local overlay can reference things the registry no
-longer knows about (e.g. a skill targeting a target that was since renamed). `mitos sync` would
+longer knows about (e.g. a skill targeting a target that was since renamed). `./mitos sync` would
 otherwise be stuck: it can't validate the stale overlay, but the pull that would fix it lives on
 the far side of that validation. So for `pull`/`push`/`refresh`/`status`/`all`, sync **does not
 abort** on a stale-overlay validation error — it reads just the machine's `sync:` config directly,
@@ -147,5 +135,5 @@ since they bootstrap one.)
 - `registry/local/` (including `inbox/` inside it) is gitignored from the public Mitos repo
   and lives only on your hub.
 - Secrets in `.local/` are never synced.
-- `mitos sync` never force-pushes, and refuses to sync if the overlay's remote isn't your
+- `./mitos sync` never force-pushes, and refuses to sync if the overlay's remote isn't your
   configured hub.

@@ -6,7 +6,7 @@ knowledge-graph *index* of where each one lives. A **connector** is what reads a
 that index.
 
 Three built-in connector backends:
-- **`local`** — local filesystem (the default; no credentials needed). Used automatically when no
+- **`local`** — local filesystem (no credentials needed). Pass `--backend local` when no
   `document_store` is set.
 - **`mcp`** — any MCP server that declares a `graph_enum:` block in `connections/servers.yaml`;
   Mitos reuses the server you already run, no second OAuth.
@@ -14,8 +14,9 @@ Three built-in connector backends:
 
 ## Binding a store (optional for local-file users)
 
-If your documents live on a local disk, you don't need to set anything — `mitos connect` will use
-the local-file connector by default, scoped to whatever folder you pass.
+If your documents live on a local disk, you don't need to configure a store — pass
+`--backend local` to `./mitos connect` (for example
+`./mitos connect --project <slug> --backend local --folder-id <dir>`).
 
 To use an MCP-backed store, define it in your overlay's `registry/local/connections/servers.yaml`
 (core ships no server; [`../../connections/servers.example.yaml`](../../connections/servers.example.yaml)
@@ -26,24 +27,25 @@ shows every setting) and point the project at it:
 document_store: my-server   # ← the server name from your servers.yaml
 ```
 
-Without this line (or with `document_store: none`), `mitos connect` defaults to the
-local-file connector.
+Without this line (or with `document_store: none`), pass `--backend local` to `./mitos connect`
+to use the local-file connector.
 
 ## The three stages (each separate, each optional)
 
-1. **Create the project and bind the store** — `python build/mitos.py project add <slug> --document-store <server>`
+1. **Create the project and bind the store** — `./mitos project add <slug> --document-store <server>`
    (or add the `document_store:` line to an existing manifest). Offline, no network.
 2. **Set up the document MCP server** — separately, on its own. It may already be running and may
    be authless. Per-store guides live in this folder (see [`custom-servers.md`](custom-servers.md)
    for defining your own).
-3. **Map the documents** — `python build/mitos.py connect [--project <slug>]`. The connector is
-   resolved from the project's `document_store`; it enumerates a scoped folder and proposes a
-   `kind: graph` candidate you accept in the operator console (`python build/compile.py review`).
+3. **Map the documents** — `./mitos connect [--project <slug>]`. The connector is
+   resolved from the project's `document_store` (or pass `--backend local` when none is set); it
+   enumerates a scoped folder and proposes a `kind: graph` candidate you accept in the operator
+   console (`./mitos review`).
    `--project` is **optional** — see *Staging without assigning to a project* below.
 
 ## How a store is enumerated
 
-**Local-file connector (the default):** Mitos walks a local directory with `os.walk`, emitting
+**Local-file connector (`local`):** Mitos walks a local directory with `os.walk`, emitting
 one graph record per file: a SHA-1 id (URL-safe, satisfies the IRI invariant), the filename,
 mtime as ISO date, a `file://` URL, and the file extension as the document `type`.
 `--recursive` includes nested subdirectories.
@@ -63,8 +65,8 @@ By default `--folder-id <id>` maps only that folder's **immediate children**. Ad
 to include every nested subfolder transitively:
 
 ```sh
-python build/mitos.py connect --project <slug> --folder-id <id> --recursive          # propose the whole subtree
-python build/mitos.py connect --project <slug> --folder-id <id> --recursive --stage  # stage it for curation
+./mitos connect --project <slug> --folder-id <id> --recursive          # propose the whole subtree
+./mitos connect --project <slug> --folder-id <id> --recursive --stage  # stage it for curation
 ```
 
 Mitos resolves the folder's full subtree, queries it in batches, and dedupes files that live
@@ -78,8 +80,8 @@ exclusion wins over the recursive scope. `--recursive` has no effect without `--
 `(store, folder_id, query, recursive)` combination:
 
 ```sh
-python build/mitos.py connect --project <slug> --stage --folder-id <A>            # watch A
-python build/mitos.py connect --project <slug> --stage --query "campaign"         # watch B, alongside A
+./mitos connect --project <slug> --stage --folder-id <A>            # watch A
+./mitos connect --project <slug> --stage --query "campaign"         # watch B, alongside A
 ```
 
 Re-staging the **same** scope replaces just that listing (so re-running the first command above
@@ -106,12 +108,13 @@ store, same as the non-staging path — pass `--store <name>` to stage just one.
 You can sync a store *before* deciding which documents belong to which project:
 
 ```sh
-python build/mitos.py connect --stage                  # no --project
-python build/mitos.py connect --stage --backend mock   # use a specific connector
+./mitos connect --stage                  # no --project (uses a configured store)
+./mitos connect --stage --backend local  # no store configured: stage local files
+./mitos connect --stage --backend mock   # use a specific connector
 ```
 
 Documents land in `inbox/staging/unassigned.json` — a shared pool. Open the operator console
-(`python build/compile.py review`) and navigate to **Projects** for any project: if no
+(`./mitos review`) and navigate to **Projects** for any project: if no
 project-specific staging file exists, the console shows the unassigned pool instead (labelled
 **"Staged documents (Unassigned)"**). Select the documents you want and click **Propose
 selected** — the normal acceptance flow then routes them into that project's graph.
@@ -152,13 +155,13 @@ exclude_folders:
 ```
 
 Both lists are **merged** at connect time (project entries are appended to server entries, with
-deduplication). The folder picker shown when you run `mitos connect` also omits excluded folders
+deduplication). The folder picker shown when you run `./mitos connect` also omits excluded folders
 so they cannot be accidentally chosen as the staging scope.
 
 ## Guides
 
 | Store / Connection | Guide |
 |---|---|
-| Local filesystem (default) | [local-file.md](local-file.md) |
+| Local filesystem (`--backend local`) | [local-file.md](local-file.md) |
 | Other document suites | one guide per store in this folder (`docs/connectors/`) |
 | Custom MCP Servers | [custom-servers.md](custom-servers.md) |

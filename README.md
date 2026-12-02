@@ -66,7 +66,7 @@ flowchart LR
     LOAD -->|"last-layer-wins:<br/>local replaces, adds, core remains"| MERGED["Merged registry"] --> COMPILE["Compiler"]
 ```
 
-A local file with the same logical name as a core file **replaces** it; new local files are **added**; untouched core files **remain**. Run `python build/mitos.py init` to set up your overlay — it offers three paths and **never overwrites files you already have**:
+A local file with the same logical name as a core file **replaces** it; new local files are **added**; untouched core files **remain**. Run `./mitos init` to set up your overlay — it offers three paths and **never overwrites files you already have**:
 
 1. **Scaffold a fresh one** — your name, which harnesses this box runs, and (optionally) a
    document store to connect.
@@ -75,7 +75,7 @@ A local file with the same logical name as a core file **replaces** it; new loca
 3. **Use files already in `registry/local/`** — finish the install around custom data you
    brought yourself, and optionally publish it to a hub.
 
-Keep your private machine profiles, identity, and projects under `registry/local/`, never in the public tree. To move that overlay across *your own* machines, `mitos sync` keeps it in a git repo synced to a hub you choose — a server you host or a private GitHub repo — see [`docs/lan-sync.md`](docs/lan-sync.md).
+Keep your private machine profiles, identity, and projects under `registry/local/`, never in the public tree. To move that overlay across *your own* machines, `./mitos sync` keeps it in a git repo synced to a hub you choose — a server you host or a private GitHub repo — see [`docs/lan-sync.md`](docs/lan-sync.md).
 
 ## Quick start
 
@@ -135,23 +135,21 @@ build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt
 > [!NOTE]
 > The compiler validates machine profiles against your host OS before writing files. Rehearse any cross-machine deployments safely using the `--root <dir>` flag to write into a sandbox directory.
 >
-> Mitos operates directly as a script runner (`build/compile.py`, `build/mitos.py`) rather than a packaged CLI. The repo-root shims — `mitos` (Linux/macOS) and `mitos.cmd` (Windows) — are the supported way to call it: they pick the venv interpreter and route the verb to `build/mitos.py` (`init`, `project`, `connect`, `connectors`, `peek`, `sync`, `update`) or `build/compile.py` (everything else). Later commands written as `python build/compile.py <verb>` are the same thing as `./mitos <verb>`; if you invoke the scripts directly, use the venv path (`build/.venv/bin/python` or `build/.venv/Scripts/python.exe`).
->
-> To type a bare `mitos` from anywhere, add the repo root to your `PATH`, or on Windows add `Set-Alias mitos <repo>\mitos.cmd` to your PowerShell `$PROFILE`.
+> For every other way to run Mitos — invoking the virtualenv interpreter directly or putting `mitos` on your `PATH` — see [Running Mitos](#running-mitos).
 
 > [!TIP]
-> **Staying up to date.** When you run `mitos.py init` or `mitos.py sync`, Mitos checks whether
+> **Staying up to date.** When you run `./mitos init` or `./mitos sync`, Mitos checks whether
 > your compiler (`build/`) is behind the official repo and prints a notice if so. Update with
 > `git pull origin main`. Your private overlay (`registry/local/`) is gitignored, so pulling never
-> touches your own data. To silence the check, set `compiler_sync: false` in your machine
-> profile's `sync:` block.
+> touches your own data. To silence the check for `./mitos sync` on a machine, set
+> `compiler_sync: false` in that machine profile's `sync:` block.
 
 For indexing documents and setting up external document stores (any MCP server), see the **[Knowledge Graph & Connectors Guide](docs/connectors/README.md)**.
 
 
 ## Choosing your setup
 
-`python build/mitos.py init` asks which harnesses this box runs and writes
+`./mitos init` asks which harnesses this box runs and writes
 `registry/local/machines/<name>.yaml` for you — the file that actually decides what `deploy`
 materializes.
 
@@ -185,7 +183,7 @@ Desktop and Antigravity on the next deploy. See
 skill (`example-mcp-connection`, project-scoped and bound by no manifest, so it deploys
 nowhere until you bind it); the skills lane is for *your* content: author one at
 `registry/local/skills/<name>/SKILL.md` in your gitignored overlay, or from the console's
-**Skills** tab (`python build/compile.py review` → **+ New skill**), which lands it
+**Skills** tab (`./mitos review` → **+ New skill**), which lands it
 in the same place through the inbox. Set its `targets:` to the harnesses you picked, and
 `scope:` to `global` (every project on the machine) or `project` (only the projects naming
 it). See [How skills reach a tool](#how-skills-reach-a-tool) and
@@ -194,7 +192,7 @@ it). See [How skills reach a tool](#how-skills-reach-a-tool) and
 
 ## Make it yours
 
-`mitos.py init` automatically creates your overlay identity and your personal machine profile at
+`./mitos init` automatically creates your overlay identity and your personal machine profile at
 `registry/local/machines/<name>.yaml`.
 
 To customize your machine paths or add new machines to your fleet:
@@ -280,7 +278,7 @@ context:
 | `repo_branches` | The branch to clone and fast-forward per repo, keyed by folder name. |
 | `repo_ssh_keys` | The SSH key to clone and pull each repo with, keyed by folder name. |
 | `document_store` | The MCP server that holds the project's documents (a name from `connections/servers.yaml`, a list of names, or `none`). |
-| `exclude_folders` | Folder names or ids that `mitos connect` skips. |
+| `exclude_folders` | Folder names or ids that `./mitos connect` skips. |
 | `local_path` | One folder per machine, keyed by machine name. A relative folder resolves under that machine's `projects_root`. |
 | `context` | The project's context file, under the one label `builder`. Any other label is refused. |
 | `skills` | Skills bound to this project's checkout. |
@@ -394,22 +392,22 @@ skills: [release-notes]
 without writing a byte:
 
 ```bash
-python build/compile.py compile
-python build/compile.py deploy --machine my-pc --dry-run
+./mitos compile
+./mitos deploy --machine my-pc --dry-run
 ```
 
 **4. Deploy for real.** The skill lands at `<acme-checkout>/.claude/skills/release-notes/SKILL.md`,
 and Claude Code can use it:
 
 ```bash
-python build/compile.py deploy --machine my-pc
+./mitos deploy --machine my-pc
 ```
 
 **5. A tool refines its own copy.** While working, you or the agent improve that deployed
 `SKILL.md` in place. See the divergence any time with the three-way report:
 
 ```bash
-python build/compile.py diff --machine my-pc
+./mitos diff --machine my-pc
 ```
 
 Because the skill's drift policy is `harvest`, the next `deploy` **captures** that edit into
@@ -419,8 +417,8 @@ Because the skill's drift policy is `harvest`, the next `deploy` **captures** th
 back with `adopt`):
 
 ```bash
-python build/compile.py review     # accept the candidate in the Inbox tab
-# or: python build/compile.py adopt <path-to-the-edited-file>
+./mitos review     # accept the candidate in the Inbox tab
+# or: ./mitos adopt <path-to-the-edited-file>
 ```
 
 The edit flows back into `registry/local/skills/release-notes/SKILL.md` — your authored source now
@@ -455,7 +453,7 @@ document store is set up once and reused, never coupled to scaffolding.
 > `registry/local/connections/servers.yaml` (core ships none;
 > [`connections/servers.example.yaml`](connections/servers.example.yaml) shows every setting).
 > Its **name is the top-level key under `servers:`** in that file. That exact name is what you
-> put in a project's `document_store:`. (Note: `mitos connectors` lists connector *backends*
+> put in a project's `document_store:`. (Note: `./mitos connectors` lists connector *backends*
 > like `mcp`, not store names — the store names live in `servers.yaml`.)
 
 **Stage 1 — define the server and bind the project's store.** Copy the `example-server` entry
@@ -471,7 +469,7 @@ cp registry/projects/example-project.yaml registry/local/projects/example-projec
 document_store: my-server   # the server from your servers.yaml that holds this project's docs
 ```
 
-For a new project, `python build/mitos.py project add <slug> --document-store my-server [--context]` writes
+For a new project, `./mitos project add <slug> --document-store my-server [--context]` writes
 `registry/local/projects/<slug>.yaml` with that line (omit `--document-store` and the prompt
 explains the choice; `--context` also writes the project's context file, `registry/local/context/projects/<slug>.md`,
 from the shipped starter and binds it under `builder`). Already have a project without a store? **Just edit that one line** in
@@ -493,13 +491,14 @@ for the guides.
 **Stage 3 — map the documents.** Now `connect` knows the store from the manifest:
 
 ```bash
-python build/mitos.py connect --project example-project
+./mitos connect --project example-project
 ```
 
 It enumerates a scoped folder (interactive picker in a terminal, or pass `--folder-id`),
 proposes the documents as a `kind: graph` candidate, and you accept it in the console.
-If the project has no `document_store` set, `connect` defaults to the **local-file connector**
-— no credentials required; point it at any local directory with `--folder-id /path/to/docs`.
+If the project has no `document_store` set (or `document_store: none`), pass `--backend local`
+to use the **local-file connector** — no credentials required; point it at any local directory
+with `./mitos connect --project <slug> --backend local --folder-id /path/to/docs`.
 Bound to more than one store? `connect` loops all of them — one enumeration, one candidate
 per store, each reviewable independently (`--stage` loops the same way, one staged listing
 per store). Pass `--store <name>` to run against just one.
@@ -508,19 +507,19 @@ Three connector backends feed the same valve, all **beside** the compiler with l
 deps (the deterministic verbs never import them):
 
 - **Local-file (`local`)** — walks a local directory with `os.walk`; produces `file://` URLs.
-  **The default** when no `document_store` is set — no credentials, no server needed.
+  Pass `--backend local` when no `document_store` is set — no credentials, no server needed.
 - **MCP-backed (`mcp`)** — talks to a document MCP server you already run (per its `graph_enum`
   mapping in your `servers.yaml`), so there's no second OAuth.
 - **Mock (`mock`)** — in-process demo for tests and dry runs (`--backend mock`).
 
 Nothing writes the graph directly. Inspect any project with
-`python build/compile.py graph --project <slug>`. To mark an effort Done, run
-`python build/compile.py graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]`.
+`./mitos graph --project <slug>`. To mark an effort Done, run
+`./mitos graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]`.
 This creates an Inbox candidate; the graph doesn't change until you accept it.
 
 ## Operator console
 
-`python build/compile.py review` opens a localhost web console with four tabs: **Inbox**
+`./mitos review` opens a localhost web console with four tabs: **Inbox**
 (review/accept/reject every candidate against a live diff — a `kind: graph` candidate shows
 a concise added/changed/removed document summary first, full line diff behind a toggle, so
 re-running `connect` on a whole store doesn't bury what's new under unchanged lines),
@@ -544,6 +543,27 @@ skills and nothing else: a skill that needs a server stays out until you wire it
 the **All** chip shows the full registry. A fresh clone with no machine profile yet shows
 everything, so the quick-start browse still works.
 
+## Running Mitos
+
+Mitos runs directly from two Python scripts (`build/compile.py` and `build/mitos.py`) inside its
+project virtualenv (`build/.venv/`). The repo-root shims pick that virtualenv interpreter and route
+each verb to the right script — no activation needed:
+
+- **Repo-root shim (recommended):** run `./mitos <verb>` from the repo root on Linux, macOS, and
+  Windows PowerShell (PowerShell resolves `./mitos` to `mitos.cmd`, and `.\mitos <verb>` works too).
+- **Virtualenv interpreter directly:** call either script with the virtualenv Python:
+
+  | Platform | Compiler (`compile`, `deploy`, `diff`, `adopt`, `harvest`, `review`, `graph`) | Interactive / sync (`init`, `project`, `connect`, `connectors`, `peek`, `sync`, `update`) |
+  |---|---|---|
+  | Linux / macOS | `build/.venv/bin/python build/compile.py <verb>` | `build/.venv/bin/python build/mitos.py <verb>` |
+  | Windows (PowerShell) | `build\.venv\Scripts\python.exe build\compile.py <verb>` | `build\.venv\Scripts\python.exe build\mitos.py <verb>` |
+
+  `build/mitos.py` owns `init`, `project`, `connect`, `connectors`, `peek`, `sync`, and `update`;
+  `build/compile.py` takes the rest.
+- **Bare `mitos` from anywhere:** add the repo root to your `PATH` (Linux/macOS/Windows), or on
+  Windows add `Set-Alias mitos <repo>\mitos.cmd` to your PowerShell `$PROFILE`, after which a bare
+  `mitos <verb>` works from any folder.
+
 ## Commands
 
 Deploy, drift detection, and how you reconcile every state are the heart of Mitos — the full,
@@ -552,16 +572,16 @@ reference:
 
 | Command | What it does |
 |---|---|
-| `compile [--target T]` | Validate the registry and render every machine's targets into `dist/`. |
-| `deploy --machine M [--dry-run] [--force] [--root DIR] [--lane L] [--prune] [--target T]` | Materialize a machine's files; capture drift to `inbox/`; report orphans. |
-| `diff --machine M [--root DIR] [--lane L] [--target T]` | Three-way drift report: registry vs. lockfile vs. disk. |
-| `adopt <path>` | Pull an in-place edit on a deployed file back into the registry. |
-| `harvest [--machine M] [--adopt-all]` | Digest of `harvest`-policy drift — proposals from self-improving tools. |
-| `review [--port N] [--no-open]` | The operator console (localhost; default port 8765). |
-| `graph [--project <slug>] [--query Q]` | Inspect/query a project's knowledge graph; omit `--project` to list every graph. Add `--complete-effort <id> [--evaluation-doc <doc-id>]` to propose marking an effort Done (creates an Inbox candidate only). `graph strip-retired --project <slug>` (or `--all`) proposes graphs without the predicates v0.1.9 retired. |
-| `mitos.py init` / `project add [--context]` / `connect` / `connectors` | Scaffold the overlay / create a project (Stage 1) / map its docs into the graph (Stage 3) / list the available connectors — the separate, optional entrypoint. |
-| `mitos.py sync --machine M [all\|pull [--no-deploy]\|push\|commit --message MSG\|refresh\|status [--json]\|init\|clone --hub URL] [--root DIR]` | Set up (`init`/`clone`) or run git-only overlay sync across your machines: pull → deploy → push (default). `pull --no-deploy` and `commit` are what the console's Pull and Commit run. |
-| `mitos.py update --machine M [--dry-run] [--json]` | Unattended core pull → overlay pull → deploy; never force, prune, or push. `--json` prints one `schema: 1` outcome (see [managing state](docs/managing-state.md#automating-an-update)). |
+| `./mitos compile [--target T]` | Validate the registry and render every machine's targets into `dist/`. |
+| `./mitos deploy --machine M [--dry-run] [--force] [--root DIR] [--lane L] [--prune] [--target T]` | Materialize a machine's files; capture drift to `inbox/`; report orphans. |
+| `./mitos diff --machine M [--root DIR] [--lane L] [--target T]` | Three-way drift report: registry vs. lockfile vs. disk. |
+| `./mitos adopt <path>` | Pull an in-place edit on a deployed file back into the registry. |
+| `./mitos harvest [--machine M] [--adopt-all]` | Digest of `harvest`-policy drift — proposals from self-improving tools. |
+| `./mitos review [--port N] [--no-open]` | The operator console (localhost; default port 8765). |
+| `./mitos graph [--project <slug>] [--query Q]` | Inspect/query a project's knowledge graph; omit `--project` to list every graph. Add `--complete-effort <id> [--evaluation-doc <doc-id>]` to propose marking an effort Done (creates an Inbox candidate only). `./mitos graph strip-retired --project <slug>` (or `--all`) proposes graphs without the predicates v0.1.9 retired. |
+| `./mitos init` / `./mitos project add <slug> [--context]` / `./mitos connect` / `./mitos connectors` | Scaffold the overlay / create a project (Stage 1) / map its docs into the graph (Stage 3) / list the available connectors — the separate, optional entrypoint. |
+| `./mitos sync --machine M [all\|pull [--no-deploy]\|push\|commit --message MSG\|refresh\|status [--json]\|init\|clone --hub URL] [--root DIR]` | Set up (`init`/`clone`) or run git-only overlay sync across your machines: pull → deploy → push (default). `pull --no-deploy` and `commit` are what the console's Pull and Commit run. |
+| `./mitos update --machine M [--dry-run] [--json]` | Unattended core pull → overlay pull → deploy; never force, prune, or push. `--json` prints one `schema: 1` outcome (see [managing state](docs/managing-state.md#automating-an-update)). |
 
 ## Documentation index
 
@@ -572,7 +592,7 @@ Explore our comprehensive guides to mastering Mitos:
 - 🧩 **[Console Components](docs/console-components.md)** — The shared components, design tokens and type roles behind the console's UI.
 - 🛠️ **[Target Setup Guides](docs/README.md)** — Detailed configuration and support for Claude Code, Claude Desktop, and Antigravity.
 - 🔌 **[Workspace Connectors](docs/connectors/README.md)** — Connecting your own MCP servers and indexing their documents.
-- 🤝 **[Overlay Synchronization](docs/lan-sync.md)** — How `mitos sync` keeps your fleet in step using Git.
+- 🤝 **[Overlay Synchronization](docs/lan-sync.md)** — How `./mitos sync` keeps your fleet in step using Git.
 
 ## Project layout
 
@@ -594,8 +614,9 @@ in a PR. See [`CONTRIBUTING.md`](CONTRIBUTING.md), and read the generated
 [`AGENTS.md`](AGENTS.md) for the builder context and invariants.
 
 ```bash
-python build/compile.py compile          # schema validation is the first test
-python build/tests/test_compiler.py      # the compiler suite
+./mitos compile                                       # schema validation is the first test
+build/.venv/bin/python build/tests/test_compiler.py   # the compiler suite (Linux / macOS)
+# Windows (PowerShell): build\.venv\Scripts\python.exe build\tests\test_compiler.py
 ```
 
 ## License

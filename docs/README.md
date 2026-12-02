@@ -14,7 +14,7 @@ Understand how Mitos models your registry, handles tool configurations, and mana
 - **[Personal context tree](context-tree.md)** — One context, every harness: deploying personal knowledge trees across workstations and harnesses.
 - **[Managing state & drift](managing-state.md)** — How `deploy`, `adopt`, and `harvest` work under the hood, and how to resolve drift and conflicts.
 - **[The tree-node header taxonomy](context-tree-structure.md)** — The reserved-section contract (`## Navigation`, `## Tools`, `## Skills`, connection sections) every deployed `AGENTS.md` follows, and the plan-time lint that enforces it.
-- **[Syncing across machines](lan-sync.md)** — Setting up `mitos sync` to carry your private context overlay across your fleet using git.
+- **[Syncing across machines](lan-sync.md)** — Setting up `./mitos sync` to carry your private context overlay across your fleet using git.
 
 ---
 
@@ -52,9 +52,9 @@ Take control of your registry and author your own skills and prompts:
 
 | Task | Command |
 |---|---|
-| **Validate Registry** | `python build/compile.py compile` |
-| **Preview Deployment** | `python build/compile.py deploy --machine <name> --dry-run` |
-| **Deploy to Tools** | `python build/compile.py deploy --machine <name>` |
-| **Inspect Changes / Drift** | `python build/compile.py diff --machine <name>` |
-| **Adopt In-Place Edit** | `python build/compile.py adopt <path-to-file>` |
-| **Launch Web Console** | `python build/compile.py review` |
+| **Validate Registry** | `./mitos compile` |
+| **Preview Deployment** | `./mitos deploy --machine <name> --dry-run` |
+| **Deploy to Tools** | `./mitos deploy --machine <name>` |
+| **Inspect Changes / Drift** | `./mitos diff --machine <name>` |
+| **Adopt In-Place Edit** | `./mitos adopt <path-to-file>` |
+| **Launch Web Console** | `./mitos review` |

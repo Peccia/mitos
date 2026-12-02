@@ -14,7 +14,7 @@ It merges what used to be two targets (`claude-ai` for skills + `claude-desktop`
 |---|---|---|
 | Skills | ✅ (manual upload) | Staged as `.zip` at `claude_skills_staging`; uploaded once at claude.ai → Customize > Skills; syncs to web + Desktop |
 | MCP — https servers | ✅ via UI | Add in Customize > Connectors (account-level, syncs everywhere). Not Mitos-deployed. |
-| MCP — LAN/HTTP servers | ⚠️ Desktop-only workaround | Connectors UI rejects non-https URLs — **do not use it**. Run `deploy --lane connections`; Mitos writes an `npx mcp-remote` bridge into `claude_desktop_config.json` directly. Restart Desktop and the connector appears automatically. **Requires Node.js/npx.** The HTTP server must be running before Desktop starts. |
+| MCP — LAN/HTTP servers | ⚠️ Desktop-only workaround | Connectors UI rejects non-https URLs — **do not use it**. Run `./mitos deploy --lane connections`; Mitos writes an `npx mcp-remote` bridge into `claude_desktop_config.json` directly. Restart Desktop and the connector appears automatically. **Requires Node.js/npx.** The HTTP server must be running before Desktop starts. |
 | Project custom instructions | ❌ UI-only | Account-side, no filesystem path |
 | Prompts | ❌ no native slot | Console Prompt Library = copy-paste |
 
@@ -43,7 +43,7 @@ Claude Desktop reads its MCP server configuration from a JSON file Mitos can wri
 > The Connectors UI (Desktop menu → Connectors → Add connectors) is for manually adding
 > *external* HTTPS servers — it cannot add a LAN/HTTP server (rejects non-https URLs) and
 > it has no knowledge of your `servers.yaml`. After running
-> `deploy --machine <name> --lane connections`, the server entry is written directly into
+> `./mitos deploy --machine <name> --lane connections`, the server entry is written directly into
 > `claude_desktop_config.json` and **appears automatically in the Connectors list after a
 > full Desktop restart** (Quit from the tray, then reopen). No UI steps are needed.
 

@@ -105,7 +105,7 @@ discovered and loaded by Antigravity for that project automatically.
 
 > **Migration note:** earlier Mitos versions deployed flat `{name}.md` files (frontmatter
 > stripped) plus `prompt-{name}.md` prompt files. After upgrading, those become **orphans**
-> on the next deploy — review the orphan list and remove them with `deploy --prune`.
+> on the next deploy — review the orphan list and remove them with `./mitos deploy --prune`.
 
 ---
 
@@ -113,6 +113,6 @@ discovered and loaded by Antigravity for that project automatically.
 
 - **Context (`protect` policy)**: Context files use the `protect` policy. If you or the IDE edit `AGENTS.md` in place, future deploys will block. Pull those changes back using:
   ```bash
-  python build/compile.py adopt /path/to/AGENTS.md
+  ./mitos adopt /path/to/AGENTS.md
   ```
 - **Skills (`harvest` policy)**: Skills are expected to adapt during use. If the IDE refines a skill on disk, Mitos will automatically snapshot the changes to your `inbox/` as proposals during the next deploy, then align the file back to the registry. You can accept these proposals in the Operator Console.

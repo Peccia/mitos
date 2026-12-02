@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import posixpath
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from agentic import selfdoc
@@ -351,3 +353,207 @@ def test_docs_links_and_anchors_resolve():
     assert "#repeat-1" not in joined
     assert "sub/" not in joined
     assert "#sub-heading" not in joined
+
+
+_HELP_FLAGS_CACHE: dict[str, set[str]] = {}
+_H2_RE = re.compile(r"^[ \t]{0,3}##[ \t]+(.+?)[ \t]*$")
+_INLINE_SPAN_RE = re.compile(r"``((?:[^`]|`(?!`))+)``|`([^`]+)`")
+_FLAG_RE = re.compile(r"(?<![a-z0-9-])--[a-z0-9-]+(?![a-z0-9-])")
+_SHIM_CMD_RE = re.compile(
+    r"(?:^|(?<=[\s(/,;]))(?:\./|\.\\)mitos\s+([^\s;|&,)]+)(.*?)(?=(?:\s*(?:&&|\|\||;)|\s+(?:\./|\.\\)mitos\b|$))"
+)
+_SUB_ACTIONS = {
+    "project": {"add"},
+    "graph": {"strip-retired"},
+    "sync": {"all", "pull", "push", "commit", "refresh", "init", "clone", "status"},
+}
+
+
+def _cli_verbs() -> dict[str, str]:
+    compile_src = (REPO_ROOT / "build" / "compile.py").read_text(encoding="utf-8")
+    compile_verbs = sorted(set(re.findall(r'sub\.add_parser\(\s*"([a-z-]+)"', compile_src)))
+    verbs = {v: "compile.py" for v in compile_verbs}
+    for v in _interactive_verbs("mitos"):
+        verbs[v] = "mitos.py"
+    return verbs
+
+
+def _help_flags(verb: str) -> set[str]:
+    if verb not in _HELP_FLAGS_CACHE:
+        script = _cli_verbs()[verb]
+        proc = subprocess.run(
+            [sys.executable, f"build/{script}", verb, "--help"],
+            cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
+        )
+        assert proc.returncode == 0, f"{script} {verb} --help failed: {proc.stderr}"
+        _HELP_FLAGS_CACHE[verb] = set(_FLAG_RE.findall(proc.stdout))
+    return _HELP_FLAGS_CACHE[verb]
+
+
+def _is_verb_arg(verb: str, tok: str) -> bool:
+    if tok.startswith(("-", "<", "[", "/", "~", ".", "…")):
+        return True
+    return tok in _SUB_ACTIONS.get(verb, ())
+
+
+def _command_findings(rel: str, text: str, verbs: dict[str, str], flags_of) -> list[str]:
+    findings: list[str] = []
+    verbs_alt = "|".join(re.escape(v) for v in sorted(verbs))
+    py_script_re = re.compile(r"\bpython3?\s+build[/\\](?:compile|mitos)\.py\b")
+    venv_script_re = re.compile(
+        r"\.venv[/\\](?:bin|Scripts)[/\\]python(?:\.exe)?\s+build[/\\](?:compile|mitos)\.py\b")
+    bare_script_re = re.compile(rf"\b(?:compile|mitos)\.py\s+(?:{verbs_alt})\b")
+    bare_mitos_re = re.compile(rf"(?<![./\\\w-])mitos\s+(?:{verbs_alt})\b")
+
+    def check_item(lineno: int, s: str, in_running_mitos: bool) -> None:
+        if not s:
+            return
+        if not in_running_mitos:
+            if py_script_re.search(s):
+                findings.append(f"{rel}:{lineno}: python script form: {s}")
+            elif venv_script_re.search(s):
+                findings.append(f"{rel}:{lineno}: venv script form: {s}")
+            elif bare_script_re.search(s):
+                findings.append(f"{rel}:{lineno}: bare script form: {s}")
+            elif bare_mitos_re.search(s):
+                findings.append(f"{rel}:{lineno}: bare mitos form: {s}")
+            else:
+                tokens = s.split()
+                if len(tokens) >= 2 and tokens[0] in verbs and _is_verb_arg(tokens[0], tokens[1]):
+                    findings.append(f"{rel}:{lineno}: unprefixed verb command: {s}")
+
+        for m in _SHIM_CMD_RE.finditer(s):
+            verb = m.group(1)
+            rest = m.group(2)
+            if verb.startswith("<") and verb.endswith(">"):
+                continue
+            if verb not in verbs:
+                findings.append(f"{rel}:{lineno}: unknown CLI verb {verb!r} in: {s}")
+                continue
+            allowed = flags_of(verb)
+            for flag in _FLAG_RE.findall(rest):
+                if flag not in allowed:
+                    findings.append(f"{rel}:{lineno}: unknown flag {flag} for {verb!r} in: {s}")
+
+    in_fence: tuple[str, int] | None = None
+    in_running_mitos = False
+    has_running_mitos = False
+    running_mitos_lines: list[str] = []
+    chunk: list[tuple[int, str]] = []
+    chunk_rm = False
+
+    def flush_chunk() -> None:
+        if not chunk:
+            return
+        start_line = chunk[0][0]
+        joined_chunk = "\n".join(ln for _, ln in chunk)
+        for m in _INLINE_SPAN_RE.finditer(joined_chunk):
+            raw_span = m.group(1) if m.group(1) is not None else m.group(2)
+            norm_span = " ".join(raw_span.split())
+            lineno = start_line + joined_chunk.count("\n", 0, m.start())
+            check_item(lineno, norm_span, chunk_rm)
+        chunk.clear()
+
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if in_fence is None:
+            fm = _FENCE_RE.match(line)
+            if fm:
+                flush_chunk()
+                marker = fm.group(1)
+                in_fence = (marker[0], len(marker))
+                if in_running_mitos:
+                    running_mitos_lines.append(line)
+                continue
+            if rel == "README.md":
+                hm = _H2_RE.match(line)
+                if hm:
+                    flush_chunk()
+                    in_running_mitos = hm.group(1).strip() == "Running Mitos"
+                    if in_running_mitos:
+                        has_running_mitos = True
+            if in_running_mitos:
+                running_mitos_lines.append(line)
+            if not chunk:
+                chunk_rm = in_running_mitos
+            chunk.append((lineno, line))
+        else:
+            if in_running_mitos:
+                running_mitos_lines.append(line)
+            fm = _FENCE_RE.match(line)
+            if fm and fm.group(1)[0] == in_fence[0] and len(fm.group(1)) >= in_fence[1] and not fm.group(2).strip():
+                in_fence = None
+                continue
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#"):
+                cleaned = re.sub(r"\s+#.*$", "", stripped).strip()
+                check_item(lineno, cleaned, in_running_mitos)
+            elif stripped.startswith("#"):
+                # Still catch commented-out python/venv script commands like `# or: python build/compile.py ...`
+                if not in_running_mitos and (py_script_re.search(stripped) or venv_script_re.search(stripped)):
+                    findings.append(f"{rel}:{lineno}: script form in comment: {stripped}")
+    flush_chunk()
+
+    if rel == "README.md":
+        if not has_running_mitos:
+            findings.append("README.md: missing `## Running Mitos` section")
+        else:
+            rm_text = "\n".join(running_mitos_lines)
+            for required in (
+                "./mitos",
+                r".\mitos",
+                "build/.venv/bin/python build/compile.py",
+                "build/.venv/bin/python build/mitos.py",
+                r"build\.venv\Scripts\python.exe build\compile.py",
+                r"build\.venv\Scripts\python.exe build\mitos.py",
+                "PATH",
+                "Set-Alias mitos",
+            ):
+                if required not in rm_text:
+                    findings.append(f"README.md: `## Running Mitos` missing {required!r}")
+
+    return findings
+
+
+def test_docs_commands_use_the_shim_and_flags_the_cli_has():
+    """T-2 / FR-5, FR-6, FR-7: covered docs write Mitos verbs via the shim, every flag exists in
+    that verb's --help, and README's Running Mitos lists every way to run Mitos."""
+    verbs = _cli_verbs()
+    offenders: list[str] = []
+    for page in _covered_pages():
+        rel = page.relative_to(REPO_ROOT).as_posix()
+        offenders.extend(_command_findings(rel, page.read_text(encoding="utf-8"), verbs, _help_flags))
+    assert not offenders, f"doc command findings ({len(offenders)}):\n" + "\n".join(offenders)
+
+    # the rules bite: synthetic pages must trip every rule and accept every clean form
+    bad = "\n".join([
+        "Run `python build/compile.py compile`.",
+        "Run `python3 build/mitos.py init`.",
+        r"Run `build\.venv\Scripts\python.exe build\mitos.py sync`.",
+        "Run `mitos sync --machine m`.",
+        "Run `adopt <path>`.",
+        "Run `deploy --force`.",
+        "```bash",
+        "deploy --machine m",
+        "```",
+        "Wrapped `python build/compile.py",
+        "graph --project acme`.",
+        "Run `./mitos frobnicate`.",
+        "Run `./mitos deploy --nope`.",
+        "Run `./mitos compile --prune`.",
+        "Run `./mitos deploy --dry`.",
+    ])
+    bad_findings = _command_findings("synth.md", bad, verbs, _help_flags)
+    assert len(bad_findings) == 12, f"expected 12 findings, got {len(bad_findings)}:\n" + "\n".join(bad_findings)
+
+    clean = "\n".join([
+        "Run `./mitos deploy --machine m --dry-run`.",
+        r"Run `.\mitos init`.",
+        "```",
+        "│  deploy --machine <name>",
+        "```",
+        "Open `review` to inspect candidates.",
+    ])
+    clean_findings = _command_findings("synth.md", clean, verbs, _help_flags)
+    assert not clean_findings, f"clean synthetic page produced findings: {clean_findings}"
+    assert _command_findings("README.md", "# Mitos\n", verbs, _help_flags)
+    assert _command_findings("README.md", "## Running Mitos\n./mitos\n", verbs, _help_flags)

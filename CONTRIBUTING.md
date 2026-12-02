@@ -34,7 +34,7 @@ test runner has no verb, so run it with the interpreter path as shown below.
    ```
 
    The `upstream` remote lets you pull the latest official changes — and the compiler self-check
-   (run by `mitos.py init`/`sync`) compares your `build/` against `upstream/main`, so you are told
+   (run by `./mitos init`/`./mitos sync`) compares your `build/` against `upstream/main`, so you are told
    when the compiler falls behind. Keep your fork's `main` in step with `upstream/main`.
 
 2. Create the virtualenv and install dependencies:

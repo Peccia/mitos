@@ -200,7 +200,7 @@ agents:
 When an agent is removed or deselected, its deployed file on the host machine becomes an orphan. To clean up deselected or deleted agents from the target host, run deploy with `--prune`:
 
 ```bash
-python build/compile.py deploy --machine <machine-name> --prune
+./mitos deploy --machine <machine-name> --prune
 ```
 
 
@@ -208,7 +208,7 @@ python build/compile.py deploy --machine <machine-name> --prune
 
 ## Retired prompt fields
 
-Earlier releases deployed prompts to Claude Code as slash commands. That is gone: a `targets:` key in a prompt's frontmatter and a `prompts:` list in a project manifest are retired. `compile` still passes — it reports each one as retired and ignores it. Delete them, and run `deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
+Earlier releases deployed prompts to Claude Code as slash commands. That is gone: a `targets:` key in a prompt's frontmatter and a `prompts:` list in a project manifest are retired. `compile` still passes — it reports each one as retired and ignores it. Delete them, and run `./mitos deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
 
 ---
 
@@ -216,5 +216,5 @@ Earlier releases deployed prompts to Claude Code as slash commands. That is gone
 
 1. **Write the asset**: Create the skill folder or prompt file in `registry/local/`.
 2. **Bind to a project** (project-scoped skills only): Edit the target project's manifest under `registry/local/projects/<slug>.yaml`.
-3. **Validate**: Run `python build/compile.py compile` to run schema checks.
-4. **Use or deploy**: A prompt is ready as soon as it compiles — open it in the Prompts view (`python build/compile.py review`). A skill or agent is materialized into your project checkouts or global config directories with `python build/compile.py deploy --machine <name>`.
+3. **Validate**: Run `./mitos compile` to run schema checks.
+4. **Use or deploy**: A prompt is ready as soon as it compiles — open it in the Prompts view (`./mitos review`). A skill or agent is materialized into your project checkouts or global config directories with `./mitos deploy --machine <name>`.

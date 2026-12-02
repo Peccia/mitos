@@ -38,9 +38,9 @@ servers:
 
 ## 🔌 Configuring Stage 3 Document Enumeration (`graph_enum`)
 
-If your MCP server is a document store and you want to use it with the `mitos connect` CLI to populate your project knowledge graphs, you must teach Mitos how to list its documents by adding a **`graph_enum`** block.
+If your MCP server is a document store and you want to use it with the `./mitos connect` CLI to populate your project knowledge graphs, you must teach Mitos how to list its documents by adding a **`graph_enum`** block.
 
-The generic `mcp` connector uses this configuration to call the server's listing tool over its `url` and maps the results into the unified graph schema. If the server's definition names `headers` with a secret (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`), `mitos connect` sends them, resolved from the machine's `.local/<server>.env`; a missing secret stops the command with an error that names the server and the secret, and a server answering HTTP 400 or more stops it with the status. The secret is never printed and never written to the inbox candidate or the staging file. A server that holds its own credentials (or none) needs no `headers`.
+The generic `mcp` connector uses this configuration to call the server's listing tool over its `url` and maps the results into the unified graph schema. If the server's definition names `headers` with a secret (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`), `./mitos connect` sends them, resolved from the machine's `.local/<server>.env`; a missing secret stops the command with an error that names the server and the secret, and a server answering HTTP 400 or more stops it with the status. The secret is never printed and never written to the inbox candidate or the staging file. A server that holds its own credentials (or none) needs no `headers`.
 
 ### JSON-Based Mapping Example
 If your server's listing tool returns structured JSON objects:
@@ -102,17 +102,17 @@ If your document store contains hundreds of files, you should configure paginati
 ## 🔄 Applying and Deploying
 
 Once your custom server is registered in `registry/local/connections/servers.yaml`:
-1. Run `python build/compile.py compile` to validate your YAML schema.
+1. Run `./mitos compile` to validate your YAML schema.
 2. **Wire it into your harnesses** by naming it in the machine profile's `document_store:` (`registry/local/machines/<machine-name>.yaml`):
    ```yaml
    document_store: notion-mcp      # or a list: [notion-mcp, other-server]
    ```
    Then deploy the connections lane:
    ```bash
-   python build/compile.py deploy --machine <machine-name> --lane connections
+   ./mitos deploy --machine <machine-name> --lane connections
    ```
    This surgically merges the server into Claude Code (`~/.claude.json`, once for the whole machine), Claude Desktop (`claude_desktop_config.json`) and Antigravity (`mcp_config.json`, plus its `config.json` tool grants) without touching entries you added by hand. Restart open sessions afterwards.
-3. **Separately, to map its documents**, bind the server to a project manifest (`registry/local/projects/<slug>.yaml`) — that is what `mitos connect` reads:
+3. **Separately, to map its documents**, bind the server to a project manifest (`registry/local/projects/<slug>.yaml`) — that is what `./mitos connect` reads:
    ```yaml
    document_store: notion-mcp
    ```
