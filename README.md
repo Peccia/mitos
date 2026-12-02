@@ -570,7 +570,7 @@ Explore our comprehensive guides to mastering Mitos:
 - 🔄 **[Managing State & Drift](docs/managing-state.md)** — Understanding deploy, adopt, harvest, and conflict resolution.
 - 💻 **[Operator Console](docs/operator-console.md)** — How to use the local `review` web UI to manage your registry.
 - 🧩 **[Console Components](docs/console-components.md)** — The shared components, design tokens and type roles behind the console's UI.
-- 🛠️ **[Target Setup Guides](docs/README.md#tool--target-setup)** — Detailed configuration and support for Claude Code, Claude Desktop, and Antigravity.
+- 🛠️ **[Target Setup Guides](docs/README.md)** — Detailed configuration and support for Claude Code, Claude Desktop, and Antigravity.
 - 🔌 **[Workspace Connectors](docs/connectors/README.md)** — Connecting your own MCP servers and indexing their documents.
 - 🤝 **[Overlay Synchronization](docs/lan-sync.md)** — How `mitos sync` keeps your fleet in step using Git.
 

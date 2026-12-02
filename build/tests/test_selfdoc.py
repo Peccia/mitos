@@ -5,6 +5,7 @@ early-warning copy: a test run alone (without a compile) still says so.
 """
 from __future__ import annotations
 
+import posixpath
 import re
 from pathlib import Path
 
@@ -166,3 +167,187 @@ def test_docs_describe_no_retired_behaviour():
         "an Inbox-only claim", "a stage chip or Stage field", "an assistant or repo context binding",
         "a stage line in a manifest example", "a console that never commits",
         "Apply and Cancel at the top of an editor"}
+
+
+_DIR = object()
+_FENCE_RE = re.compile(r"^[ \t]*(?:>[ \t]*)?(`{3,}|~{3,})(.*)$")
+_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*)$")
+_MD_LINK_RE = re.compile(r"\[(?:[^\[\]]|\[[^\]]*\])*\]\(([^)\n]+)\)")
+_HTML_REF_RE = re.compile(r"""\b(?:src|href)\s*=\s*["']([^"']+)["']""", re.I)
+_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_INLINE_CODE_RE = re.compile(r"``(?:[^`]|`(?!`))*``|`[^`]*`")
+
+
+def _covered_pages() -> list[Path]:
+    return [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "CONTRIBUTING.md",
+        REPO_ROOT / "registry" / "README.md",
+        *sorted((REPO_ROOT / "docs").rglob("*.md")),
+    ]
+
+
+def _non_fenced_lines(text: str):
+    in_fence: tuple[str, int] | None = None
+    for lineno, line in enumerate(text.splitlines(), 1):
+        m = _FENCE_RE.match(line)
+        if m:
+            marker, rest = m.group(1), m.group(2)
+            ch, length = marker[0], len(marker)
+            if in_fence is None:
+                in_fence = (ch, length)
+                continue
+            if ch == in_fence[0] and length >= in_fence[1] and not rest.strip():
+                in_fence = None
+                continue
+        if in_fence is None:
+            yield lineno, line
+
+
+def _heading_slugs(text: str) -> set[str]:
+    slugs: set[str] = set()
+    counts: dict[str, int] = {}
+    for _lineno, line in _non_fenced_lines(text):
+        m = _HEADING_RE.match(line)
+        if not m:
+            continue
+        raw = re.sub(r"[ \t]+#+$", "", m.group(1)).strip()
+        s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", raw)
+        parts = re.split(r"(`[^`]*`)", s)
+        s = "".join(
+            p[1:-1] if len(p) >= 2 and p.startswith("`") and p.endswith("`")
+            else re.sub(r"<[^>]+>", "", p)
+            for p in parts
+        )
+        s = s.replace("*", "").lower()
+        s = re.sub(r"[^\w -]", "", s)
+        s = s.replace(" ", "-")
+        n = counts.get(s, 0)
+        slug = s if n == 0 else f"{s}-{n}"
+        counts[s] = n + 1
+        slugs.add(slug)
+    return slugs
+
+
+def _link_findings(page: Path, text: str, read) -> list[str]:
+    findings: list[str] = []
+    own_slugs: set[str] | None = None
+    slug_cache: dict[Path, set[str]] = {}
+
+    def slugs_for(target_path: Path, body: str) -> set[str]:
+        if target_path not in slug_cache:
+            slug_cache[target_path] = _heading_slugs(body)
+        return slug_cache[target_path]
+
+    for lineno, line in _non_fenced_lines(text):
+        cleaned = _INLINE_CODE_RE.sub("CODE", line)
+        targets: list[str] = []
+        for m in _MD_LINK_RE.finditer(cleaned):
+            raw = m.group(1).strip()
+            if raw.startswith("<") and ">" in raw:
+                targets.append(raw[1:raw.index(">")])
+            elif raw:
+                targets.append(raw.split()[0])
+        for m in _HTML_REF_RE.finditer(cleaned):
+            raw = m.group(1).strip()
+            if raw:
+                targets.append(raw)
+
+        for target in targets:
+            if _SCHEME_RE.match(target):
+                continue
+            path_part, has_anchor, anchor = target.partition("#")
+            path_part = path_part.split("?", 1)[0]
+            if not path_part:
+                if has_anchor:
+                    if own_slugs is None:
+                        own_slugs = _heading_slugs(text)
+                    if anchor not in own_slugs:
+                        findings.append(
+                            f"{page.as_posix()}:{lineno}: missing same-page anchor #{anchor}")
+                continue
+
+            norm = posixpath.normpath(posixpath.join(page.parent.as_posix(), path_part))
+            target_path = Path(norm)
+            loaded = read(target_path)
+            if loaded is None:
+                findings.append(f"{page.as_posix()}:{lineno}: missing target {target}")
+            elif loaded is _DIR:
+                if has_anchor:
+                    readme_path = target_path / "README.md"
+                    readme = read(readme_path)
+                    if not isinstance(readme, str):
+                        findings.append(
+                            f"{page.as_posix()}:{lineno}: anchored directory link has no README.md: {target}")
+                    elif anchor not in slugs_for(readme_path, readme):
+                        findings.append(
+                            f"{page.as_posix()}:{lineno}: missing anchor #{anchor} in {readme_path.as_posix()}")
+            elif has_anchor:
+                if anchor not in slugs_for(target_path, loaded):
+                    findings.append(
+                        f"{page.as_posix()}:{lineno}: missing anchor #{anchor} in {target_path.as_posix()}")
+    return findings
+
+
+def test_docs_links_and_anchors_resolve():
+    """T-3 / FR-8: every relative link and heading anchor in the covered docs resolves."""
+    repo_resolved = REPO_ROOT.resolve()
+
+    def read_repo(path: Path):
+        if path.is_absolute():
+            return None
+        full = (REPO_ROOT / path).resolve()
+        if not full.is_relative_to(repo_resolved):
+            return None
+        if full.is_dir():
+            return _DIR
+        if full.is_file():
+            try:
+                return full.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                return ""
+        return None
+
+    offenders: list[str] = []
+    for page in _covered_pages():
+        rel = page.relative_to(REPO_ROOT)
+        offenders.extend(_link_findings(rel, page.read_text(encoding="utf-8"), read_repo))
+    assert not offenders, "broken doc links/anchors:\n" + "\n".join(offenders)
+
+    # the rules bite: synthetic pages must catch every bad link shape and accept every valid one
+    synth_files: dict[str, object] = {
+        "index.md": "\n".join([
+            "# Top",
+            "## 💡 1. Authoring Skills",
+            "## Repeat",
+            "## Repeat",
+            "Good emoji: [ok](#-1-authoring-skills)",
+            "Good repeat: [ok](#repeat-1)",
+            "Good dir: [dir](sub/)",
+            "Good anchored dir: [dir-head](sub/#sub-heading)",
+            "Bad file: [missing](nope.md)",
+            "Bad same anchor: [bad](#no-such-heading)",
+            "Bad cross anchor: [bad](other.md#no-such-heading)",
+            'Bad HTML src: <img src="missing.png">',
+            "Bad repeat-2: [bad](#repeat-2)",
+        ]),
+        "other.md": "# Other\n",
+        "sub": _DIR,
+        "sub/README.md": "# Sub\n## Sub Heading\n",
+    }
+
+    def read_synth(path: Path):
+        return synth_files.get(path.as_posix())
+
+    synth_findings = _link_findings(Path("index.md"), str(synth_files["index.md"]), read_synth)
+    assert len(synth_findings) == 5, f"expected 5 findings, got {synth_findings}"
+    joined = "\n".join(synth_findings)
+    assert "nope.md" in joined
+    assert "#no-such-heading" in joined
+    assert "other.md" in joined
+    assert "missing.png" in joined
+    assert "#repeat-2" in joined
+    assert "-1-authoring-skills" not in joined
+    assert "#repeat-1" not in joined
+    assert "sub/" not in joined
+    assert "#sub-heading" not in joined

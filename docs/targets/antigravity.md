@@ -4,9 +4,8 @@ Antigravity is a **`coding`** harness (`role: coding` in `targets/antigravity.ya
 addressed to the `coding` role are the ones it reads.
 
 This guide describes how to configure and deploy Mitos registry assets for **Antigravity**,
-the agentic IDE + CLI (`target: antigravity`) — the successor to Gemini CLI, which retires
-2026-06-18. One target key covers both the Antigravity IDE and Antigravity CLI; there is no
-separate `gemini` target.
+the agentic IDE + CLI (`target: antigravity`). One target key covers both the Antigravity IDE
+and Antigravity CLI.
 
 Mitos deploys Antigravity's MCP wiring and custom skills directly to the paths the IDE/CLI
 reads. Antigravity takes its context from the `AGENTS.md` files other targets write (below).
@@ -27,18 +26,11 @@ Claude Code consumes), so Mitos treats it like the other harnesses — one skill
 | **Tool Permissions** | ⚠️ Unverified | `config.json` merge of `mcp(<entry>/<tool>)` grants for every wired server — see the caveat below |
 
 > **Permissions file caveat (2026-07-08):** the `config.json` / `userSettings.globalPermissionGrants.allow`
-> structure this target emits does not match any documented Gemini CLI or Antigravity CLI schema
-> found during research — real Gemini CLI permission keys are `tools.allowed` /
-> `mcpServers.<name>.trust` inside `settings.json`, not a separate `config.json`. This block
-> predates the antigravity rename and hasn't been re-verified against a real installed
+> structure this target emits does not match any documented Antigravity CLI schema
+> found during research and hasn't been re-verified against a real installed
 > `config.json`/`settings.json`. Treat `mcp_config.json` as solid; treat the permissions merge as
 > unconfirmed until checked against your actual Antigravity CLI install (`agy config --edit` or
 > equivalent).
->
-> **Gemini CLI retires 2026-06-18.** Antigravity CLI can import an existing `~/.gemini/` setup
-> (`agy plugin import gemini`) — MCP servers, allowlists, keybindings, theme — into its own
-> `~/.gemini/antigravity-cli/settings.json`, a different file/format than what this target emits
-> today. That migration is tracked separately.
 
 ---
 
@@ -62,7 +54,7 @@ paths:
   # The base directory where your codebase checkouts reside
   projects_root: "~/Projects"
 
-  # MCP connections + tool permissions — shared with classic Gemini CLI until it retires
+  # MCP connections + tool permissions
   antigravity_config: "~/.gemini/config"
 ```
 
