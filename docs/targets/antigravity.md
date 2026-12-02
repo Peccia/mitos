@@ -43,7 +43,7 @@ Add the following to your machine profile (`registry/local/machines/<name>.yaml`
 ```yaml
 targets:
   - antigravity
-  # - context-tree    # optional: include if mounting a context tree (context_tree: in project manifests)
+  # - context-tree    # optional: for a machine-wide tree (paths.context_root); a project's context_tree: mount works without it
 
 paths:
   # Antigravity's GLOBAL skills directory (all workspaces) — per the official

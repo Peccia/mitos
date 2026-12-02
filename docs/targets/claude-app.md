@@ -37,7 +37,7 @@ Claude Desktop reads its MCP server configuration from a JSON file Mitos can wri
 > explicit machine `home`) but does **not** expand environment variables — a literal
 > `%APPDATA%` would create a bogus folder by that name.
 
-**This is a connections concern, not a prompts concern** — it wires MCP servers into Desktop exactly as `connections/servers.yaml` wires them into any other target. The MCP half of `targets/claude-app.yaml` lives on the `--lane connections` deploy lane (the skills half is on `--lane content`).
+**This is a connections concern, not a prompts concern** — it wires MCP servers into Desktop exactly as `registry/local/connections/servers.yaml` wires them into any other target. The MCP half of `targets/claude-app.yaml` lives on the `--lane connections` deploy lane (the skills half is on `--lane content`).
 
 > **Do not use "Add custom connector" in the Desktop UI for Mitos-managed servers.**
 > The Connectors UI (Desktop menu → Connectors → Add connectors) is for manually adding
@@ -177,4 +177,3 @@ paths:
 two files. Claude Desktop stores its own preferences in this *same* file, so a whole-file write
 would erase them; owning just the wired entries splices the bridges in and leaves every sibling
 key and every server you added by hand intact.
-on the next deploy (the registry wins).

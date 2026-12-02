@@ -28,20 +28,20 @@ A skill's `scope:` frontmatter key picks which one Mitos deploys to (mirrors the
   `claude_code_skills` path (`~/.claude/skills/`) — every project on that machine sees it,
   no manifest binding needed.
 - **`scope: project`**: deploys ONLY to the projects that name this skill in their manifest's
-  `skills:` list (`registry/projects/<slug>.yaml`), at `<project-root>/.claude/skills/`. Never
+  `skills:` list (`registry/local/projects/<slug>.yaml`), at `<project-root>/.claude/skills/`. Never
   appears in the personal directory.
 
 `claude-app` has no project-scoped skill surface at all — it ignores `scope`
 entirely and always stages globally.
 
 Set/edit `scope` via the Operator Console's Skills view (select the skill, then the **Scope** select in the properties column) or directly in the skill's `SKILL.md` frontmatter. Which *projects* bind a
-`scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
+`scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/local/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
 
 
 ## MCP servers — `~/.claude.json`
 
 Every server a machine names in its `document_store:` (and defines in
-`connections/servers.yaml`) is wired into Claude Code **once for the whole machine**, so every
+`registry/local/connections/servers.yaml`) is wired into Claude Code **once for the whole machine**, so every
 project opened there lists it and no checkout gains an `.mcp.json`. Mitos merges the entries into
 Claude Code's user-scope config, `~/.claude.json`, owning only `mcpServers.<entry>` for each wired
 server (the entry name is the server's `alias`, else its key); Claude Code's own state in that file

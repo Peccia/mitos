@@ -64,12 +64,13 @@ test runner has no verb, so run it with the interpreter path as shown below.
 
 4. Initialize your personal overlay: `./mitos init`.
 
-5. **Set up Mitos as a self-managed project on your machine.** Add a machine profile under
-   `registry/local/machines/` whose `projects_root` is the parent of your `Mitos/` folder, and
-   point the `mitos` project's `local_path` for that machine at your `Mitos/mitos` checkout.
-   Compiling writes Mitos's own `AGENTS.md` at the registry root, and deploying that machine writes
-   the pointer `CLAUDE.md` beside it and keeps the repo in your project tree like any other — see
-   [Make it yours](README.md#make-it-yours) for the machine-profile walkthrough.
+5. **Set up Mitos as a self-managed project on your machine.** Copy `registry/projects/mitos.yaml`
+   to `registry/local/projects/mitos.yaml` (the same `slug: mitos` replaces the core manifest by
+   last-layer-wins), and add your machine under its `local_path:` as `Mitos/mitos` (with a machine
+   profile under `registry/local/machines/` whose `projects_root` is the parent of your `Mitos/`
+   folder). Compiling writes Mitos's own `AGENTS.md` at the registry root, and deploying that
+   machine writes the pointer `CLAUDE.md` beside it and keeps the repo in your project tree like
+   any other — see [Make it yours](README.md#make-it-yours) for the machine-profile walkthrough.
 
 Working on a connector backend? Install its optional deps too — `requests` for the `mcp`
 connector (see `pyproject.toml` `[connectors]`). The `local` and `mock` connectors need nothing.

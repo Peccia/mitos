@@ -13,11 +13,12 @@ three days later they disagree.
 Mitos keeps one copy and compiles it into all of them.
 
 * **Write it once.** Your skills, prompt playbooks, project background and personal details live
-  as plain Markdown and YAML under `registry/`.
+  as plain Markdown and YAML under `registry/local/`, your private overlay; Mitos's own defaults
+  stay in `registry/`.
 * **Every harness gets it.** One `deploy` writes the native format each tool expects — Claude
   Code, Antigravity (IDE & CLI), and the Claude app (web + Desktop) — on every machine you own.
 * **Edits find their way home.** When you or a tool improves a deployed file in place, Mitos
-  notices, captures the change into a review queue (`inbox/`), and folds it back into the
+  notices, captures the change into a review queue (`registry/local/inbox/`), and folds it back into the
   registry once you accept it. Nothing is silently overwritten and nothing is silently kept.
 * **Your documents, indexed.** Point Mitos at a project's folder in your document store (any MCP
   server — the standard way a tool reaches an outside service) and it builds a map of
@@ -27,7 +28,7 @@ The registry is your **single source of truth**: the accumulated, compounding as
 
 ```mermaid
 flowchart TB
-    subgraph MOAT["🧵 Your knowledge — single source of truth (registry/)"]
+    subgraph MOAT["🧵 Your knowledge — single source of truth (registry/local/ over registry/ core)"]
         direction LR
         SKILLS["Skills"]
         PROMPTS["Personas / Prompts"]
@@ -61,7 +62,7 @@ Mitos ships a **generic public core** — the engine, a neutral default identity
 
 ```mermaid
 flowchart LR
-    CORE["Public core — git-tracked<br/>generic defaults + templates"] --> LOAD["Loader"]
+    CORE["registry/ — public core, git-tracked<br/>generic defaults + templates"] --> LOAD["Loader"]
     LOCAL["registry/local/ — gitignored<br/>your identity, projects, graph, machines, secrets"] --> LOAD
     LOAD -->|"last-layer-wins:<br/>local replaces, adds, core remains"| MERGED["Merged registry"] --> COMPILE["Compiler"]
 ```
@@ -162,7 +163,8 @@ materializes.
 
 The harness question is a multi-select: each target has its own deploy paths, so any non-empty
 subset is a legal machine (Antigravity alone, Claude Desktop alone, all three). The `paths:`
-block is derived from whatever you pick. Two combinations ship as copyable templates:
+block is derived from whatever you pick. Two combinations ship as copyable templates — copy one
+into `registry/local/machines/` and rename it:
 [`example-workstation.yaml`](machines/example-workstation.yaml) (`[claude-code]`) and
 [`example-windows-secondary.yaml`](machines/example-windows-secondary.yaml) (all three).
 
@@ -223,18 +225,18 @@ Similarly, the shipped `example-project` is a sample project manifest (`example:
 
 | Term | What it is |
 |---|---|
-| **registry/** | Your single source of truth. Where you author everything: identity (`identity/`), context (`context/`), skills (`skills/`), harness-agnostic prompts (`prompts/`), the knowledge graph (`graph/`), and project manifests (`projects/`). |
-| **Prompt** | A reusable text asset in `registry/prompts/<name>.md` with no targets and no deployment. It exists to be used from the **Prompt Library** tab of the console (copy it, fill its placeholders, paste it into a chat or harness). A skill is the deployable counterpart. |
-| **Skill resources** | A skill's supporting files — `registry/skills/<name>/examples/` (expected-output samples) and `.../scripts/` (executables Claude can run) — auto-discovered, deployed alongside `SKILL.md`, and bundled into claude.ai zips. Each file adopts/harvests back to its own path, never `SKILL.md`. |
-| **registry/local/** | Your gitignored overlay — private identity, projects, graph, machines, and connections that override the public core. Field-by-field reference: [`registry/README.md`](registry/README.md). |
-| **connections/** | MCP server definitions + env templates. Wiring, not content — it deploys on its own `--lane connections`. |
-| **target** | An adapter (`targets/<tool>.yaml`): how one tool consumes the registry — what to emit and where. |
-| **machine** | A host (`machines/<name>.yaml`): which targets land there, and the path keys telling each target where to write. One machine can carry any mix of the coding harnesses. |
+| **registry/** | The public core Mitos ships — generic defaults, examples, and templates. You don't edit it; put your own files in `registry/local/`. |
+| **Prompt** | A reusable text asset in `registry/local/prompts/<name>.md` with no targets and no deployment. It exists to be used from the **Prompt Library** tab of the console (copy it, fill its placeholders, paste it into a chat or harness). A skill is the deployable counterpart. |
+| **Skill resources** | A skill's supporting files — `registry/local/skills/<name>/examples/` (expected-output samples) and `.../scripts/` (executables Claude can run) — auto-discovered, deployed alongside `SKILL.md`, and bundled into claude.ai zips. Each file adopts/harvests back to its own path, never `SKILL.md`. |
+| **registry/local/** | Your gitignored overlay — the place for your own identity, context, skills, agents, prompts, projects, graph, machines, and server definitions, loaded on top of the public core. Field-by-field reference: [`registry/README.md`](registry/README.md). |
+| **connections/** | Core ships the example (`connections/servers.example.yaml`) and env templates; your own server definitions live in `registry/local/connections/servers.yaml`. Wiring, not content — it deploys on its own `--lane connections`. |
+| **target** | An adapter: how one tool consumes the registry — what to emit and where. Core ships adapters under `targets/`, and your own live at `registry/local/targets/<name>.yaml`. |
+| **machine** | A host profile: which targets land there, and the path keys telling each target where to write. `machines/` holds the shipped `example-*` templates; yours live at `registry/local/machines/<name>.yaml`. One machine can carry any mix of the coding harnesses. |
 | **drift policy** | Per-file rule for edits to deployed copies: `protect` (deploy blocks to prevent overwriting), `harvest` (captured into `inbox/` as a review proposal), or `generated` (regenerated each deploy from the graph). Full mechanics: [managing-state.md](docs/managing-state.md). |
-| **inbox/** | The human review queue. Proposals from self-improving tools land here as candidates; **only you** approve and merge them via the operator console. |
-| **Project tree** | The `context-tree` target's output, mounted at a machine's `context_root` or inside one project by its `context_tree:` — the roster `Projects/AGENTS.md` and one `Projects/<Name>/` node per project. Prose is `drift_policy: protect`, so edits you make in place reconcile back via `adopt`; the generated parts (roster, repo list, document index, `AGENTS_DETAILS.md`) are rebuilt from `registry/graph/` on every deploy. |
+| **registry/local/inbox/** *(written `inbox/` in these docs)* | The human review queue. Proposals from self-improving tools land here as candidates; **only you** approve and merge them via the operator console. |
+| **Project tree** | The `context-tree` target's output, mounted at a machine's `context_root` or inside one project by its `context_tree:` — the roster `Projects/AGENTS.md` and one `Projects/<Name>/` node per project. Prose is `drift_policy: protect`, so edits you make in place reconcile back via `adopt`; the generated parts (roster, repo list, document index, `AGENTS_DETAILS.md`) are rebuilt from the project's knowledge graph on every deploy. |
 | **context_tree** | *(project mount, project-wide)* An optional field on a project manifest — `context_tree: <subdir>` — that mounts the project tree (`Projects/AGENTS.md`, the project roster, and one `<Name>/AGENTS.md` per project) at `<local_path>/<subdir>/Projects/` inside that one project's checkout. It lets a coding harness like Antigravity work against a single project with an editable context tree rather than a flat `AGENTS.md`. |
-| **context_root** | *(machine-wide)* A machine path key (`machines/<name>.yaml`) where the `context-tree` target deploys the project tree at `<context_root>/Projects/` — the roster `AGENTS.md` plus one `<Name>/AGENTS.md` and `AGENTS_DETAILS.md` per project — and where project repos are cloned beside each node. |
+| **context_root** | *(machine-wide)* A path key in your machine profile (`registry/local/machines/<name>.yaml`) where the `context-tree` target deploys the project tree at `<context_root>/Projects/` — the roster `AGENTS.md` plus one `<Name>/AGENTS.md` and `AGENTS_DETAILS.md` per project — and where project repos are cloned beside each node. |
 | **project checkouts** | Deployed files at each project's `local_path` directory. Every project folder on a **Claude Code** machine gets an `AGENTS.md` and a `CLAUDE.md` whose only line, `@AGENTS.md`, points to it. The `AGENTS.md` opens with the coding persona, then the project's `context.builder` prose, then the generated `## Navigation` roster and the document map from the knowledge graph (an empty map when it has none). The Mitos checkout itself holds its own tracked `AGENTS.md`, so it gets the pointer alone, and where the `context-tree` target already writes a folder's `AGENTS.md` it adds the pointer only. |
 
 **Harness roles.** Every target feeds one kind of agent, declared as `role:` in its spec: `assistant`
@@ -277,7 +279,7 @@ context:
 | `repo_notes` | One line per repo, keyed by the repo's folder name, shown in the project's page. |
 | `repo_branches` | The branch to clone and fast-forward per repo, keyed by folder name. |
 | `repo_ssh_keys` | The SSH key to clone and pull each repo with, keyed by folder name. |
-| `document_store` | The MCP server that holds the project's documents (a name from `connections/servers.yaml`, a list of names, or `none`). |
+| `document_store` | The MCP server that holds the project's documents (a server key from your `registry/local/connections/servers.yaml`, a list of names, or `none`). |
 | `exclude_folders` | Folder names or ids that `./mitos connect` skips. |
 | `local_path` | One folder per machine, keyed by machine name. A relative folder resolves under that machine's `projects_root`. |
 | `context` | The project's context file, under the one label `builder`. Any other label is refused. |
@@ -321,8 +323,8 @@ for it on a machine profile is refused) and never reports a `scope: project` ski
 a staged zip is inert until someone chooses it. Its `requires_server:` gate still applies.
 
 Optionally, a machine can *curate* the compatible set it receives with
-`skills: {<target>: {include: [...]}}` (or `exclude:`) in its `machines/<name>.yaml` — never in
-`targets/<tool>.yaml`, which the loader refuses. The console's **Skills → Permissions** view edits
+`skills: {<target>: {include: [...]}}` (or `exclude:`) in its `registry/local/machines/<name>.yaml` — never in a
+target file, which the loader refuses. The console's **Skills → Permissions** view edits
 it for you. Full field details: the `skills` row in the
 [overlay configuration reference](registry/README.md#machine-profile--machinesnameyaml).
 
@@ -350,7 +352,7 @@ Each line reads `` - `<folder>/` (<slug>) — <description> ``. A folder under t
 
 ## Agents
 
-Mitos lets you author custom subagents in `registry/agents/<name>.md` (or in your overlay at `registry/local/agents/<name>.md`) and deploy them natively to harnesses that support custom agents (such as Claude Code at `~/.claude/agents/<name>.md`).
+Mitos lets you author custom subagents in `registry/local/agents/<name>.md` (core ships none) and deploy them natively to harnesses that support custom agents (such as Claude Code at `~/.claude/agents/<name>.md`).
 
 Each agent file declares:
 - `name:` and `description:` describing the agent's role.
@@ -509,7 +511,7 @@ deps (the deterministic verbs never import them):
 - **Local-file (`local`)** — walks a local directory with `os.walk`; produces `file://` URLs.
   Pass `--backend local` when no `document_store` is set — no credentials, no server needed.
 - **MCP-backed (`mcp`)** — talks to a document MCP server you already run (per its `graph_enum`
-  mapping in your `servers.yaml`), so there's no second OAuth.
+  mapping in your `registry/local/connections/servers.yaml`), so there's no second OAuth.
 - **Mock (`mock`)** — in-process demo for tests and dry runs (`--backend mock`).
 
 Nothing writes the graph directly. Inspect any project with
@@ -597,8 +599,8 @@ Explore our comprehensive guides to mastering Mitos:
 ## Project layout
 
 ```
-registry/        # single source of truth — your authored content (+ local/ overlay, gitignored)
-connections/     # MCP server definitions + env templates
+registry/        # public core Mitos ships (defaults, examples, templates — don't edit); yours go in registry/local/ (gitignored)
+connections/     # example MCP server definition + env templates (yours go in registry/local/connections/servers.yaml)
 targets/         # one adapter per tool (claude-code, antigravity, claude-app, context-tree)
 machines/        # per-host profiles (example-* templates; copy to registry/local/machines/)
 build/           # the compiler, loader, planner, connectors, and tests

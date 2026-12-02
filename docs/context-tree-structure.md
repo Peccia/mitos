@@ -31,7 +31,7 @@ same way — only the deploy root differs.
    | `## <Name> (`key`)` | a **connection** section — folder paths and the document map *inside* that store | that connection's tools |
 
 4. **The connection section** is headed by the store's stable label `<Name> (`key`)`
-   (`render.connection_label`, from `connections/servers.yaml`) — never the raw
+   (`render.connection_label`, from `registry/local/connections/servers.yaml`) — never the raw
    description sentence, which would rename the section on every edit and orphan every
    reference. Its document map renders effort groups at **`###`** (`### Documents`,
    `### <effort>`), one level under the connection heading, so an effort name can never

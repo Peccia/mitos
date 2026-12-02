@@ -45,7 +45,7 @@ Any AI harness with basic filesystem and file-reading tools can navigate a conte
 A context tree can be deployed at two distinct scopes:
 
 ### 1. Machine Mount (`context_root`)
-Configured on a machine profile (`registry/local/machines/<name>.yaml` or `machines/<name>.yaml`):
+Configured on a machine profile (`registry/local/machines/<name>.yaml`):
 ```yaml
 targets:
   - context-tree
@@ -58,7 +58,7 @@ paths:
 - Nothing is written beside `Projects/` — there is no root `AGENTS.md`.
 
 ### 2. Project Mount (`context_tree`)
-Configured on an individual project (`registry/projects/<slug>.yaml`):
+Configured on an individual project (`registry/local/projects/<slug>.yaml`):
 ```yaml
 name: Family
 context_tree: context

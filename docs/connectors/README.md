@@ -8,7 +8,7 @@ that index.
 Three built-in connector backends:
 - **`local`** — local filesystem (no credentials needed). Pass `--backend local` when no
   `document_store` is set.
-- **`mcp`** — any MCP server that declares a `graph_enum:` block in `connections/servers.yaml`;
+- **`mcp`** — any MCP server that declares a `graph_enum:` block in `registry/local/connections/servers.yaml`;
   Mitos reuses the server you already run, no second OAuth.
 - **`mock`** — in-process demo for tests and dry runs.
 
@@ -50,7 +50,7 @@ one graph record per file: a SHA-1 id (URL-safe, satisfies the IRI invariant), t
 mtime as ISO date, a `file://` URL, and the file extension as the document `type`.
 `--recursive` includes nested subdirectories.
 
-**MCP connector:** For a store with a `graph_enum:` block in `connections/servers.yaml`, Mitos
+**MCP connector:** For a store with a `graph_enum:` block in `registry/local/connections/servers.yaml`, Mitos
 calls the server's `list_tool` and maps the returned fields onto the lean graph shape
 (`id`, `name`, `dateModified`, `webUrl`, plus the optional `type` — the store's MIME/kind
 field, normalized to a friendly form like `spreadsheet` and stored as
@@ -115,9 +115,10 @@ You can sync a store *before* deciding which documents belong to which project:
 
 Documents land in `inbox/staging/unassigned.json` — a shared pool. Open the operator console
 (`./mitos review`) and navigate to **Projects** for any project: if no
-project-specific staging file exists, the console shows the unassigned pool instead (labelled
-**"Staged documents (Unassigned)"**). Select the documents you want and click **Propose
-selected** — the normal acceptance flow then routes them into that project's graph.
+project-specific staging file exists, the console shows the unassigned pool instead (under the
+**Unassigned** switch in Discovery). Select the documents you want, click **Add selected (n)**,
+and then click **Propose all to inbox** — the normal acceptance flow then routes them into that
+project's graph.
 
 Already-mapped documents (ones already in the project's graph) are filtered out of the checklist
 automatically, so you cannot accidentally re-propose them.
@@ -129,7 +130,7 @@ personal notes, or anything outside the project's scope. You can exclude them at
 
 ### At the server level (applies to all projects using that store)
 
-Add `exclude_folders:` to the server entry in `connections/servers.yaml`:
+Add `exclude_folders:` to the server entry in `registry/local/connections/servers.yaml`:
 
 ```yaml
 servers:

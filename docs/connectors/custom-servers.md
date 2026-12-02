@@ -16,12 +16,10 @@ servers:
     description: Notion workspace document reader.
     repo: https://github.com/example/notion_mcp
     transport: sse
-    url: http://localhost:9000/mcp           # Default endpoint
-    urls:
-      linux-box: http://192.168.1.10:9000/mcp # Per-machine URL override
-    hosted_on:
-      - linux-box                             # Machines running this server
-    env_template: connections/env/notion.env.example # Tracked template
+    url: http://localhost:9000/mcp            # Default endpoint
+    urls: {}                                  # Optional per-machine URL override, e.g. {linux-box: http://192.168.1.10:9000/mcp}
+    hosted_on: []                             # Machines running this server (must be defined machines)
+    # env_template: connections/env/notion.env.example # Optional tracked template
     env_local: .local/notion.env              # Merged real credentials (gitignored)
     tools:                                    # Inventory of exposed tools
       database: [list_databases, query_database]
@@ -29,7 +27,7 @@ servers:
 ```
 
 ### Key Fields:
-- `transport`: `sse` (Server-Sent Events HTTP stream) or `stdio` (standard input/output subprocess).
+- `transport`: `streamable-http` (default), `http`, or `sse` for a `url:` server. For a local subprocess server, set `command:` (plus optional `args:` and `env:`) instead of `url:`.
 - `url` / `urls`: The default endpoint, plus a map of per-machine overrides (e.g. if one host reaches the server over your LAN).
 - `env_template` / `env_local`: The tracked variable template and the gitignored file holding real secrets (merged at deploy time — secrets never enter git).
 - `hosted_on`: An allowlist of machine names that host this server.

@@ -1,6 +1,6 @@
 # Managing state & drift — deploy, drift & reconciliation
 
-This is the core of Mitos. Your **registry** (`registry/` + your `registry/local/` overlay) is the
+This is the core of Mitos. Your **registry** (the shipped `registry/` core + your `registry/local/` overlay) is the
 single source of truth for everything an agent reads. **Deploy** materializes that truth into each
 tool's native files on a machine. Between deploys, those deployed files can change — a tool edits
 its own copy, you tweak something by hand, or a machine already had files before Mitos arrived.
@@ -28,7 +28,7 @@ each one.
 ## The mental model
 
 ```
-registry/ (+ local/ overlay)        ← single source of truth
+registry/ (core) + registry/local/ (overlay) ← single source of truth
         │  compile
         ▼
    dist/<machine>/                   ← rendered artifacts (disposable)
@@ -104,9 +104,9 @@ when its deployed copy drifts:
   On drift, deploy **captures the edit to `inbox/` and then overwrites** (registry wins), so the
   proposal is preserved for you to accept later, and the machine still converges on the registry.
 - **`generated`** — knowledge-graph-derived files with no human prose: each context-tree
-  project's `AGENTS_DETAILS.md`. Regenerated from `registry/graph/` on every deploy; in-place edits are
+  project's `AGENTS_DETAILS.md`. Regenerated from the project's knowledge graph on every deploy; in-place edits are
   **overwritten silently** and are **non-adoptable** (there's no registry partial to route an edit
-  back to — edit `registry/graph/<slug>.jsonld` instead). A picture lives there as a
+  back to — edit `registry/local/graph/<slug>.jsonld` instead). A picture lives there as a
   `schema:ImageObject` node beside the `DigitalDocument`s — same identifier/`isPartOf`
   rules and the same accept/removal path, a reference only (never image bytes).
 
@@ -250,8 +250,8 @@ record of it existed; the entry is replaced by the registry's definition.
 
 `adopt` only works on **text** files. It refuses, with the right instruction, on: `env` files (edit
 `.local/` or the env template), staged `.zip` skills (edit the skill and recompile),
-`generated` graph-tree files (edit `registry/graph/<slug>.jsonld`), and JSON/YAML configs (edit
-`connections/servers.yaml`).
+`generated` graph-tree files (edit `registry/local/graph/<slug>.jsonld`), and JSON/YAML configs (edit
+`registry/local/connections/servers.yaml`).
 
 ## Safety rails
 

@@ -1,9 +1,11 @@
-# The Mitos 'local' repo
+# The Mitos overlay (`registry/local/`)
 
-Your private context lives in **`registry/local/`** — the gitignored *overlay* that overrides the
-public core by last-layer-wins. When you sync across machines (see
+`registry/` holds the **public core** Mitos ships (neutral defaults, examples, and templates), which
+you don't edit. Everything personal lives in **`registry/local/`** — the gitignored *overlay* loaded
+on top of the core by last-layer-wins. When you sync across machines (see
 [`lan-sync.md`](../docs/lan-sync.md)), that directory becomes its **own git repository** — the one you host
-as `mitos-local.git`. This document is the map of what that repo holds.
+as `mitos-local.git`. This document maps what `registry/local/` holds; paths below are relative to
+`registry/local/` unless prefixed otherwise.
 
 > **The repo root *is* the overlay directory.** `git init` runs *inside* `registry/local/`, so the
 > `.git/` folder lives there and the tracked files sit at the top level — `identity/`, `skills/`,
@@ -61,7 +63,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | target name |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
-| `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills/agents | project slug |
+| `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
 | `machines/<name>.yaml` | Per-host profiles: targets, path keys, and the `sync:` block | machine `name` |
 | `connections/servers.yaml` | MCP server overrides (e.g. a server reachable over your LAN) | server key |
@@ -146,7 +148,7 @@ actually carry the token.
 ### Project manifest — `projects/<slug>.yaml`
 
 One file per project. It is the spine that ties a project's prose, repo, document store, per-machine
-checkout, and bound capabilities together. The `mitos` slug below is the live self-manifest;
+checkout, and bound capabilities together. The example below shows the main fields;
 [`registry/projects/example-project.yaml`](../registry/projects/example-project.yaml) shows every
 field at once.
 
@@ -246,7 +248,7 @@ sync:                                   # optional — consumed only by `mitos s
 | `antigravity_config` | antigravity | Antigravity config dir (`mcp_config.json` + `config.json`). |
 | `antigravity_skills` | antigravity | Antigravity's **global** skills dir (`~/.gemini/config/skills/`, per the official Antigravity 2.0 docs). Skills deploy as Agent Skills standard folders (`<name>/SKILL.md` + supporting files). `scope: global` (default) skills targeting `antigravity` deploy here; `scope: project` skills deploy to `<project>/.agents/skills/` (Antigravity's workspace-level location) instead — see [skill scope](../docs/authoring-capabilities.md#skill-scope-global-vs-project). |
 | `claude_code_skills` | claude-code | Claude Code's personal/user-level skill dir (`~/.claude/skills/`, [confirmed](https://code.claude.com/docs/en/skills)). `scope: global` (default) skills targeting `claude-code` deploy here; `scope: project` skills deploy only to the projects that bind them instead. |
-| `claude_code_agents` | claude-code | Claude Code's personal/user-level agents dir (`~/.claude/agents/`). Subagents authored in `registry/agents/<name>.md` deploy here. |
+| `claude_code_agents` | claude-code | Claude Code's personal/user-level agents dir (`~/.claude/agents/`). Subagents authored in `registry/local/agents/<name>.md` deploy here. |
 | `claude_skills_staging` | claude-app | Where skill `.zip` bundles are staged for **manual** upload to claude.ai (Customize > Skills; syncs to web + Desktop). claude-app has no project-scoped surface — it ignores a skill's `scope` and always stages every skill it targets. |
 | `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set it to wire the MCP servers the machine names in `document_store:` into Desktop — every server, not one (the https-only Connectors UI can't add a LAN/HTTP server). A URL server gets an `npx mcp-remote` bridge — **requires Node.js/npx**; a command server is written as its command. Only `mcpServers.<entry>` is Mitos's; a server you added by hand is kept. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
 | `claude_code_config` | claude-code | Where Claude Code's user-scope config lives. Optional: the default is `~/.claude.json`. Mitos merges every server the machine names in `document_store:` into its `mcpServers` once per machine (so every project opened there lists them, and no checkout gains an `.mcp.json`), owning only `mcpServers.<entry>`. Restart open Claude Code sessions after a connections deploy. |
