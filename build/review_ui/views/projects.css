@@ -390,9 +390,10 @@
 
 /* ── Inline editor card ──────────────────────────────────────────────────── */
 /* Replaces the in-place row it opens on top of, so a tall editor pushes the rest of the
-   list down (CLS). Capping height + scrolling internally, plus scrollIntoView on open
-   (see openTweak/registry "+ Doc"/"+ Work" onclicks), keeps that shift small and the
-   card itself always reachable without hunting for it after the layout jumps. */
+   list down. It has NO scroll area of its own: a nested scroller hid Apply and Cancel inside it,
+   out of reach of the page scroll. It grows to its content, scrollIntoView brings its top into
+   view on open (see openTweak/registry "+ Doc"/"+ Work" onclicks), and the page scrolls to the
+   Apply / Cancel row at its bottom. */
 .inline-editor {
   display: flex; flex-direction: column; gap: .4rem;
   border: 1px solid var(--accent);
@@ -400,8 +401,6 @@
   padding: .6rem .7rem;
   margin: .4rem 0;
   background: var(--bg);
-  max-height: min(70vh, 32rem);
-  overflow-y: auto;
   scroll-margin: 1rem;
 }
 .graph-field { display: flex; flex-direction: column; gap: .15rem; }
@@ -641,7 +640,7 @@
 .editor-modal.ui-modal__panel { width: min(680px, 94vw); }
 /* In its dialog the editor is not a card of its own: the dialog body is the one scroll area, and the
    Apply / Cancel row is the form's last row, reached by scrolling to the bottom of the body. */
-.editor-modal .inline-editor { border: 0; padding: 0; margin: 0; background: transparent; max-height: none; overflow: visible; }
+.editor-modal .inline-editor { border: 0; padding: 0; margin: 0; background: transparent; }
 .editor-modal .ui-modal__body { gap: 0; }
 
 /* The documents table (views/projects/documents.js) */

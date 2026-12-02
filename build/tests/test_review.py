@@ -5402,7 +5402,18 @@ def test_editor_dialog_leaves_apply_and_cancel_below_the_last_field():
     last row, with no rule of their own that pins them to the dialog's edge."""
     css = _ui_file("views/projects.css")
     assert ".editor-modal .inline-actions" not in css
-    assert ".editor-modal .inline-editor {" in css and "max-height: none; overflow: visible;" in css
+    assert ".editor-modal .inline-editor {" in css
+
+
+def test_inline_editor_has_no_scroll_area_of_its_own():
+    """FR-6: the in-place editor grows to its content. A height cap with `overflow-y: auto` made it a
+    scroller nested in the page's, which hid Apply and Cancel inside it where the page scroll could
+    not reach them; the page is the one scroll area, in place and in a dialog."""
+    import re
+    css = _ui_file("views/projects.css")
+    rule = re.search(r"^\.inline-editor \{(.*?)^\}", css.replace("\r\n", "\n"), re.S | re.M).group(1)
+    assert "max-height" not in rule and "overflow" not in rule, rule
+
 
 
 def test_projects_workspace_is_one_column_and_the_header_is_not_pinned():
