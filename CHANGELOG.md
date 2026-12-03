@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-02
+
+### Changed
+- The builder context, the repo's own `AGENTS.md` (compiled from `registry/context/projects/mitos-repo.md`), now agrees with the code and the docs: which paths are the shipped core and which are yours under `registry/local/`, the inbox candidate kinds (`drift`, `new`, `graph`, `project`, `machine`), Claude Desktop's `claude_desktop_config.json`, where `--root` puts deployed files, the lockfile and inbox captures, the `{{returns_container}}` and `{{connection}}` tokens reading `document_store:`, the `claude_code_agents` path subagents need, and a row for `./mitos update`.
+- The README says the shipped `mitos` project stays on every machine with a context tree (copy it to `registry/local/projects/mitos.yaml` and add `hidden: true` to leave it out) and that core `connections/` ships no env templates. `registry/README.md` says your overlay `connections/servers.yaml` defines your servers and an overlay target may only add a new name. `docs/managing-state.md` names all five skill resource folders, and `docs/targets/antigravity.md` notes that neither `claude-code` nor `context-tree` writes an `AGENTS.md` into the Mitos checkout.
+
+### Fixed
+- A machine with the `context-tree` target whose `mitos` project folder is the Mitos checkout no longer plans an `AGENTS.md` there. Deploy refused on a protect conflict with the checkout's tracked `AGENTS.md`; the checkout now gets at most the pointer `CLAUDE.md`, from `claude-code`.
+- The shipped `mitos` project clones over HTTPS, so a context-tree machine needs no GitHub SSH key to clone it, and its `local_path` example is `Mitos/mitos`, as in CONTRIBUTING.
+- `--help` and the next steps the CLI prints say `./mitos <verb>` rather than `python build/...`, and the closing hint of `./mitos init` no longer joins two commands with `&&`, which Windows PowerShell 5.1 rejects.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
