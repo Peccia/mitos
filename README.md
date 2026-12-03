@@ -28,31 +28,26 @@ The registry is your **single source of truth**: the accumulated, compounding as
 
 ```mermaid
 flowchart TB
-    subgraph MOAT["🧵 Your knowledge — single source of truth (registry/local/ over registry/ core)"]
-        direction LR
+    subgraph OVERLAY["Your knowledge — single source of truth"]
         SKILLS["Skills"]
         PROMPTS["Personas / Prompts"]
         GRAPH["RDF knowledge graph<br/>(schema.org index of your docs)"]
     end
 
-    MOAT --> COMPILE{{"build/compile.py<br/>the compiler"}}
+    SKILLS --> COMPILE{{"build/compile.py<br/>the compiler"}}
+    PROMPTS --> COMPILE
+    GRAPH --> COMPILE
 
     COMPILE --> CC["Claude Code"]
     COMPILE --> AG["Antigravity"]
-    COMPILE --> CA2["Claude app"]
+    COMPILE --> CA2["Bring your own"]
 
     CC --> HARNESS["Every harness you use<br/>same context, native format"]
     AG --> HARNESS
     CA2 --> HARNESS
 
-    subgraph WS["Your workspace (via connectors)"]
-        direction LR
-        GM["Gmail"]
-        DR["Documents"]
-        CA["Calendar"]
-        TK["Tasks"]
-    end
-    GRAPH -. "indexes the live docs" .-> WS
+    WS["Your workspace (via connectors)<br/>Source Code · MCP Server(s) · Local files"]
+    GRAPH -.-> WS
     HARNESS -. "reads / acts on" .-> WS
 ```
 
