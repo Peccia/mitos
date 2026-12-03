@@ -99,14 +99,16 @@ git clone https://github.com/Peccia/mitos.git && cd mitos
 python3 -m venv build/.venv
 build/.venv/bin/python -m pip install -r build/requirements.txt
 
-# Step 3: Initialize your private overlay and machine profile (e.g. named 'my-machine')
+# Step 3: Initialize your private overlay and machine profile
+# Answer init's questions, keep the suggested machine name `my-machine`,
+# and keep Claude Code or Antigravity among the harnesses (the default `all` has both)
 ./mitos init
 
 # Step 4: Compile and preview your first dry-run deployment (writes nothing)
 ./mitos compile
 ./mitos deploy --machine my-machine --dry-run
 
-# Step 5: Launch the Operator Console to review and manage your registry
+# Step 5: Launch the Operator Console to review and manage your registry (Ctrl+C stops it)
 ./mitos review
 ```
 
@@ -122,14 +124,16 @@ git clone https://github.com/Peccia/mitos.git; cd mitos
 python -m venv build/.venv
 build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt
 
-# Step 3: Initialize your private overlay and machine profile (e.g. named 'my-machine')
+# Step 3: Initialize your private overlay and machine profile
+# Answer init's questions, keep the suggested machine name `my-machine`,
+# and keep Claude Code or Antigravity among the harnesses (the default `all` has both)
 .\mitos init
 
 # Step 4: Compile and preview your first dry-run deployment (writes nothing)
 .\mitos compile
 .\mitos deploy --machine my-machine --dry-run
 
-# Step 5: Launch the Operator Console to review and manage your registry
+# Step 5: Launch the Operator Console to review and manage your registry (Ctrl+C stops it)
 .\mitos review
 ```
 
@@ -147,6 +151,98 @@ build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt
 
 For indexing documents and setting up external document stores (any MCP server), see the **[Knowledge Graph & Connectors Guide](docs/connectors/README.md)**.
 
+## Your first loop
+
+The daily rhythm Mitos is built around: **author once → deploy → a tool refines its copy →
+harvest the change back**. Here it is end to end using the `my-machine` profile you just created
+in Quick start. Windows PowerShell runs `./mitos` as written (resolving it to `mitos.cmd`), so
+each command below works in both shells.
+
+**1. Author.** Create a skill folder in your overlay:
+
+```bash
+mkdir registry/local/skills/release-notes
+```
+
+Then create `registry/local/skills/release-notes/SKILL.md` with its frontmatter:
+
+```yaml
+---
+name: release-notes
+description: "Draft release notes from the git log"
+targets: [claude-code, antigravity]
+scope: project               # only the projects that bind it (global is the default)
+---
+# Release notes
+Draft release notes from the git log.
+```
+
+**2. Create and bind the project.** Scaffold a project manifest with no document store:
+
+```bash
+./mitos project add acme --name Acme --document-store none
+```
+
+Then append two entries to `registry/local/projects/acme.yaml` — a `local_path` folder (resolved
+under `projects_root` in `registry/local/machines/my-machine.yaml`) and the skill binding (see
+[How skills reach a tool](#how-skills-reach-a-tool)):
+
+```yaml
+local_path:
+  my-machine: acme
+skills: [release-notes]
+```
+
+**3. Compile and preview.** Schema validation is the first test; `--dry-run` prints the plan
+without writing a byte:
+
+```bash
+./mitos compile
+./mitos deploy --machine my-machine --dry-run
+```
+
+The plan lists `…/acme/.claude/skills/release-notes/SKILL.md` (and
+`…/acme/.agents/skills/release-notes/SKILL.md`, `AGENTS.md`, and `CLAUDE.md` when both Claude Code
+and Antigravity are enabled).
+
+**4. Deploy.** Materialize the plan for real:
+
+```bash
+./mitos deploy --machine my-machine
+```
+
+The skill lands at `C:/Projects/acme/.claude/skills/release-notes/SKILL.md` on Windows and
+`~/Projects/acme/.claude/skills/release-notes/SKILL.md` on Linux/macOS.
+
+**5. A tool refines its copy.** Edit that deployed `SKILL.md` in place. See the divergence any
+time with the three-way report:
+
+```bash
+./mitos diff --machine my-machine
+```
+
+The output shows `[drift]` and `(harvest)` on that file.
+
+**6. Fold it back**, either way:
+
+- Pull the edit straight back into your overlay with `./mitos adopt`:
+
+  ```bash
+  # Windows (PowerShell)
+  ./mitos adopt C:/Projects/acme/.claude/skills/release-notes/SKILL.md
+
+  # Linux / macOS
+  ./mitos adopt ~/Projects/acme/.claude/skills/release-notes/SKILL.md
+  ```
+
+- Or run `./mitos deploy --machine my-machine`: because the skill's drift policy is `harvest`,
+  deploy captures your edit into `registry/local/inbox/` as a proposal and restores the registry's
+  copy. Accept the candidate in the Inbox (`./mitos review`).
+
+The edit flows back into `registry/local/skills/release-notes/SKILL.md` — your authored source now
+reflects what the tool learned, and the next deploy carries it to **every** machine. Nothing was
+committed without you; the registry stayed the single source of truth. Every drift, conflict, and
+orphan case is mapped in [Managing state & drift](docs/managing-state.md).
 
 ## Choosing your setup
 
@@ -334,21 +430,7 @@ A personal context tree (`targets/context-tree.yaml`) compiles your identity, pr
 
 - **Unified navigation:** Harnesses like Claude Code or Antigravity can read a single roster `AGENTS.md` (`Projects/AGENTS.md`) that maps all active projects.
 - **Project nodes:** Each project gets a clean, generated `Projects/<Name>/AGENTS.md` containing its knowledge graph documents and repo roster.
-- **Decoupled from harnesses:** The tree is standard Markdown files on disk, readable by any CLI, IDE, or agent harness. See [`docs/context-tree.md`](docs/context-tree.md).
-
-## Project roster target block
-
-A target (typically one in your overlay) can carry a `project_roster:` block. It deploys one generated file that names the real folder of every project that has a `local_path` on that machine: the same projects the `claude-code` target writes a project `AGENTS.md` into. A downstream tool can then find every checkout from that one file.
-
-```yaml
-project_roster:
-  deploy_to_key: sdlc_root      # the machine `paths:` key the file lands in (required)
-  filename: AGENTS.md           # default
-  title: Projects               # the H1; default "Projects"
-  drift_policy: generated       # protect | harvest | generated; default generated
-```
-
-Each line reads `` - `<folder>/` (<slug>) — <description> ``. A folder under the `deploy_to_key` root is written relative to it (a folder name with a space is kept as is); a folder elsewhere is written absolute. A machine deploying the target must set `paths.<deploy_to_key>`. The context tree's own roster names each project folder beside its root file (`` - `<Name>/` ``).
+- **Decoupled from harnesses:** The tree is standard Markdown files on disk, readable by any CLI, IDE, or agent harness. See [`docs/context-tree.md`](docs/context-tree.md) (including custom targets with a [project roster target block](docs/context-tree.md#project-roster-target-block)).
 
 ## Agents
 
@@ -361,163 +443,29 @@ Each agent file declares:
 - Harness-specific configuration blocks (e.g. `claude-code: { model: sonnet }`).
 - A prompt body defining the agent's persona and instructions.
 
-## Your first loop
-
-The daily rhythm Mitos is built around: **author once → deploy → a tool refines its copy →
-harvest the change back**. Here it is end to end, assuming you've defined a real machine `my-pc`
-with the `claude-code` target (see [Make it yours](#make-it-yours)).
-
-**1. Author a capability.** Add a skill to your overlay — a folder holding a `SKILL.md` whose
-frontmatter names the tools it's for:
-
-```yaml
-# registry/local/skills/release-notes/SKILL.md
----
-name: release-notes
-description: "Draft release notes from the git log"
-targets: [claude-code, antigravity]
-scope: project               # only the projects that bind it (global is the default)
----
-# ...your instructions...
-```
-
-**2. Bind it to a project.** Add the skill to that project's `skills:` list so its Claude Code
-checkout receives it (compatibility + binding — see
-[How skills reach a tool](#how-skills-reach-a-tool)):
-
-```yaml
-# registry/local/projects/acme.yaml
-skills: [release-notes]
-```
-
-**3. Compile and preview.** Schema validation is the first test; `--dry-run` prints the plan
-without writing a byte:
-
-```bash
-./mitos compile
-./mitos deploy --machine my-pc --dry-run
-```
-
-**4. Deploy for real.** The skill lands at `<acme-checkout>/.claude/skills/release-notes/SKILL.md`,
-and Claude Code can use it:
-
-```bash
-./mitos deploy --machine my-pc
-```
-
-**5. A tool refines its own copy.** While working, you or the agent improve that deployed
-`SKILL.md` in place. See the divergence any time with the three-way report:
-
-```bash
-./mitos diff --machine my-pc
-```
-
-Because the skill's drift policy is `harvest`, the next `deploy` **captures** that edit into
-`inbox/` as a proposal instead of overwriting it.
-
-**6. Fold it back into your single source of truth.** Accept the proposal in the console (or pull one file straight
-back with `adopt`):
-
-```bash
-./mitos review     # accept the candidate in the Inbox tab
-# or: ./mitos adopt <path-to-the-edited-file>
-```
-
-The edit flows back into `registry/local/skills/release-notes/SKILL.md` — your authored source now
-reflects what the tool learned, and the next deploy carries it to **every** machine. Nothing was
-committed without you; the registry stayed the single source of truth. Every drift, conflict, and
-orphan case is mapped in [Managing state & drift](docs/managing-state.md).
-
 ## The knowledge graph + connectors
 
 Mitos keeps a **lean [schema.org](https://schema.org/) index** of where each project's
-authoritative documents live — `Project`, `DigitalDocument` (and `ImageObject` for a picture), keyed by document ID,
-storing references and short descriptions, never document bodies. It routes an agent to the
-*correct, current* document instead of letting it guess. Each document may carry an optional
-`additionalType` — a friendly kind (`spreadsheet`, `document`, `pdf`, …) captured from the
-store's MIME type at enumeration — rendered beside the modified date in the deployed doc
-lines so the agent picks the right tool (sheets vs docs) before touching the store. Absent
-on older graphs, and everything still renders — the field is omit-when-absent like `url`
-and `keywords`. PNG/JPEG/GIF/WebP files collapse to the kind `image` and serialize as a
-`schema:ImageObject` node (no `additionalType`) — a reference and a description, never the
-image bytes; the deployed doc lines then tell the harness to open such an entry as an image.
+authoritative documents live — storing references and short descriptions, never document bodies,
+so every harness routes to the *correct, current* document instead of guessing. You map documents
+into the graph through **one human-gated valve** — a `kind: graph` candidate in `inbox/` that you
+accept in the console.
 
-A Work item (`CreativeWork`) carries one `peccia:goal`, or two or more numbered goal nodes
-(`creativework/<id>/goal/<k>`); a document may belong to a goal, and removing a goal returns its
-documents to the Work item. A proposal that sends `goal` to a multi-goal Work item is refused:
-send `goals: []` with it to collapse to one goal.
+Building a project's graph is **three independent stages**:
 
-You map documents into the graph through **one human-gated valve** — a `kind: graph` candidate
-in `inbox/` that you accept in the console. Building it is **three independent stages**, so the
-document store is set up once and reused, never coupled to scaffolding.
+1. **Bind the project's store:** `./mitos project add <slug> --document-store <server>` (or set
+   `document_store:` in `registry/local/projects/<slug>.yaml`).
+2. **Set up the document MCP server:** separately, on its own — see
+   [`docs/connectors/`](docs/connectors/).
+3. **Map the documents:** `./mitos connect --project <slug>` proposes the documents as a
+   `kind: graph` candidate for you to accept in the console.
 
-> **First, know your servers.** A "document store" is one of the MCP servers you define in
-> `registry/local/connections/servers.yaml` (core ships none;
-> [`connections/servers.example.yaml`](connections/servers.example.yaml) shows every setting).
-> Its **name is the top-level key under `servers:`** in that file. That exact name is what you
-> put in a project's `document_store:`. (Note: `./mitos connectors` lists connector *backends*
-> like `mcp`, not store names — the store names live in `servers.yaml`.)
+Inspect any project's graph with `./mitos graph --project <slug>`. To mark an effort Done, run
+`./mitos graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]` (creates an
+Inbox candidate; the graph doesn't change until you accept it).
 
-**Stage 1 — define the server and bind the project's store.** Copy the `example-server` entry
-from `connections/servers.example.yaml` into `registry/local/connections/servers.yaml`, rename
-the key (here `my-server`) and fill in its `url` and, for `connect`, its `graph_enum`. Then bind
-the shipped sample project by copying its manifest into your overlay and naming the store:
-
-```bash
-cp registry/projects/example-project.yaml registry/local/projects/example-project.yaml
-```
-
-```yaml
-document_store: my-server   # the server from your servers.yaml that holds this project's docs
-```
-
-For a new project, `./mitos project add <slug> --document-store my-server [--context]` writes
-`registry/local/projects/<slug>.yaml` with that line (omit `--document-store` and the prompt
-explains the choice; `--context` also writes the project's context file, `registry/local/context/projects/<slug>.md`,
-from the shipped starter and binds it under `builder`). Already have a project without a store? **Just edit that one line** in
-`registry/local/projects/<slug>.yaml` (change `none` → a server name). That's the whole binding.
-
-**Multiple stores per project** — `document_store:` also accepts a list when a project's
-graph should draw from more than one server (e.g. `[my-server, other-server]`); a plain string stays
-valid forever, no migration. Each document is tagged with the store that enumerated it
-(omitted for pre-existing documents — they're treated as "the project's sole store"), so
-accepting one store's candidate never touches another's documents. The generated
-`AGENTS.md`/`AGENTS_DETAILS.md` render one `## <Name> (\`key\`)` connection section per
-store. This is *multiple connections*, not multiple accounts of the same server type — the
-server key stays identity everywhere (env files, `urls:`, connection labels).
-
-**Stage 2 — set up the document MCP server, separately.** Deliberately **not** part of `init`:
-you may already run a server, and it may be authless. See [`docs/connectors/`](docs/connectors/)
-for the guides.
-
-**Stage 3 — map the documents.** Now `connect` knows the store from the manifest:
-
-```bash
-./mitos connect --project example-project
-```
-
-It enumerates a scoped folder (interactive picker in a terminal, or pass `--folder-id`),
-proposes the documents as a `kind: graph` candidate, and you accept it in the console.
-If the project has no `document_store` set (or `document_store: none`), pass `--backend local`
-to use the **local-file connector** — no credentials required; point it at any local directory
-with `./mitos connect --project <slug> --backend local --folder-id /path/to/docs`.
-Bound to more than one store? `connect` loops all of them — one enumeration, one candidate
-per store, each reviewable independently (`--stage` loops the same way, one staged listing
-per store). Pass `--store <name>` to run against just one.
-
-Three connector backends feed the same valve, all **beside** the compiler with lazy, optional
-deps (the deterministic verbs never import them):
-
-- **Local-file (`local`)** — walks a local directory with `os.walk`; produces `file://` URLs.
-  Pass `--backend local` when no `document_store` is set — no credentials, no server needed.
-- **MCP-backed (`mcp`)** — talks to a document MCP server you already run (per its `graph_enum`
-  mapping in your `registry/local/connections/servers.yaml`), so there's no second OAuth.
-- **Mock (`mock`)** — in-process demo for tests and dry runs (`--backend mock`).
-
-Nothing writes the graph directly. Inspect any project with
-`./mitos graph --project <slug>`. To mark an effort Done, run
-`./mitos graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]`.
-This creates an Inbox candidate; the graph doesn't change until you accept it.
+For schema details, multi-store projects, connector backends, and staging options, see
+[What the graph holds](docs/connectors/README.md#what-the-graph-holds).
 
 ## Operator console
 

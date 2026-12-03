@@ -90,3 +90,19 @@ The Mitos Context Tree is completely open and vendor-neutral:
 - **Tool Agnostic:** Works with Claude Code, Antigravity, custom agent runners, or human operators reading directly in a terminal or editor.
 - **Interoperable SDLC:** A planning harness can plan work against the context tree, while a coding harness (such as Claude Code or Antigravity) executes the work against the exact same context.
 
+---
+
+## Project roster target block
+
+A target of your own, `registry/local/targets/<name>.yaml`, can carry a `project_roster:` block. It deploys one generated file that names the real folder of every project that has a `local_path` on that machine: the same projects the `claude-code` target writes a project `AGENTS.md` into. A downstream tool can then find every checkout from that one file.
+
+```yaml
+project_roster:
+  deploy_to_key: sdlc_root      # the machine `paths:` key the file lands in (required)
+  filename: AGENTS.md           # default
+  title: Projects               # the H1; default "Projects"
+  drift_policy: generated       # protect | harvest | generated; default generated
+```
+
+Each line reads `` - `<folder>/` (<slug>) — <description> ``. A folder under the `deploy_to_key` root is written relative to it (a folder name with a space is kept as is); a folder elsewhere is written absolute. A machine deploying the target must set `paths.<deploy_to_key>`. The context tree's own roster names each project folder beside its root file (`` - `<Name>/` ``).
+
