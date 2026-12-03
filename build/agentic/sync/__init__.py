@@ -9,6 +9,8 @@ Like the connectors, this lives **beside** the compiler and is never imported by
 deterministic verbs (compile / deploy / diff / adopt / harvest).
 """
 from .base import SyncError
-from .git import git_clone, git_init, git_status, git_sync
+from .git import (git_clone, git_commit, git_init, git_overview, git_pull_only, git_status,
+                  git_sync)
 
-__all__ = ["SyncError", "git_sync", "git_init", "git_clone", "git_status"]
+__all__ = ["SyncError", "git_sync", "git_init", "git_clone", "git_status", "git_overview",
+           "git_pull_only", "git_commit"]

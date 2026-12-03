@@ -434,13 +434,14 @@ def _suppressed_examples(reg: Registry) -> set[str]:
     return {slug for slug, p in reg.projects.items() if p.get("example")}
 
 
-def _sections(reg: Registry, source_rels: list[str], target: str) -> list[tuple[str, str]]:
+def _sections(reg: Registry, source_rels: list[str], target: str,
+              role: str | None = None) -> list[tuple[str, str]]:
     """Resolve registry-relative partial paths to (source, body) sections, honoring
-    each partial's audience for this target."""
+    each partial's audience for this target and the harness `role` it is written for."""
     out: list[tuple[str, str]] = []
     for rel in source_rels:
         p = reg.partial(rel)
-        if p.visible_to(target):
+        if p.visible_to(target, role):
             out.append((rel, p.body))
     return out
 
@@ -598,14 +599,13 @@ def _project_doc_block(reg: Registry, proj: dict, pg, render_fn, **kwargs) -> st
 def _project_prose(reg: Registry, proj: dict, audience: str) -> tuple[str | None, str]:
     """A project's human-authored context prose for a target audience: (source_rel, body),
     or (None, "") if the manifest declares no context partial visible to this audience.
-    Tries the `assistant` key, then `builder` (the mitos self-hosting key)."""
+    `builder` is the only context label (the loader refuses any other)."""
     ctx = proj.get("context") or {}
-    for key in ("assistant", "builder"):
-        if key in ctx:
-            src_rel = _strip_reg(ctx[key])
-            sections = _sections(reg, [src_rel], audience)
-            if sections:
-                return src_rel, render.plain_document(sections).rstrip("\n")
+    if "builder" in ctx:
+        src_rel = _strip_reg(ctx["builder"])
+        sections = _sections(reg, [src_rel], audience)
+        if sections:
+            return src_rel, render.plain_document(sections).rstrip("\n")
     return None, ""
 
 
@@ -812,47 +812,42 @@ def _plan_context_tree_mounts(reg: Registry, machine_name: str) -> list[Output]:
             if not local:
                 continue
             mount_root = f"{local.rstrip('/')}/{subdir}/{TREE_DIR}"
-            outputs += _emit_tree(reg, machine_name, tree, mount_root)
+            outputs += _emit_tree(reg, machine_name, tree, mount_root, role="coding")
     return outputs
 
 
 _plan_agentic_tree_mounts = _plan_context_tree_mounts
 
 
-def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
+def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[Output]:
     """Render one project tree at `root` — `<mount>/Projects`, where the mount is a
     machine's tree-root path key or a project's `context_tree` folder inside its own
     checkout. Mount-point-agnostic: the output (the project roster `AGENTS.md` and one
-    node per project) is identical either way, only the deploy root differs.
+    node per project) is identical either way, only the deploy root differs. Identity
+    partials resolve under `role`: the context-tree spec's own, unless a caller says the
+    files land in a project's folder (a project mount), which always reads as `coding`.
     """
     machine = reg.machines[machine_name]
+    if role is None:
+        role = (reg.targets.get("context-tree") or {}).get("role")
     outputs: list[Output] = []
     policy = tree.get("drift_policy", "protect")
 
     # Roster for the generated Project Roster block on the root AGENTS.md: exactly
-    # the projects that get a <name>/ folder in this tree — via the
-    # ctx-key route (context.<project_context_key>) or the builder route (a
-    # builder-context project whose local_path lands under <root>/, e.g.
-    # Mitos self-hosting). Shipped examples suppressed, same as the folders.
+    # the projects that get a <name>/ folder in this tree — those declaring
+    # context.<project_context_key>. Shipped examples suppressed, same as the folders.
     roster_key = tree.get("project_context_key")
     roster: list[dict] = []
     if roster_key:
         _sup = _suppressed_examples(reg)
-        proj_prefix = f"{root.rstrip('/')}/".replace("\\", "/")
         for slug, proj in sorted(reg.projects.items()):
             if slug in _sup:
                 continue
-            ctx = proj.get("context") or {}
-            if roster_key in ctx:
+            if roster_key in (proj.get("context") or {}):
                 roster.append(proj)
-                continue
-            if "builder" in ctx:
-                local = _local(reg, machine_name, proj)
-                if local and local.replace("\\", "/").rstrip("/").startswith(proj_prefix):
-                    roster.append(proj)
 
     for rel_file, srcs in tree["files"].items():
-        sections = _sections(reg, srcs, "context-tree")
+        sections = _sections(reg, srcs, "context-tree", role)
         deploy_path = f"{root.rstrip('/')}/{rel_file}"
         # For the root AGENTS.md, append the generated Project Roster as ONE <generated>
         # section — always reflects the active registry.
@@ -899,7 +894,7 @@ def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
             src_rel = _strip_reg(ctx[ctx_key])
             name = proj.get("name", slug)
             rel_file = f"{name}/AGENTS.md"
-            sections = _sections(reg, [src_rel], "context-tree")
+            sections = _sections(reg, [src_rel], "context-tree", role)
             if not sections:
                 continue
             deploy_path = f"{root.rstrip('/')}/{rel_file}"
@@ -942,9 +937,11 @@ def _emit_tree(reg, machine_name, tree, root) -> list[Output]:
 
 
 def _other_context_file_in_root(reg: Registry, machine_name: str, slug: str, root_norm: str) -> bool:
-    """Check if another target on this machine writes a context_file into the same root directory.
-    When true, identity partials are dropped from context_tree project_agents at that root
-    so persona is not duplicated in multiple context files.
+    """Check if another target on this machine writes a context_file into the same root directory
+    (a `deploy_to_key` root, such as a planning harness's install folder). When true, identity
+    partials are dropped from context_tree project_agents at that root so persona is not
+    duplicated in multiple context files. A project folder's pointer CLAUDE.md carries no
+    persona, so it never counts.
     """
     machine = reg.machines.get(machine_name) or {}
     paths = machine.get("paths") or {}
@@ -962,18 +959,6 @@ def _other_context_file_in_root(reg: Registry, machine_name: str, slug: str, roo
                 target_root_norm = str(target_root).replace("\\", "/").rstrip("/")
                 if target_root_norm == root_norm or root_norm.startswith(target_root_norm + "/"):
                     return True
-        else:
-            # Per-project context file (e.g. claude-code)
-            stub_map = cf.get("stub_import") or {}
-            if slug in stub_map:
-                continue
-            proj = reg.projects.get(slug)
-            if proj:
-                p_local = _local(reg, machine_name, proj)
-                if p_local:
-                    p_local_norm = p_local.replace("\\", "/").rstrip("/")
-                    if p_local_norm == root_norm:
-                        return True
     return False
 
 
@@ -990,6 +975,8 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
     pa = spec.get("project_agents")
     if pa:
         reg_root = _reg_root_norm(reg)
+        tree_roots = [f"{str(paths[t['root_key']]).rstrip('/')}/{TREE_DIR}"
+                      for t in (spec.get("trees") or {}).values() if t["root_key"] in paths]
         for slug, proj in reg.projects.items():
             local = _local(reg, machine_name, proj)
             ctx = proj.get("context") or {}
@@ -997,6 +984,10 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
                 continue
             local = local.rstrip("/")
             local_norm = local.replace("\\", "/").rstrip("/")
+            # A folder inside this machine's tree root gets its page from the tree (the tree
+            # node is keyed on `builder` too), so planning one here would collide with it.
+            if any(_roster_folder(local, r) != local_norm for r in tree_roots):
+                continue
 
             pa_sources = list(pa["sources"])
             if _other_context_file_in_root(reg, machine_name, slug, local_norm):
@@ -1004,7 +995,7 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
 
             srcs = [(_strip_reg(ctx["builder"]) if s == "{project.context.builder}"
                      else s) for s in pa_sources]
-            sections = _sections(reg, srcs, "context-tree")
+            sections = _sections(reg, srcs, "context-tree", "coding")
             deploy_path = f"{local}/{pa.get('filename', 'AGENTS.md')}"
             policy = pa.get("drift_policy", "protect")
             pg = reg.graphs.get(slug)
@@ -1099,7 +1090,7 @@ def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict,
         if root_dir:
             filename = cf.get("filename") or cf.get("name", "CONTEXT.md")
             sources = cf.get("sources") or []
-            sections = _sections(reg, sources, tname) if sources else []
+            sections = _sections(reg, sources, tname, spec.get("role")) if sources else []
             content = render.plain_document(sections) if sections else ""
             deploy_path = f"{root_dir.rstrip('/')}/{filename}"
             outputs.append(Output(
@@ -1205,99 +1196,82 @@ def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict,
 
 
 # ── claude-code ──────────────────────────────────────────────────────────────
+def _claude_code_agents_md(reg, proj: dict, spec: dict, agents_path: str) -> "Output":
+    """A project folder's AGENTS.md on a Claude Code machine: the identity partials the
+    target's `project_agents.sources` lists (resolved under the `coding` role, so no personal
+    facts), then the project's builder prose (resolved under the `context-tree` audience, so
+    shared context partials need no claude-code audience), then the generated navigation roster
+    and the document map of the project's graph — an empty graph when it has none. Recorded
+    per section, so each identity partial and the prose adopt back to their own file."""
+    from . import graph as graphmod
+    pa = spec.get("project_agents") or {}
+    identity = _sections(reg, list(pa.get("sources") or []), "claude-code", "coding")
+    prose_src, prose = _project_prose(reg, proj, "context-tree")
+    pg = reg.graphs.get(proj["slug"]) or graphmod.ProjectGraph(
+        slug=proj["slug"], name=proj.get("name") or proj["slug"], description="",
+        documents=[], efforts=[], path=None)
+    gen_body = _project_doc_block(
+        reg, proj, pg, graphmod.project_full_markdown,
+        level=2 if prose_src else 1, emit_heading=_connection_emit(proj, prose))
+    # A project may ALSO have a context_tree mount — two AGENTS.md-shaped files then
+    # legitimately coexist (this one: the doc/repo index; the mount: a full operating tree).
+    # Name the split rather than leave a reader to guess.
+    at_subdir = proj.get("context_tree")
+    if at_subdir:
+        gen_body = gen_body.rstrip("\n") + "\n\n" + render.context_tree_note_block(at_subdir)
+    regions = [(rel, body.rstrip("\n")) for rel, body in identity]
+    regions += [(src, body.rstrip("\n"))
+                for src, body in _project_node_regions(proj, prose_src, prose, gen_body)
+                if body.strip()]
+    sources = [rel for rel, _ in identity] + ([prose_src] if prose_src else [])
+    return Output(
+        target="claude-code", kind="text", deploy_path=agents_path,
+        dist_rel=f"claude-code/{safe_rel(agents_path)}",
+        content=render.plain_document(regions),
+        drift_policy=pa.get("drift_policy", "protect"),
+        sources=sources, section_bodies=regions)
+
+
 def _plan_claude_code(reg, machine_name, spec, paths, servers=None) -> list[Output]:
     outputs: list[Output] = []
     machine = reg.machines[machine_name]
-    is_context_tree_machine = hosts_context_tree(machine)
     cf = spec["context_file"]
-    stub_map = cf.get("stub_import") or {}
     reg_root = _reg_root_norm(reg)
-    suppressed = _suppressed_examples(reg) if not is_context_tree_machine else set()
+    suppressed = _suppressed_examples(reg)
+    is_win = machine.get("os") == "windows"
 
+    def _norm(path: str) -> str:
+        path = path.replace("\\", "/")
+        return path.casefold() if is_win else path
+
+    # AGENTS.md paths this machine's context tree already plans: claude-code writes only the
+    # pointer beside such a file, so one folder never gets two AGENTS.md outputs.
+    tree_agents: set[str] = set()
+    if "context-tree" in machine.get("targets", []):
+        tree_agents = {_norm(o.deploy_path) for o in _plan_context_tree(
+            reg, machine_name, reg.targets["context-tree"], paths)}
+
+    # Every project folder on this machine gets an AGENTS.md (the coding persona, the project's
+    # builder prose and the generated navigation and document map) and a CLAUDE.md whose only
+    # line points to it. The Mitos checkout itself holds its own tracked AGENTS.md, so it gets
+    # the pointer alone.
     for slug, proj in reg.projects.items():
         local = _local(reg, machine_name, proj)
-        if not local:
+        if not local or slug in suppressed:
             continue
         local = local.rstrip("/")
         local_norm = local.replace("\\", "/").rstrip("/")
-
-        pg = reg.graphs.get(slug) if not is_context_tree_machine and slug not in suppressed else None
-
-        if pg and local_norm != reg_root:
-            # Non-context-tree workstation + project has a knowledge graph: emit a self-contained
-            # AGENTS.md (full doc context + prose header) and a stub CLAUDE.md → @AGENTS.md.
-            # The prose is resolved under the context-tree audience so that shared context
-            # partials (audience: [context-tree]) are visible without requiring a
-            # separate claude-code audience declaration on each partial.
-            from . import graph as graphmod
-            prose_src, prose = _project_prose(reg, proj, "context-tree")
-            gen_body = _project_doc_block(
-                reg, proj, pg, graphmod.project_full_markdown,
-                level=2 if prose_src else 1,
-                emit_heading=_connection_emit(proj, prose))
-            # A project may ALSO have a context_tree mount — two AGENTS.md-shaped files
-            # then legitimately coexist (this one: the doc/repo index; the mount: a full
-            # operating tree). Name the split rather than leave a reader to guess.
-            at_subdir = proj.get("context_tree")
-            if at_subdir:
-                gen_body = gen_body.rstrip("\n") + "\n\n" + render.context_tree_note_block(at_subdir)
-            agents_path = f"{local}/AGENTS.md"
-            regions = _project_node_regions(proj, prose_src, prose, gen_body)
-            if prose_src:
-                outputs.append(_mixed_doc_output(
-                    "claude-code", agents_path, regions, prose_src, "protect"))
-            else:
-                outputs.append(Output(
-                    target="claude-code", kind="text", deploy_path=agents_path,
-                    dist_rel=f"claude-code/{safe_rel(agents_path)}",
-                    content=render.plain_document(
-                        [(s, b.rstrip("\n")) for s, b in regions if b.strip()]),
-                    drift_policy="generated", sources=[],
-                ))
-            claude_path = f"{local}/{cf['filename']}"
-            outputs.append(Output(
-                target="claude-code", kind="text",
-                deploy_path=claude_path,
-                dist_rel=f"claude-code/{safe_rel(claude_path)}",
-                content=render.stub_document("@AGENTS.md"),
-                drift_policy=cf.get("drift_policy", "protect"), sources=[],
-            ))
-        else:
-            # agents-md machines, no-graph projects, or suppressed examples: emit CLAUDE.md
-            # only (existing behaviour — stub_map or inlined repo context or skip).
-            deploy_path = f"{local}/{cf['filename']}"
-            section_bodies: list = []
-            ctx = proj.get("context") or {}
-            if slug in stub_map and is_context_tree_machine:
-                # the stub @AGENTS.md is valid only because the agents-md target deploys
-                # that AGENTS.md at this same root on this machine.
-                content, sources = render.stub_document(stub_map[slug]), []
-            elif slug in stub_map:
-                # claude-code-only machine: no AGENTS.md is generated here, so a stub
-                # import would dangle. Inline the project's builder context into a
-                # self-contained CLAUDE.md instead, so AGENTS/CLAUDE never split.
-                builder = ctx.get("builder")
-                if not builder:
-                    continue  # nothing to inline → no CLAUDE.md
-                srcs = [(_strip_reg(builder) if s == "{project.context.repo}" else s)
-                        for s in cf["sources"]]
-                sections = _sections(reg, srcs, "claude-code")
-                content, sources, section_bodies = (
-                    render.plain_document(sections), srcs, _multi(sections))
-            else:
-                if "repo" not in ctx:
-                    continue  # no code-structure context → no CLAUDE.md
-                srcs = [(_strip_reg(ctx["repo"]) if s == "{project.context.repo}" else s)
-                        for s in cf["sources"]]
-                sections = _sections(reg, srcs, "claude-code")
-                content, sources, section_bodies = (
-                    render.plain_document(sections), srcs, _multi(sections))
-            outputs.append(Output(
-                target="claude-code", kind="text", deploy_path=deploy_path,
-                dist_rel=f"claude-code/{safe_rel(deploy_path)}",
-                content=content, drift_policy=cf.get("drift_policy", "protect"),
-                sources=sources, section_bodies=section_bodies,
-            ))
+        agents_path = f"{local}/AGENTS.md"
+        if local_norm != reg_root and _norm(agents_path) not in tree_agents:
+            outputs.append(_claude_code_agents_md(reg, proj, spec, agents_path))
+        claude_path = f"{local}/{cf['filename']}"
+        outputs.append(Output(
+            target="claude-code", kind="text",
+            deploy_path=claude_path,
+            dist_rel=f"claude-code/{safe_rel(claude_path)}",
+            content=render.stub_document("@AGENTS.md"),
+            drift_policy=cf.get("drift_policy", "protect"), sources=[],
+        ))
     # scope: global (default) skills targeting claude-code deploy once to the personal
     # skills directory (claude_code_skills, ~/.claude/skills/) — available in every
     # project on this machine, no per-project binding needed. Mirrors antigravity's

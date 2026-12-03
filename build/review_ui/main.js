@@ -12,7 +12,7 @@ import { refresh, reloadFromDisk } from "./core/api.js";
 import { $, copyText } from "./core/dom.js";
 import { S, LS, store } from "./core/state.js";
 import { composeOutput, renderCompose } from "./shell/compose.js";
-import { closeDeployConfirm, confirmDeploy, openDeployConfirm, repositionOpsDrawer, runCompile } from "./shell/ops.js";
+import { closeDeployConfirm, confirmDeploy, openCommitDialog, openDeployConfirm, repositionOpsDrawer, runCompile, runPull } from "./shell/ops.js";
 import { closePalette, movePaletteSelection, openPalette, renderPaletteResults, selectPaletteResult } from "./shell/palette.js";
 import { bootTheme, wireHeader } from "./shell/header.js";
 import { showTab } from "./shell/rail.js";
@@ -105,6 +105,8 @@ $("graph-dock-discard").onclick = () => discardGraphDraft();
 $("refresh").onclick = () => reloadFromDisk();
 $("nav-compile").onclick = () => runCompile();
 $("nav-deploy").onclick = () => openDeployConfirm();
+$("nav-pull").onclick = () => runPull();
+$("nav-commit").onclick = () => openCommitDialog();
 $("ops-machine").onchange = () => {
   S.opsMachine = $("ops-machine").value || null;
   store.set(LS.opsMachine, S.opsMachine);

@@ -19,6 +19,8 @@
 # the generated allowlist.
 
 target: antigravity
+# The harness role this target feeds: a partial whose `audience:` names `coding` reaches it.
+role: coding
 project_surface: true
 
 # mcp_config.json — the server connections. Confirmed shared across Antigravity 2.0,

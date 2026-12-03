@@ -1,5 +1,5 @@
 ---
-audience: [context-tree]
+audience: [assistant]
 ---
 ## About Me
 

@@ -80,7 +80,7 @@ route every document request through tools it cannot call.
 Declare the dependency and the skill self-limits:
 
 ```yaml
-requires_server: my-server  # a server key from your connections/servers.yaml
+requires_server: my-server  # a server key from your registry/local/connections/servers.yaml
 ```
 
 It then deploys **only** to machines that declare that server in their profile's
@@ -153,17 +153,17 @@ Every `{{token}}` in a prompt body that is not one of Mitos's own personalizatio
 An **Agent** is a customized persona or subagent that can be deployed across supporting AI harnesses (such as Claude Code or custom overlay targets). It bundles a description, an optional goal, specific instructions, and a set of deployed skills.
 
 ### File Location
-Agents are authored as individual Markdown files:
-- `registry/agents/<name>.md` (public core)
-- `registry/local/agents/<name>.md` (private local overlay)
+Agents are authored as individual Markdown files in your private overlay (core ships none):
+- `registry/local/agents/<name>.md`
 
 ### Agent File Schema
-The file begins with YAML frontmatter containing `name` and `description`, with optional `goal`, `skills`, and harness-specific configuration blocks:
+The file begins with YAML frontmatter containing `name`, `description`, and `targets`, with optional `goal`, `skills`, and harness-specific configuration blocks:
 
 ```markdown
 ---
 name: researcher
 description: "Researches questions across code, documentation, and web"
+targets: [claude-code]
 goal: "Provide thorough, factual research summaries with citations"
 skills: [changelog]
 claude-code:
@@ -177,18 +177,18 @@ sources, synthesize key findings, and provide structured references...
 ```
 
 ### Portable and Harness-Specific Options
-- **Portable fields**: `name` (required slug matching filename stem), `description` (required), `goal` (optional intent statement), and `skills` (optional list of required skill names).
+- **Portable fields**: `name` (required slug matching filename stem), `description` (required), `targets` (required non-empty list of known targets), `goal` (optional intent statement), and `skills` (optional list of required skill names).
   - For harnesses without a native goal field (e.g. Claude Code), the `goal:` is automatically folded into the rendered body text.
 - **Named harness blocks**: Specific harnesses can be configured via a top-level block named after the target (e.g. `claude-code:`). These options are passed directly to that harness and ignored by other harnesses.
 
 ### Validation Rules
 - **Name**: Must be a valid slug (`[a-z0-9-]+`) and exactly match the filename stem (e.g. `researcher.md` must declare `name: researcher`).
-- **Fields**: `description` must be a non-empty string.
+- **Fields**: `description` must be a non-empty string, and `targets` must be a non-empty list of known targets.
 - **Skill Compatibility**: Each skill in `skills:` must exist in the registry and deploy to the target harness. If a target declares `supports_skills: false`, a plan-time warning is issued.
 - **Machine Deployment**: Each required skill must actually be deployed to the machine running the agent (not excluded by machine-level skill curation).
 
 ### Machine Curation
-You can curate which agents deploy to a machine using `agents:` in the machine profile (`machines/<name>.yaml` or `registry/local/machines/<name>.yaml`):
+You can curate which agents deploy to a machine using `agents:` in your machine profile (`registry/local/machines/<name>.yaml`):
 
 ```yaml
 agents:
@@ -200,7 +200,7 @@ agents:
 When an agent is removed or deselected, its deployed file on the host machine becomes an orphan. To clean up deselected or deleted agents from the target host, run deploy with `--prune`:
 
 ```bash
-python build/compile.py deploy --machine <machine-name> --prune
+./mitos deploy --machine <machine-name> --prune
 ```
 
 
@@ -208,7 +208,7 @@ python build/compile.py deploy --machine <machine-name> --prune
 
 ## Retired prompt fields
 
-Earlier releases deployed prompts to Claude Code as slash commands. That is gone: a `targets:` key in a prompt's frontmatter and a `prompts:` list in a project manifest are retired. `compile` still passes — it reports each one as retired and ignores it. Delete them, and run `deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
+Earlier releases deployed prompts to Claude Code as slash commands. That is gone: a `targets:` key in a prompt's frontmatter and a `prompts:` list in a project manifest are retired. `compile` still passes — it reports each one as retired and ignores it. Delete them, and run `./mitos deploy --machine <name> --prune` to remove slash commands an earlier deploy wrote.
 
 ---
 
@@ -216,5 +216,5 @@ Earlier releases deployed prompts to Claude Code as slash commands. That is gone
 
 1. **Write the asset**: Create the skill folder or prompt file in `registry/local/`.
 2. **Bind to a project** (project-scoped skills only): Edit the target project's manifest under `registry/local/projects/<slug>.yaml`.
-3. **Validate**: Run `python build/compile.py compile` to run schema checks.
-4. **Use or deploy**: A prompt is ready as soon as it compiles — open it in the Prompts view (`python build/compile.py review`). A skill or agent is materialized into your project checkouts or global config directories with `python build/compile.py deploy --machine <name>`.
+3. **Validate**: Run `./mitos compile` to run schema checks.
+4. **Use or deploy**: A prompt is ready as soon as it compiles — open it in the Prompts view (`./mitos review`). A skill or agent is materialized into your project checkouts or global config directories with `./mitos deploy --machine <name>`.

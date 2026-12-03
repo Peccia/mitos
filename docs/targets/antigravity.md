@@ -1,9 +1,11 @@
 # Mitos Target Guide: Antigravity
 
+Antigravity is a **`coding`** harness (`role: coding` in `targets/antigravity.yaml`): identity partials
+addressed to the `coding` role are the ones it reads.
+
 This guide describes how to configure and deploy Mitos registry assets for **Antigravity**,
-the agentic IDE + CLI (`target: antigravity`) — the successor to Gemini CLI, which retires
-2026-06-18. One target key covers both the Antigravity IDE and Antigravity CLI; there is no
-separate `gemini` target.
+the agentic IDE + CLI (`target: antigravity`). One target key covers both the Antigravity IDE
+and Antigravity CLI.
 
 Mitos deploys Antigravity's MCP wiring and custom skills directly to the paths the IDE/CLI
 reads. Antigravity takes its context from the `AGENTS.md` files other targets write (below).
@@ -24,18 +26,11 @@ Claude Code consumes), so Mitos treats it like the other harnesses — one skill
 | **Tool Permissions** | ⚠️ Unverified | `config.json` merge of `mcp(<entry>/<tool>)` grants for every wired server — see the caveat below |
 
 > **Permissions file caveat (2026-07-08):** the `config.json` / `userSettings.globalPermissionGrants.allow`
-> structure this target emits does not match any documented Gemini CLI or Antigravity CLI schema
-> found during research — real Gemini CLI permission keys are `tools.allowed` /
-> `mcpServers.<name>.trust` inside `settings.json`, not a separate `config.json`. This block
-> predates the antigravity rename and hasn't been re-verified against a real installed
+> structure this target emits does not match any documented Antigravity CLI schema
+> found during research and hasn't been re-verified against a real installed
 > `config.json`/`settings.json`. Treat `mcp_config.json` as solid; treat the permissions merge as
 > unconfirmed until checked against your actual Antigravity CLI install (`agy config --edit` or
 > equivalent).
->
-> **Gemini CLI retires 2026-06-18.** Antigravity CLI can import an existing `~/.gemini/` setup
-> (`agy plugin import gemini`) — MCP servers, allowlists, keybindings, theme — into its own
-> `~/.gemini/antigravity-cli/settings.json`, a different file/format than what this target emits
-> today. That migration is tracked separately.
 
 ---
 
@@ -48,7 +43,7 @@ Add the following to your machine profile (`registry/local/machines/<name>.yaml`
 ```yaml
 targets:
   - antigravity
-  # - context-tree    # optional: include if mounting a context tree (context_tree: in project manifests)
+  # - context-tree    # optional: for a machine-wide tree (paths.context_root); a project's context_tree: mount works without it
 
 paths:
   # Antigravity's GLOBAL skills directory (all workspaces) — per the official
@@ -59,7 +54,7 @@ paths:
   # The base directory where your codebase checkouts reside
   projects_root: "~/Projects"
 
-  # MCP connections + tool permissions — shared with classic Gemini CLI until it retires
+  # MCP connections + tool permissions
   antigravity_config: "~/.gemini/config"
 ```
 
@@ -74,8 +69,10 @@ paths:
 ### 1. Context delivery (`AGENTS.md`)
 Antigravity natively reads `AGENTS.md` files to understand identity and project background. The
 `antigravity` target writes none itself; on the same machine these do:
-- **`claude-code`** (a workstation, no `context-tree`): `<local_path>/AGENTS.md` for each project
-  with a knowledge graph — the project's prose plus its document index.
+- **`claude-code`**: `<local_path>/AGENTS.md` in every project folder, with a pointer `CLAUDE.md`
+  beside it — the coding persona, the project's `context.builder` prose and its document index
+  (an empty index when it has no knowledge graph). Where `context-tree` is also a target and
+  already writes that folder's `AGENTS.md`, claude-code adds only the pointer.
 - **`context-tree`**: the roster `<context_root>/Projects/AGENTS.md` with a `<Name>/AGENTS.md` per
   project, or the same tree inside one project's checkout (`context_tree:`); and, for a
   project with `builder` context, an `AGENTS.md` at its `local_path`.
@@ -108,7 +105,7 @@ discovered and loaded by Antigravity for that project automatically.
 
 > **Migration note:** earlier Mitos versions deployed flat `{name}.md` files (frontmatter
 > stripped) plus `prompt-{name}.md` prompt files. After upgrading, those become **orphans**
-> on the next deploy — review the orphan list and remove them with `deploy --prune`.
+> on the next deploy — review the orphan list and remove them with `./mitos deploy --prune`.
 
 ---
 
@@ -116,6 +113,6 @@ discovered and loaded by Antigravity for that project automatically.
 
 - **Context (`protect` policy)**: Context files use the `protect` policy. If you or the IDE edit `AGENTS.md` in place, future deploys will block. Pull those changes back using:
   ```bash
-  python build/compile.py adopt /path/to/AGENTS.md
+  ./mitos adopt /path/to/AGENTS.md
   ```
 - **Skills (`harvest` policy)**: Skills are expected to adapt during use. If the IDE refines a skill on disk, Mitos will automatically snapshot the changes to your `inbox/` as proposals during the next deploy, then align the file back to the registry. You can accept these proposals in the Operator Console.

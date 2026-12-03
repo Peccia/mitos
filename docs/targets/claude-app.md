@@ -14,7 +14,7 @@ It merges what used to be two targets (`claude-ai` for skills + `claude-desktop`
 |---|---|---|
 | Skills | ✅ (manual upload) | Staged as `.zip` at `claude_skills_staging`; uploaded once at claude.ai → Customize > Skills; syncs to web + Desktop |
 | MCP — https servers | ✅ via UI | Add in Customize > Connectors (account-level, syncs everywhere). Not Mitos-deployed. |
-| MCP — LAN/HTTP servers | ⚠️ Desktop-only workaround | Connectors UI rejects non-https URLs — **do not use it**. Run `deploy --lane connections`; Mitos writes an `npx mcp-remote` bridge into `claude_desktop_config.json` directly. Restart Desktop and the connector appears automatically. **Requires Node.js/npx.** The HTTP server must be running before Desktop starts. |
+| MCP — LAN/HTTP servers | ⚠️ Desktop-only workaround | Connectors UI rejects non-https URLs — **do not use it**. Run `./mitos deploy --lane connections`; Mitos writes an `npx mcp-remote` bridge into `claude_desktop_config.json` directly. Restart Desktop and the connector appears automatically. **Requires Node.js/npx.** The HTTP server must be running before Desktop starts. |
 | Project custom instructions | ❌ UI-only | Account-side, no filesystem path |
 | Prompts | ❌ no native slot | Console Prompt Library = copy-paste |
 
@@ -37,13 +37,13 @@ Claude Desktop reads its MCP server configuration from a JSON file Mitos can wri
 > explicit machine `home`) but does **not** expand environment variables — a literal
 > `%APPDATA%` would create a bogus folder by that name.
 
-**This is a connections concern, not a prompts concern** — it wires MCP servers into Desktop exactly as `connections/servers.yaml` wires them into any other target. The MCP half of `targets/claude-app.yaml` lives on the `--lane connections` deploy lane (the skills half is on `--lane content`).
+**This is a connections concern, not a prompts concern** — it wires MCP servers into Desktop exactly as `registry/local/connections/servers.yaml` wires them into any other target. The MCP half of `targets/claude-app.yaml` lives on the `--lane connections` deploy lane (the skills half is on `--lane content`).
 
 > **Do not use "Add custom connector" in the Desktop UI for Mitos-managed servers.**
 > The Connectors UI (Desktop menu → Connectors → Add connectors) is for manually adding
 > *external* HTTPS servers — it cannot add a LAN/HTTP server (rejects non-https URLs) and
 > it has no knowledge of your `servers.yaml`. After running
-> `deploy --machine <name> --lane connections`, the server entry is written directly into
+> `./mitos deploy --machine <name> --lane connections`, the server entry is written directly into
 > `claude_desktop_config.json` and **appears automatically in the Connectors list after a
 > full Desktop restart** (Quit from the tray, then reopen). No UI steps are needed.
 
@@ -177,4 +177,3 @@ paths:
 two files. Claude Desktop stores its own preferences in this *same* file, so a whole-file write
 would erase them; owning just the wired entries splices the bridges in and leaves every sibling
 key and every server you added by hand intact.
-on the next deploy (the registry wins).

@@ -10,11 +10,11 @@ Use this Documentation Map to navigate the guides and references:
 
 Understand how Mitos models your registry, handles tool configurations, and manages deployment states:
 
-- **[Overlay configuration reference](../registry/README.md)** — Detailed field-by-field reference for project manifests (`projects/<slug>.yaml`), machine profiles (`machines/<name>.yaml`), and server overrides (`connections/servers.yaml`).
+- **[Overlay configuration reference](../registry/README.md)** — Detailed field-by-field reference for project manifests (`registry/local/projects/<slug>.yaml`), machine profiles (`registry/local/machines/<name>.yaml`), and server definitions (`registry/local/connections/servers.yaml`).
 - **[Personal context tree](context-tree.md)** — One context, every harness: deploying personal knowledge trees across workstations and harnesses.
 - **[Managing state & drift](managing-state.md)** — How `deploy`, `adopt`, and `harvest` work under the hood, and how to resolve drift and conflicts.
 - **[The tree-node header taxonomy](context-tree-structure.md)** — The reserved-section contract (`## Navigation`, `## Tools`, `## Skills`, connection sections) every deployed `AGENTS.md` follows, and the plan-time lint that enforces it.
-- **[Syncing across machines](lan-sync.md)** — Setting up `mitos sync` to carry your private context overlay across your fleet using git.
+- **[Syncing across machines](lan-sync.md)** — Setting up `./mitos sync` to carry your private context overlay across your fleet using git.
 
 ---
 
@@ -23,7 +23,7 @@ Understand how Mitos models your registry, handles tool configurations, and mana
 Guides for configuring Mitos to deploy custom context and skills into specific AI tools:
 
 - **[Claude Code target](targets/claude-code.md)** — Integrating per-project `CLAUDE.md`, skills, and the machine's MCP servers (`~/.claude.json`).
-- **[Antigravity target](targets/antigravity.md)** — MCP server access, tool permissions, native `AGENTS.md` context, and global/project-scoped skill delivery (`antigravity` target — covers Antigravity IDE + CLI, and Gemini CLI until it retires 2026-06-18; see [the legacy Gemini CLI note](targets/gemini-cli.md)).
+- **[Antigravity target](targets/antigravity.md)** — MCP server access, tool permissions, native `AGENTS.md` context, and global/project-scoped skill delivery (`antigravity` target — covers Antigravity IDE + CLI).
 - **[Claude app target](targets/claude-app.md)** — The claude.ai account surface (web + Desktop): staging skill zips for manual upload, and an `npx mcp-remote` bridge for each LAN/HTTP MCP server on Desktop.
 
 ---
@@ -52,9 +52,9 @@ Take control of your registry and author your own skills and prompts:
 
 | Task | Command |
 |---|---|
-| **Validate Registry** | `python build/compile.py compile` |
-| **Preview Deployment** | `python build/compile.py deploy --machine <name> --dry-run` |
-| **Deploy to Tools** | `python build/compile.py deploy --machine <name>` |
-| **Inspect Changes / Drift** | `python build/compile.py diff --machine <name>` |
-| **Adopt In-Place Edit** | `python build/compile.py adopt <path-to-file>` |
-| **Launch Web Console** | `python build/compile.py review` |
+| **Validate Registry** | `./mitos compile` |
+| **Preview Deployment** | `./mitos deploy --machine <name> --dry-run` |
+| **Deploy to Tools** | `./mitos deploy --machine <name>` |
+| **Inspect Changes / Drift** | `./mitos diff --machine <name>` |
+| **Adopt In-Place Edit** | `./mitos adopt <path-to-file>` |
+| **Launch Web Console** | `./mitos review` |

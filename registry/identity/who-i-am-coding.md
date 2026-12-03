@@ -1,5 +1,5 @@
 ---
-audience: [claude-code]
+audience: [coding]
 ---
 ## About Me
 

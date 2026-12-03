@@ -154,8 +154,9 @@ def test_local_path_resolution():
 def test_resolved_project_paths_unchanged():
     # the manifests' relative entries must land exactly where the absolute ones did;
     # uses only example-project (core registry, no overlay dependency)
-    outs = planner.plan_machine(_full_windows_rig(), "example-windows")
-    assert any(o.deploy_path == "C:/Projects/example-project/CLAUDE.md" for o in outs)
+    rig = _full_windows_rig()
+    assert planner._local(rig, "example-windows", rig.projects["example-project"]) == (
+        "C:/Projects/example-project")
 
 def test_per_machine_server_url():
     # the neutral core ships gws at localhost with no per-machine overrides (urls: {}).
@@ -1714,3 +1715,141 @@ def test_server_schema_validation_alias_transport_and_headers():
     with raises(RegistryError) as e:                     # the error names machine and both servers
         _validate(rig_with(a={**url, "alias": "same"}, b={**cmd, "alias": "same"}))
     assert "example-windows" in str(e.value) and "'a'" in str(e.value) and "'b'" in str(e.value)
+
+
+def _write_manifest(tmp, slug: str, body: str) -> None:
+    d = tmp / "registry" / loader.LOCAL_OVERLAY / "projects"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{slug}.yaml").write_text(body, encoding="utf-8")
+
+
+def test_any_stage_value_is_ignored():
+    """FR-17: a manifest's `stage:` is retired. A leftover line of ANY value loads, draws no
+    warning, reaches no deployed output, and the console state carries no stage."""
+    from agentic import commands, review
+    _treg, tmp = _temp_registry()
+    # the label the context tree reads, so the project reaches a deployed node
+    key = loader.load(tmp).targets["context-tree"]["trees"]["projects"]["project_context_key"]
+    _write_manifest(tmp, "zeta", "slug: zeta\nname: Zeta\nstage: banana\n"
+                                 f"context:\n  {key}: registry/context/projects/example-project.md\n")
+    from agentic.graph import ProjectGraph, canonical_jsonld
+    gdir = tmp / "registry" / loader.LOCAL_OVERLAY / "graph"
+    gdir.mkdir(parents=True, exist_ok=True)
+    (gdir / "zeta.jsonld").write_text(canonical_jsonld(ProjectGraph(
+        slug="zeta", name="Zeta", description="", documents=[], efforts=[], path=None)),
+        encoding="utf-8")
+    reg2 = loader.load(tmp)
+    assert "zeta" in reg2.projects
+    assert any(o.deploy_path.endswith("Zeta/AGENTS.md") for o in planner.plan_machine(reg2, "rig")), (
+        "the project reaches no deployed output, so the banana check below proves nothing")
+    assert not [w for w in reg2.warnings if "stage" in w.lower() or "banana" in w], reg2.warnings
+    for machine in reg2.machines:
+        for out in planner.plan_machine(reg2, machine):
+            assert "banana" not in out.content, (machine, out.deploy_path)
+    st_projects = review.state(reg2)["graphs"]
+    assert any(g["slug"] == "zeta" for g in st_projects)
+    assert all("stage" not in g for g in st_projects)
+    assert commands.cmd_compile(reg2, tmp / "dist-ignored") == 0
+
+
+def test_manifest_without_stage_loads():
+    """FR-20: a manifest that holds no `stage:` line loads, and compile reports no error."""
+    from agentic import commands
+    _treg, tmp = _temp_registry()
+    _write_manifest(tmp, "eta", "slug: eta\nname: Eta\n")
+    reg2 = loader.load(tmp)
+    assert reg2.projects["eta"]["name"] == "Eta"
+    assert "stage" not in reg2.projects["eta"]
+    assert commands.cmd_compile(reg2, tmp / "dist-eta") == 0
+
+
+def test_context_label_other_than_builder_is_refused():
+    """FR-16 / T-7: a manifest that binds context under any label but `builder` is refused at
+    load, and the error names the project, the label and the rule."""
+    from conftest import raises
+    for label in ("assistant", "repo"):
+        _treg, tmp = _temp_registry()
+        _write_manifest(tmp, "badlabel", "slug: badlabel\nname: Bad Label\n"
+                                         f"context:\n  {label}: registry/context/projects/example-project.md\n")
+        with raises(loader.RegistryError) as e:
+            loader.load(tmp)
+        msg = str(e.value)
+        assert "project badlabel" in msg and repr(label) in msg, msg
+        assert "builder is the only context label" in msg, msg
+
+
+def test_builder_only_context_is_accepted():
+    """T-7: a manifest binding only `builder` loads, and its partial is the one it names."""
+    _treg, tmp = _temp_registry()
+    _write_manifest(tmp, "goodlabel", "slug: goodlabel\nname: Good Label\n"
+                                      "context:\n  builder: registry/context/projects/example-project.md\n")
+    reg2 = loader.load(tmp)
+    assert reg2.projects["goodlabel"]["context"] == {
+        "builder": "registry/context/projects/example-project.md"}
+
+
+def _plant_target_spec(tmp, name: str, body: str) -> None:
+    d = tmp / "registry" / loader.LOCAL_OVERLAY / "targets"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.yaml").write_text(body, encoding="utf-8")
+
+
+def test_target_role_is_validated():
+    """A target declares `role: assistant | coding`. An unknown role is refused, a target that
+    lists `identity/` partials in a sources list must declare one, a target named after a role
+    is refused (an audience would be ambiguous), and a valid role loads."""
+    from conftest import raises
+    identity = ("context_file:\n  sources: [identity/security.md]\n"
+                "  deploy_to_key: context_root\n  filename: SOUL.md\n  drift_policy: protect\n")
+    # 1. an unknown role
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "bananatool", "target: bananatool\nrole: banana\n")
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "bananatool" in str(e.value) and "'banana'" in str(e.value)
+    assert "assistant" in str(e.value) and "coding" in str(e.value)
+    # 2. identity sources with no role
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "soultool", "target: soultool\n" + identity)
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "soultool" in str(e.value) and "role" in str(e.value)
+    # 3. a target named after a role
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "coding", "target: coding\nrole: coding\n")
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "'coding'" in str(e.value) and "named after a harness role" in str(e.value)
+    # 4. a valid role loads, with and without identity sources
+    _treg, tmp = _temp_registry()
+    _plant_target_spec(tmp, "soultool", "target: soultool\nrole: assistant\n" + identity)
+    _plant_target_spec(tmp, "plaintool", "target: plaintool\n")
+    reg2 = loader.load(tmp)
+    assert reg2.targets["soultool"]["role"] == "assistant"
+    assert "role" not in reg2.targets["plaintool"]
+    assert {t: reg2.targets[t]["role"] for t in ("claude-code", "antigravity", "context-tree", "claude-app")} == {
+        "claude-code": "coding", "antigravity": "coding",
+        "context-tree": "assistant", "claude-app": "assistant"}
+
+
+def test_audience_accepts_roles_and_refuses_unknown_names():
+    """A partial's `audience:` names targets and roles. `[assistant]` and `[coding, claude-code]`
+    load, and visibility follows the target or its role; `[banana]` is refused, naming it."""
+    from conftest import raises
+    _treg, tmp = _temp_registry()
+    ctx = tmp / "registry" / loader.LOCAL_OVERLAY / "context"
+    ctx.mkdir(parents=True, exist_ok=True)
+    (ctx / "for-assistants.md").write_text("---\naudience: [assistant]\n---\n# A\n", encoding="utf-8")
+    (ctx / "for-coders.md").write_text("---\naudience: [coding, claude-code]\n---\n# C\n", encoding="utf-8")
+    reg2 = loader.load(tmp)
+    a = reg2.partials["context/for-assistants.md"]
+    c = reg2.partials["context/for-coders.md"]
+    assert a.visible_to("context-tree", "assistant") and not a.visible_to("claude-code", "coding")
+    assert not a.visible_to("context-tree") and not a.visible_to("context-tree", "coding")
+    assert c.visible_to("claude-code") and c.visible_to("antigravity", "coding")
+    assert not c.visible_to("context-tree", "assistant")
+    (ctx / "for-nobody.md").write_text("---\naudience: [banana]\n---\n# B\n", encoding="utf-8")
+    with raises(loader.RegistryError) as e:
+        loader.load(tmp)
+    assert "for-nobody.md" in str(e.value) and "'banana'" in str(e.value)
+    assert "target or a role" in str(e.value)

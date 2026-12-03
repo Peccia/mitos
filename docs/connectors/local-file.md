@@ -1,8 +1,8 @@
 # Local-file connector
 
 The local-file connector (`local`) maps files from a local directory into the knowledge graph.
-It is the **default connector** — if a project has no `document_store` set, `mitos connect`
-uses this backend automatically, so a fresh open-source clone can build a graph from a local
+Pass `--backend local` to `./mitos connect` when a project has no `document_store` set (or
+`document_store: none`), so a fresh open-source clone can build a graph from a local
 project directory without any MCP server or any credentials.
 
 ## What it produces
@@ -23,33 +23,34 @@ The connector never reads file content — the graph stores references, not bodi
 
 ```bash
 # map an entire local folder (non-recursive by default)
-python build/mitos.py connect --project <slug> --folder-id /path/to/docs
+./mitos connect --project <slug> --backend local --folder-id /path/to/docs
 
 # include nested subdirectories
-python build/mitos.py connect --project <slug> --folder-id /path/to/docs --recursive
+./mitos connect --project <slug> --backend local --folder-id /path/to/docs --recursive
 
 # no folder-id: scope defaults to the current directory
-python build/mitos.py connect --project <slug>
+./mitos connect --project <slug> --backend local
 ```
 
 There is no command-line flag for skipping subdirectories. List them under `exclude_folders:` in
-the project manifest or in the store's entry in `connections/servers.yaml` — see
+the project manifest or in the store's entry in `registry/local/connections/servers.yaml` — see
 [Excluding folders from staging](README.md#excluding-folders-from-staging). This connector
 matches each entry against a directory's name (case-insensitive) or its absolute path.
 
 Like every connector, this produces a `kind: graph` candidate in `inbox/` that you accept in the
-operator console (`python build/compile.py review`). Nothing is written to the registry directly.
+operator console (`./mitos review`). Nothing is written to the registry directly.
 
 ## Identifier stability
 
 The SHA-1 id is derived from the file's **absolute path**. If you move the file to a different
 directory or rename it in-place, its absolute path changes, producing a new id and rendering
-the previous mapping stale. Re-running `mitos connect` and accepting the new candidate
+the previous mapping stale. Re-running `./mitos connect` and accepting the new candidate
 upserts the corrected mapping.
 
 ## No binding required
 
-You do not need a `document_store:` line in the project manifest to use this connector. If the
-line is absent or set to `none`, `connector_for_store` returns a `LocalFileConnector` scoped to
-the current working directory. To use an MCP-backed store instead, add `document_store: <server>`
+You do not need a `document_store:` line in the project manifest to use this connector. When the
+line is absent or set to `none`, pass `--backend local` to `./mitos connect` (optionally with
+`--folder-id <dir>` and `--recursive`; omitting `--folder-id` scopes to the current working
+directory). To use an MCP-backed store instead, add `document_store: <server>`
 and follow the server-specific guide.

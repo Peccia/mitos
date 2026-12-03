@@ -25,7 +25,7 @@ function openProjectEdit(slug) {
   openProjectEditModal(g);
 }
 
-// ── Project header: identity (name, id, stage, layer badges, store), the counts of mapped
+// ── Project header: identity (name, id, layer badges, store), the counts of mapped
 // documents, repositories and bound skills, and the View config and Edit properties controls.
 // Edits propose a `kind: project` inbox candidate (POST /api/project/edit) — reviewed and
 // Accepted in the Inbox like everything else; nothing here writes the registry directly.
@@ -58,7 +58,6 @@ function buildProjectPanel(container, g) {
   const title = el("div", "project-title-row");
   title.append(el("h1", "project-panel-title", g.name),
     chip({ label: g.slug, variant: "status", id: true, title: "Project id" }));
-  if (g.stage) title.append(chip({ label: g.stage, variant: "stage", title: "Stage" }));
   if (g.is_local) title.append(el("span", "badge overlay", "overlay"));
   if (g.hidden) {
     const badge = el("span", "badge", "hidden");
@@ -128,11 +127,11 @@ function repoBasename(url) {
   return parts[parts.length - 1] || "repo";
 }
 
-// ── Edit properties: a modal with the whole form (name, description, stage, document store,
-// the hidden tick, bound skills, repositories with add and remove) and Cancel and Apply.
+// ── Edit properties: a modal with the whole form (name, description, document store,
+// the hidden tick, bound skills, repositories and folders, each with add and remove) and Cancel and Apply.
 function openProjectEditModal(g) {
   const vals = {
-    name: g.name || "", description: g.description || "", stage: g.stage || "",
+    name: g.name || "", description: g.description || "",
     document_store: g.document_store || "none",
     hidden: !!g.hidden,
     skills: (g.skills || []).slice(),
@@ -143,16 +142,13 @@ function openProjectEditModal(g) {
   const descF = field({ kind: "textarea", label: "Description", value: vals.description,
     placeholder: "one-line summary shown on the generated Project Roster" });
   descF.input.rows = 6;
-  const stageF = field({ kind: "select", label: "Stage", options: ["ideation", "speccing", "build", "maintain"],
-    value: vals.stage || "ideation" });
   const storeF = field({ kind: "select", label: "Document Store", value: vals.document_store || "none",
     options: [{ value: "none", label: "none (no document store)" }, ...(S.STATE.known_stores || []).map((s) => ({ value: s, label: s }))] });
-  form.append(nameF, descF, stageF, storeF);
+  form.append(nameF, descF, storeF);
 
   // Hidden — keeps a finished/parked project out of every deployed tree (no tree node, no
   // roster entry, no clone, no per-project AGENTS.md/CLAUDE.md) without touching the
-  // manifest or graph, which still load and query fine. Deliberately separate from Stage:
-  // a `maintain` project still needs its context deployed.
+  // manifest or graph, which still load and query fine.
   const hiddenBox = el("input"); hiddenBox.type = "checkbox"; hiddenBox.checked = !!vals.hidden;
   const hiddenLbl = el("label", "target-check");
   hiddenLbl.append(hiddenBox, document.createTextNode(" Hidden — keep out of every deployed tree"));
@@ -213,6 +209,33 @@ function openProjectEditModal(g) {
   reposWrap.append(rows, button({ label: "+ Add repo", variant: "ghost", onClick: () => addRow("", "") }));
   form.append(reposWrap);
 
+  // Folders — one row per machine the manifest holds a folder for (`local_path`: machine → folder);
+  // add, change and remove freely. The machine select offers the registry's machines plus any the
+  // manifest already names. Apply files the whole map as one Inbox candidate; a relative folder
+  // resolves under that machine's projects_root, an absolute one is taken as it stands.
+  const foldersWrap = el("div", "graph-field");
+  foldersWrap.append(el("label", "", "Folders"));
+  const folderRows = el("div", "project-repo-rows");
+  const folderInputs = [];
+  const machineNames = [...new Set([...(S.STATE.machines || []), ...Object.keys(g.local_path || {})])];
+  const addFolder = (machine, folder) => {
+    const row = el("div", "project-folder-row");
+    const used = new Set(folderInputs.map((f) => f.machineInp.value));
+    const first = machine || machineNames.find((m) => !used.has(m)) || machineNames[0] || "";
+    const machineF = field({ kind: "select", value: first, options: machineNames, ariaLabel: "Machine" });
+    const folderF = field({ value: folder || "", placeholder: "folder, e.g. acme-web or D:/Projects/acme-web", ariaLabel: "Folder" });
+    folderF.input.classList.add("mono");
+    const entry = { machineInp: machineF.input, folderInp: folderF.input };
+    const rm = button({ label: "×", variant: "danger", title: "Remove this folder",
+      onClick: () => { row.remove(); const i = folderInputs.indexOf(entry); if (i >= 0) folderInputs.splice(i, 1); } });
+    row.append(machineF, folderF, rm);
+    folderRows.append(row);
+    folderInputs.push(entry);
+  };
+  for (const [machine, folder] of Object.entries(g.local_path || {})) addFolder(machine, folder);
+  foldersWrap.append(folderRows, button({ label: "+ Add folder", variant: "ghost", onClick: () => addFolder("", "") }));
+  form.append(foldersWrap);
+
   openModal({
     title: "Edit properties", hasForm: true, className: "project-edit-modal", body: [form],
     actions: [{ label: "Apply", variant: "primary", onClick: async (close, applyBtn) => {
@@ -228,12 +251,22 @@ function openProjectEditModal(g) {
       }
       const repoNotes = {};
       for (const r of repos) if (r.description) repoNotes[repoBasename(r.url)] = r.description;
+      const localPath = {};
+      for (const f of folderInputs) {
+        const machine = f.machineInp.value.trim();
+        const folder = f.folderInp.value.trim();
+        if (!machine) { toast("Pick a machine for each folder."); return; }
+        if (!folder) { toast(`Folder is required for ${machine}.`); return; }
+        if (machine in localPath) { toast(`Duplicate machine: ${machine}`); return; }
+        localPath[machine] = folder;
+      }
       const fields = {
-        name, description: descF.input.value.trim(), stage: stageF.input.value,
+        name, description: descF.input.value.trim(),
         document_store: storeF.input.value,
         hidden: hiddenBox.checked,
         skills: Object.keys(skillBoxes).filter((n) => skillBoxes[n] && skillBoxes[n].checked),
         repo: repos.map((r) => r.url), repo_notes: repoNotes,
+        local_path: localPath,
       };
       applyBtn.disabled = true;
       const out = await post("/api/project/edit", { slug: g.slug, fields });
@@ -270,6 +303,20 @@ function openNewProjectModal() {
     onChange: (v) => { draft.document_store = v; } });
   body.push(slugF, nameF, storeF);
 
+  // Create context — ticked as the dialog opens: writes the project's context file from the
+  // starter and binds it under `builder`. A one-time choice; the file is edited by hand after.
+  const ctxBox = el("input"); ctxBox.type = "checkbox"; ctxBox.checked = true;
+  const ctxLbl = el("label", "target-check");
+  ctxLbl.append(ctxBox, document.createTextNode(" Create context"));
+  const ctxHint = el("span", "ui-field__hint");
+  const syncCtxHint = () => {
+    ctxHint.textContent = `Writes registry/local/context/projects/${slugF.input.value.trim() || "<slug>"}.md `
+      + "from the starter and binds it as the project's builder context.";
+  };
+  slugF.input.addEventListener("input", syncCtxHint);
+  syncCtxHint();
+  body.push(ctxLbl, ctxHint);
+
   const ref = openModal({
     title: "New project", hasForm: true, className: "new-project-modal", body,
     onClose: () => { resetNewProjectDraft(); },
@@ -285,6 +332,7 @@ function openNewProjectModal() {
       btn.textContent = "Creating…";
       const data = await post("/api/project/new", {
         slug: rawSlug, name: nameF.input.value.trim(), document_store: storeF.input.value,
+        create_context: ctxBox.checked,
       });
       if (!data || !data.ok) {
         toast(data ? (data.error || "Failed to create project.") : "Request failed: server unreachable.");

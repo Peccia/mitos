@@ -1,5 +1,6 @@
 // The one header above every view: `mitos / <view>`, the compile pill and machine selector (rendered by
-// shell/ops.js into the same elements), Appearance, the Dark/Light toggle, and Reload, Compile and Deploy.
+// shell/ops.js into the same elements), Appearance, the Dark/Light toggle, and Reload, Compile, Deploy,
+// Pull and Commit (the last two act on the overlay, registry/local, against its hub).
 // Static markup lives in index.html; this module owns the view name and the theme toggle.
 import { $ } from "../core/dom.js";
 import { S } from "../core/state.js";

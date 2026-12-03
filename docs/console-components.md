@@ -47,7 +47,6 @@ visible 2px focus ring and a 24px minimum height and width.
 | `input` (with `onRemove`) | a removable value (a saved filter, a bound project) |
 | with icon | a chip with a leading glyph |
 | `status` + `tone` (`ok`, `info`, `pending`, `error`) | a read-only state: Compiled, Pending, Done, Hidden |
-| `stage` | a project's stage, in the note's violet |
 
 ### field
 

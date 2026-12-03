@@ -329,16 +329,144 @@ def git_status(repo_root, cfg: dict, machine: str) -> list[str]:
                         f"or `mitos sync clone` first")
     _verify_hub(overlay, remote, hub)
     keyline = _apply_ssh_key(overlay, ssh_key)
+    ov = git_overview(repo_root, cfg)
+    dirty = "\n".join(f"{xy} {path}" for xy, path in ov["changes"])
+    lines = [f"overlay: {overlay.as_posix()} (machine {ov['machine'] or '—'}, hub {hub})"]
+    if keyline:
+        lines.append(keyline)
+    lines.append(f"{ov['behind']} behind / {ov['ahead']} ahead of {remote}/{branch}")
+    lines.append("working tree: " + (f"dirty\n{dirty}" if dirty else "clean"))
+    return lines
+
+
+# ── the console's Pull and Commit ─────────────────────────────────────────────────────────
+# `mitos sync pull --no-deploy`, `mitos sync commit --message M` and `mitos sync status --json`
+# are what the operator console runs, as subprocesses (invariant #11: the compiler and the
+# console import no network code). They share `git_sync`'s guards, and differ from it in four
+# ways: Pull never deploys and never pushes; Commit makes the commit the owner confirmed, then
+# rebases it onto the hub and pushes it; a conflict is undone with `git rebase --abort`, so the
+# overlay is exactly as it was before the press (a commit just made stays local and unpushed);
+# and git runs with its hooks off for the pull, because the auto-deploy hook would otherwise
+# deploy a machine the owner only asked to bring up to date. Nothing here ever forces.
+
+_NO_HOOKS = "mitos-no-hooks"        # a folder that never exists: git finds no hooks in it
+_FILES_HEAD = "files:"              # a message's file list: this line, then one indented path each
+
+
+def _open_overlay(repo_root, cfg: dict) -> tuple[Path, str, str]:
+    """The guards `git_sync` runs first — a repo, the configured hub, the profile's ssh key —
+    returning (overlay, remote, branch)."""
+    overlay = _overlay(repo_root)
+    hub, remote, branch, ssh_key = _cfg(cfg)
+    if not (overlay / ".git").exists():
+        raise SyncError(f"{overlay.as_posix()} is not a git repo yet — run `mitos sync init` "
+                        f"or `mitos sync clone` first")
+    _verify_hub(overlay, remote, hub)
+    _apply_ssh_key(overlay, ssh_key)
+    return overlay, remote, branch
+
+
+def _rebase_in_progress(overlay: Path) -> bool:
+    gitdir = overlay / ".git"
+    return (gitdir / "rebase-merge").exists() or (gitdir / "rebase-apply").exists()
+
+
+def _refuse_rebase(overlay: Path) -> None:
+    if _rebase_in_progress(overlay):
+        raise SyncError("a previous sync left an unresolved rebase in registry/local/ — finish "
+                        "it (`git rebase --continue`) or abort it (`git rebase --abort`), then "
+                        "re-run. Never force.")
+
+
+def _changes(overlay: Path) -> list[list[str]]:
+    """Every uncommitted change as [two-letter status, path], untracked files one by one."""
+    out = _git(overlay, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout
+    parts = out.split("\0")
+    changes: list[list[str]] = []
+    i = 0
+    while i < len(parts):
+        entry = parts[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        xy, path = entry[:2], entry[3:]
+        if xy[0] in "RC":          # a rename or copy is followed by the path it came from
+            i += 1
+        changes.append([xy, path])
+    return changes
+
+
+def _with_files(headline: str, files: list[str]) -> str:
+    if not files:
+        return headline
+    return headline + "\n" + _FILES_HEAD + "\n" + "\n".join(f"  {f}" for f in files)
+
+
+def git_overview(repo_root, cfg: dict) -> dict:
+    """Where the overlay stands against its hub, fetched now: the machine the overlay records,
+    how far behind and ahead it is, every uncommitted change, and whether a rebase is stopped."""
+    overlay, remote, branch = _open_overlay(repo_root, cfg)
     recorded = _git(overlay, "config", "mitos.machine", check=False).stdout.strip()
-    _git(overlay, "fetch", remote, branch, check=False)
+    fetched = _git(overlay, "fetch", remote, branch, check=False)
+    fetch_error = "" if fetched.returncode == 0 else (fetched.stderr or fetched.stdout).strip()
     behind = _git(overlay, "rev-list", "--count", f"HEAD..{remote}/{branch}",
                   check=False).stdout.strip() or "0"
     ahead = _git(overlay, "rev-list", "--count", f"{remote}/{branch}..HEAD",
                  check=False).stdout.strip() or "0"
-    dirty = _git(overlay, "status", "--porcelain").stdout.strip()
-    lines = [f"overlay: {overlay.as_posix()} (machine {recorded or '—'}, hub {hub})"]
-    if keyline:
-        lines.append(keyline)
-    lines.append(f"{behind} behind / {ahead} ahead of {remote}/{branch}")
-    lines.append("working tree: " + (f"dirty\n{dirty}" if dirty else "clean"))
+    return {"machine": recorded, "behind": int(behind), "ahead": int(ahead),
+            "changes": _changes(overlay), "rebase_in_progress": _rebase_in_progress(overlay),
+            "remote": remote, "branch": branch, "fetch_error": fetch_error}
+
+
+def _rebase_onto_hub(overlay: Path, remote: str, branch: str) -> str:
+    """`git pull --rebase` with hooks off. On a conflict (or any failure that stopped a rebase)
+    it collects the conflicting files, aborts the rebase so nothing is left half-applied, and
+    raises a SyncError naming each file."""
+    hooks = f"core.hooksPath={(overlay / '.git' / _NO_HOOKS).as_posix()}"
+    res = _git(overlay, "-c", hooks, "pull", "--rebase", remote, branch, check=False)
+    if res.returncode == 0:
+        return f"pull: rebased onto {remote}/{branch}"
+    said = (res.stderr or res.stdout).strip()
+    files = [f for f in _git(overlay, "diff", "--name-only", "--diff-filter=U", "-z",
+                             check=False).stdout.split("\0") if f]
+    if _rebase_in_progress(overlay):
+        _git(overlay, "-c", hooks, "rebase", "--abort", check=False)
+    if files:
+        raise SyncError(_with_files(
+            "the hub's commits conflict with this overlay's — nothing was forced or pushed, and "
+            "the rebase was undone, so the overlay is as it was before. Resolve it with "
+            "`mitos sync` in a terminal.", files))
+    raise SyncError("git pull --rebase failed in registry/local/ — nothing was changed.\n" + said)
+
+
+def git_pull_only(repo_root, machine: str, cfg: dict) -> list[str]:
+    """Bring the overlay up to date with its hub and do nothing else: refuse an overlay with
+    uncommitted changes (naming them), rebase onto the hub, never deploy and never push."""
+    overlay, remote, branch = _open_overlay(repo_root, cfg)
+    _refuse_rebase(overlay)
+    _assert_clean(overlay)
+    return [_rebase_onto_hub(overlay, remote, branch)]
+
+
+def git_commit(repo_root, machine: str, cfg: dict, message: str) -> list[str]:
+    """Commit every overlay change under `message`, rebase the commit onto the hub's and push
+    it. A blank message and a clean tree are refused. On a conflict the commit stays local."""
+    overlay, remote, branch = _open_overlay(repo_root, cfg)
+    _refuse_rebase(overlay)
+    message = (message or "").strip()
+    if not message:
+        raise SyncError("Enter a commit message")
+    if not _changes(overlay):
+        raise SyncError("Nothing to commit")
+    _ensure_identity(overlay)
+    _git(overlay, "add", "-A")
+    _git(overlay, "commit", "-m", message)
+    lines = [f"commit: {message.splitlines()[0]}"]
+    try:
+        lines.append(_rebase_onto_hub(overlay, remote, branch))
+    except SyncError as e:
+        head, sep, files = str(e).partition("\n" + _FILES_HEAD + "\n")
+        raise SyncError(head + " Your commit stays on this machine and nothing was pushed."
+                        + (sep + files if sep else "")) from e
+    lines.append(_push(overlay, remote, branch))
     return lines

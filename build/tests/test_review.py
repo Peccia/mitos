@@ -151,7 +151,7 @@ def test_graph_index_shows_all_when_no_local_overlay():
 
 
 def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly():
-    """propose_project_edit -> decide() round-trip: name/description/stage/repo/repo_notes
+    """propose_project_edit -> decide() round-trip: name/description/repo/repo_notes
     land in the manifest verbatim, everything else (document_store, local_path, context)
     passes through untouched, and the result reloads cleanly from disk."""
     from agentic import loader as loadermod
@@ -161,7 +161,6 @@ def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly
     out = propose_project_edit(treg, "example-project", {
         "name": "Example Project Renamed",
         "description": "an updated one-line summary",
-        "stage": "maintain",
         "repo": ["git@github.com:you/x.git", "git@github.com:you/y.git"],
         "repo_notes": {"x": "the main checkout"},
     }, "")
@@ -181,12 +180,10 @@ def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly
     text = written.read_text(encoding="utf-8")
     assert "Example Project Renamed" in text
     assert "an updated one-line summary" in text
-    assert "maintain" in text
 
     reloaded = loadermod.load(tmp)
     proj = reloaded.projects["example-project"]
     assert proj["name"] == "Example Project Renamed"
-    assert proj["stage"] == "maintain"
     assert proj["repo"] == ["git@github.com:you/x.git", "git@github.com:you/y.git"]
     assert proj["repo_notes"] == {"x": "the main checkout"}
     # untouched fields survive the edit
@@ -194,7 +191,6 @@ def test_propose_project_edit_creates_kind_project_candidate_and_accepts_cleanly
     assert proj["local_path"] == {"example-windows": "example-project"}
 
     idx = next(g for g in graph_index(reloaded) if g["slug"] == "example-project")
-    assert idx["stage"] == "maintain"
     assert idx["repo_notes"] == {"x": "the main checkout"}
 
 
@@ -4564,13 +4560,13 @@ def test_project_list_filters_and_shows_counts():
 
 
 def test_project_header_shows_chips_counts_and_view_config():
-    """FR-35 / FR-36 / CON-1: the header carries the name, id chip, stage chip, layer badges, a store chip,
+    """FR-35 / FR-36 / CON-1: the header carries the name, id chip, layer badges, a store chip,
     the counts of mapped documents, repositories and bound skills, a note warning chip, View config and
     Edit properties; View config opens a panel with the description, store, bound skills with their notes
     and the repositories with their descriptions, and closes on a second press."""
     hdr = _ui_file("views/projects/header.js")
     for needle in ('el("h1", "project-panel-title", g.name)', "chip({ label: g.slug, variant: \"status\", id: true",
-                   'variant: "stage"', 'el("span", "badge overlay", "overlay")', 'el("span", "badge", "hidden")',
+                   'el("span", "badge overlay", "overlay")', 'el("span", "badge", "hidden")',
                    "label: g.document_store || \"none\"", "`${docCount} mapped`", "repo${repoCount === 1", "bound skill${projectScopedBound.length",
                    "bound skill note", 'S.projectConfigOpen ? "Hide config" : "View config"', 'label: "Edit properties"',
                    "S.projectConfigOpen = !S.projectConfigOpen"):
@@ -4584,11 +4580,11 @@ def test_project_header_shows_chips_counts_and_view_config():
 
 
 def test_edit_properties_opens_a_modal_and_applies_through_project_edit():
-    """FR-44: Edit properties opens a dialog with the name, stage, description, document store, the hidden
+    """FR-44: Edit properties opens a dialog with the name, description, document store, the hidden
     tick, bound skills and repositories (add and remove), and Apply proposes through /api/project/edit."""
     hdr = _ui_file("views/projects/header.js")
     modal = hdr[hdr.index("function openProjectEditModal"):hdr.index("function openNewProjectModal")]
-    for needle in ('title: "Edit properties"', "hasForm: true", 'label: "Name"', 'label: "Description"', 'label: "Stage"',
+    for needle in ('title: "Edit properties"', "hasForm: true", 'label: "Name"', 'label: "Description"',
                    'label: "Document Store"', "Hidden — keep out of every deployed tree", "Bound skills (this project's checkouts)",
                    'label: "+ Add repo"', 'title: "Remove this repository"', '"Repositories"', 'label: "Apply"',
                    'post("/api/project/edit", { slug: g.slug, fields })', "Proposed → inbox/", "Duplicate repo URL:",
@@ -5401,10 +5397,23 @@ def test_tabs_never_shrink_or_overlap_and_the_selected_one_joins_the_panel():
     assert "overflow-x: auto" in css
 
 
-def test_editor_dialog_keeps_apply_and_cancel_in_view():
+def test_editor_dialog_leaves_apply_and_cancel_below_the_last_field():
+    """FR-6: in its dialog the editor is one scroll area (the dialog body) and Apply and Cancel are its
+    last row, with no rule of their own that pins them to the dialog's edge."""
     css = _ui_file("views/projects.css")
-    assert ".editor-modal .inline-actions { top: -1rem;" in css
-    assert ".editor-modal .inline-editor {" in css and "max-height: none; overflow: visible;" in css
+    assert ".editor-modal .inline-actions" not in css
+    assert ".editor-modal .inline-editor {" in css
+
+
+def test_inline_editor_has_no_scroll_area_of_its_own():
+    """FR-6: the in-place editor grows to its content. A height cap with `overflow-y: auto` made it a
+    scroller nested in the page's, which hid Apply and Cancel inside it where the page scroll could
+    not reach them; the page is the one scroll area, in place and in a dialog."""
+    import re
+    css = _ui_file("views/projects.css")
+    rule = re.search(r"^\.inline-editor \{(.*?)^\}", css.replace("\r\n", "\n"), re.S | re.M).group(1)
+    assert "max-height" not in rule and "overflow" not in rule, rule
+
 
 
 def test_projects_workspace_is_one_column_and_the_header_is_not_pinned():
@@ -5438,12 +5447,18 @@ def test_field_inputs_keep_their_field_class():
     assert 'inp.classList.add("prompt-input-field", "choice")' in det
 
 
-def test_editor_actions_sit_at_the_top_and_the_workspace_keeps_its_scroll():
+def test_editor_actions_sit_below_the_last_field_and_the_workspace_keeps_its_scroll():
+    """FR-6: Apply and Cancel are appended after the editor's last field (never prepended), and their row is
+    not pinned: no sticky position, no offset, no canvas background, a top border in place of the bottom one."""
     for view in ("views/projects/work-items.js", "views/projects/documents.js"):
         src = _ui_file(view)
-        assert "card.prepend(actions);" in src and "card.append(actions);" not in src, view
+        assert "card.append(actions);" in src and "card.prepend(actions);" not in src, view
     css = _ui_file("views/projects.css")
-    assert ".inline-actions { display: flex; gap: .4rem; position: sticky; top: 0;" in css
+    rule = next(ln for ln in css.splitlines() if ln.startswith(".inline-actions {"))
+    assert "border-top: 1px solid var(--line)" in rule and "border-bottom" not in rule
+    import re
+    for pinned in (r"position\s*:\s*sticky", r"(?<![\w-])top\s*:", r"z-index", r"background"):
+        assert not re.search(pinned, rule), f".inline-actions still carries {pinned!r}"
     lst = _ui_file("views/projects/list.js")
     assert "const sameProject = renderedSlug === S.graphSlug;" in lst and "setTimeout(restore, 0);" in lst
 
@@ -5575,3 +5590,150 @@ def test_doc_web_url_synthesizes_drive_link_only_for_google_drive_store():
 
     docs_js = _ui_src("views/projects/documents.js")
     assert "if (doc.webUrl) {" in docs_js and "drive.google.com" not in docs_js
+
+
+def test_console_carries_no_stage():
+    """FR-13: the console serves, edits and shows no stage. A manifest that still holds
+    `stage: build` loads, `state()` never carries it, a proposed edit naming it is refused as an
+    unknown field, and the Projects header and Edit properties dialog have no chip or field."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    manifest = tmp / "registry" / loadermod.LOCAL_OVERLAY / "projects" / "stagey.yaml"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text("slug: stagey\nname: Stagey\nstage: build\n", encoding="utf-8")
+    reg2 = loadermod.load(tmp)
+    graphs = review.state(reg2)["graphs"]
+    assert any(g["slug"] == "stagey" for g in graphs)
+    assert all("stage" not in g for g in graphs)
+    out = review.propose_project_edit(reg2, "stagey", {"stage": "build"})
+    assert out["ok"] is False and "stage" in out["error"] and "non-editable" in out["error"]
+    hdr = _ui_file("views/projects/header.js")
+    assert 'variant: "stage"' not in hdr and 'label: "Stage"' not in hdr
+
+
+def test_new_project_manifest_holds_no_stage():
+    """FR-14: a project made by the console's New project (the real `mitos project add`
+    subprocess, which the console and the CLI share through `_project_manifest_yaml`) holds no
+    `stage:` line, and the registry still loads."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    out = review.create_project(treg, "no-stage", name="No Stage", document_store="none")
+    assert out["ok"] is True, out
+    text = (tmp / "registry" / loadermod.LOCAL_OVERLAY / "projects" / "no-stage.yaml").read_text(
+        encoding="utf-8")
+    assert not [l for l in text.splitlines() if l.lstrip().startswith("stage:")], text
+    assert "no-stage" in loadermod.load(tmp).projects
+
+
+def test_identity_candidate_accepts_a_role_audience():
+    """An identity candidate's `audience:` may name a harness role as well as a target: `[assistant]`
+    and `[coding, claude-code]` are accepted, and an unknown name is refused naming the rule."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    meta = {"registry_path": "local/identity/role-rules.md", "kind": "new",
+            "source": {"machine": "test", "tool": "overlay-harness"}, "base_hash": "",
+            "deploy_path": "", "captured_at": "2026-12-01T00:00:00Z", "note": "role audience"}
+    for cid, name, audience in (("role-a", "role-rules.md", "[assistant]"),
+                                ("role-b", "role-and-target.md", "[coding, claude-code]")):
+        _plant_candidate(tmp, cid, dict(meta, registry_path=f"local/identity/{name}"), name,
+                         f"---\naudience: {audience}\n---\n## Rules\n")
+        res = review.decide(loadermod.load(tmp), cid, "accept", "")
+        assert res["ok"], res
+        assert (tmp / "registry" / "local" / "identity" / name).is_file()
+    assert {"identity/role-rules.md", "identity/role-and-target.md"} <= set(
+        loadermod.load(tmp).partials)
+    _plant_candidate(tmp, "role-bad", dict(meta, registry_path="local/identity/bad-role.md"),
+                     "bad-role.md", "---\naudience: [banana]\n---\nbody\n")
+    res = review.decide(loadermod.load(tmp), "role-bad", "accept", "")
+    assert not res["ok"] and "unknown audience" in res["error"] and "role" in res["error"]
+    assert not (tmp / "registry" / "local" / "identity" / "bad-role.md").exists()
+
+
+def test_new_project_with_create_context_binds_builder_file():
+    """T-2 / FR-4: New project with Create context ticked (the real `mitos project add --context`
+    subprocess) writes a manifest binding the slug's context file under `builder` and no stage, writes
+    that file in the overlay holding the shipped example's starter text byte for byte, and the registry
+    loads and compiles."""
+    from agentic import commands
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    out = review.create_project(treg, "acme-web", name="Acme Web", document_store="none", create_context=True)
+    assert out["ok"] is True, out
+    overlay = tmp / "registry" / loadermod.LOCAL_OVERLAY
+    manifest = loadermod.yaml.safe_load((overlay / "projects" / "acme-web.yaml").read_text(encoding="utf-8"))
+    assert manifest["context"] == {"builder": "registry/context/projects/acme-web.md"}
+    assert "stage" not in manifest
+    ctx = overlay / "context" / "projects" / "acme-web.md"
+    assert ctx.read_bytes() == (tmp / "registry" / "context" / "projects" / "example-project.md").read_bytes()
+    reloaded = loadermod.load(tmp)
+    assert reloaded.projects["acme-web"]["context"] == {"builder": "registry/context/projects/acme-web.md"}
+    assert "context/projects/acme-web.md" in reloaded.partials
+    assert commands.cmd_compile(reloaded, tmp / "dist-acme") == 0
+    # unticked: no context file and no binding, as before
+    plain = review.create_project(reloaded, "plain-one", name="Plain", document_store="none")
+    assert plain["ok"] is True, plain
+    assert not (overlay / "context" / "projects" / "plain-one.md").exists()
+    assert "context" not in loadermod.load(tmp).projects["plain-one"]
+
+
+def test_create_context_refuses_an_existing_context_file():
+    """FR-4 (ARB-06): when the overlay already holds a context file for the slug, New project refuses,
+    names the file and creates nothing — it neither overwrites the file nor binds it."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    overlay = tmp / "registry" / loadermod.LOCAL_OVERLAY
+    ctx = overlay / "context" / "projects" / "acme-web.md"
+    ctx.parent.mkdir(parents=True, exist_ok=True)
+    ctx.write_bytes(b"mine")
+    out = review.create_project(treg, "acme-web", name="Acme Web", document_store="none", create_context=True)
+    assert out["ok"] is False
+    assert "registry/local/context/projects/acme-web.md" in out["error"], out
+    assert ctx.read_bytes() == b"mine"
+    assert not (overlay / "projects" / "acme-web.yaml").exists()
+    assert not (overlay / "graph" / "acme-web.jsonld").exists()
+
+
+def test_edit_properties_folders_land_one_project_candidate():
+    """T-3 / FR-5 / CON-2: one Edit properties apply that adds a machine, changes a folder and removes a
+    machine lands exactly one `kind: project` Inbox candidate. Its `local_path` is the new map, its
+    `context` is the manifest's own, and the manifest file's bytes do not change until it is accepted."""
+    from agentic import loader as loadermod
+    from agentic import review
+    treg, tmp = _temp_registry()
+    treg.projects["example-project"]["local_path"] = {
+        "example-windows": "example-project", "example-linux": "~/code/example"}
+    manifest = tmp / "registry" / "projects" / "example-project.yaml"
+    before = manifest.read_bytes()
+    context_before = dict(treg.projects["example-project"]["context"])
+    shown = next(g for g in review.state(treg)["graphs"] if g["slug"] == "example-project")
+    assert shown["local_path"] == {"example-windows": "example-project", "example-linux": "~/code/example"}
+
+    rig_folder = (tmp / "home" / "code" / "example").as_posix()
+    new_map = {"example-windows": "renamed-checkout", "rig": rig_folder}
+    out = review.propose_project_edit(treg, "example-project", {"local_path": new_map})
+    assert out["ok"], out
+    inbox = tmp / "registry" / loadermod.LOCAL_OVERLAY / "inbox"
+    candidates = [d for d in inbox.iterdir() if d.is_dir()
+                  and loadermod.yaml.safe_load((d / "meta.yaml").read_text(encoding="utf-8")).get("kind") == "project"]
+    assert len(candidates) == 1, candidates
+    payload = loadermod.yaml.safe_load((candidates[0] / "example-project.yaml").read_text(encoding="utf-8"))
+    assert payload["local_path"] == new_map
+    assert payload["context"] == context_before
+    assert manifest.read_bytes() == before, "nothing reaches the manifest before the owner accepts"
+
+    # an empty map removes the key; an unknown machine and a blank folder are refused
+    gone = review.propose_project_edit(treg, "example-project", {"local_path": {}})
+    assert gone["ok"], gone
+    assert not review.propose_project_edit(treg, "example-project", {"local_path": {"no-such-box": "x"}})["ok"]
+    blank = review.propose_project_edit(treg, "example-project", {"local_path": {"rig": " "}})
+    assert not blank["ok"] and "folder" in blank["error"]
+
+    # accepting the first candidate writes the manifest
+    res = review.decide(treg, out["id"], "accept", "")
+    assert res["ok"], res
+    assert loadermod.load(tmp).projects["example-project"]["local_path"] == new_map

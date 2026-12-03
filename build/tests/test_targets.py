@@ -90,7 +90,8 @@ def test_mcp_servers_json_shape():
 def test_non_assistant_machine_coproduces_agents_md():
     """Claude-code machines without context-tree emit a co-located AGENTS.md (full graph
     context + prose) and a stub CLAUDE.md at each graph project's local_path.
-    overlay harness machines (with context-tree) are unaffected — the existing path applies."""
+    Where this machine's context tree already writes a folder's AGENTS.md (a builder
+    project), claude-code writes only the pointer there."""
     import copy
     rig = copy.deepcopy(reg)
     if "apoc" not in rig.projects:
@@ -121,7 +122,8 @@ def test_non_assistant_machine_coproduces_agents_md():
     assert claude_out.content.strip() == "@AGENTS.md"
     assert not claude_out.section_bodies
 
-    # overlay harness machine: co-located AGENTS.md must NOT be emitted via claude-code target
+    # context-tree machine: the tree writes this folder's AGENTS.md (apoc binds a builder
+    # context), so claude-code must NOT emit a second one — only the pointer
     rig_agent = copy.deepcopy(reg)
     if "apoc" not in rig_agent.projects:
         rig_agent.projects["apoc"] = {"name": "Apocalyptic Adventure", "slug": "apoc", "local_path": {}, "context": {}}
@@ -129,45 +131,13 @@ def test_non_assistant_machine_coproduces_agents_md():
     rig_agent.graphs["apoc"] = ProjectGraph(slug="apoc", name="Apocalyptic Adventure", description="test description", documents=[], efforts=[], path=None)
     rig_agent.machines["example-windows"]["targets"] = ["claude-code", "context-tree"]
     rig_agent.projects["apoc"]["local_path"]["example-windows"] = "apocalyptic_adventure"
-    agent_paths = [o.deploy_path for o in planner.plan_machine(rig_agent, "example-windows")
-                    if o.target == "claude-code"]
-    assert not any("apocalyptic_adventure/AGENTS.md" in p for p in agent_paths), \
-        "overlay harness machine must not emit co-located AGENTS.md via claude-code target"
-
-def test_stub_claude_md_inlines_builder_when_agents_md_absent():
-    """A stub_import project (mitos) on a claude-code-only machine must never emit a
-    dangling CLAUDE.md → @AGENTS.md when no AGENTS.md is generated. The planner inlines
-    the project's builder context into a self-contained CLAUDE.md instead, so AGENTS and
-    CLAUDE never split. With context-tree present the stub is valid and stays a stub."""
-    import copy
-
-    # claude-code-only machine: context-tree (which generates AGENTS.md) is NOT a target.
-    rig = copy.deepcopy(reg)
-    rig.machines["example-windows"]["targets"] = ["claude-code"]
-    rig.machines["example-windows"]["paths"].pop("context_root", None)
-    # give mitos a local_path on example-windows so _local() resolves it (the live overlay
-    # binds mitos only to the user's real machines, so the test pins its own)
-    rig.projects["mitos"]["local_path"]["example-windows"] = "Mitos"
-    claude_path = "C:/Projects/Mitos/CLAUDE.md"
-
-    by_path = {o.deploy_path: o for o in planner.plan_machine(rig, "example-windows")}
-    assert claude_path in by_path, "mitos CLAUDE.md must be planned on a claude-code-only machine"
-    out = by_path[claude_path]
-    assert out.content.strip() != "@AGENTS.md", \
-        "must not dangle a stub @AGENTS.md when no AGENTS.md is generated"
-    assert "agentic SDLC loop" in out.content, "self-contained CLAUDE.md inlines the builder prose"
-    assert out.section_bodies, "an inlined multi-source CLAUDE.md records its per-section base"
-
-    # Counterpart — with context-tree present, the AGENTS.md co-deploys, so the stub is valid.
-    rig2 = copy.deepcopy(reg)
-    rig2.machines["example-windows"]["targets"] = ["claude-code", "context-tree"]
-    rig2.projects["mitos"]["local_path"]["example-windows"] = "Mitos"
-    by_path2 = {o.deploy_path: o for o in planner.plan_machine(rig2, "example-windows")}
-    assert by_path2[claude_path].content.strip() == "@AGENTS.md", \
-        "with context-tree present, mitos CLAUDE.md stays a thin stub"
-    assert "C:/Projects/Mitos/AGENTS.md" in by_path2, \
-        "context-tree must co-deploy the AGENTS.md that the stub imports"
-
+    rig_agent.projects["apoc"]["context"] = {"builder": "registry/context/projects/example-project.md"}
+    planned = [(o.target, o.deploy_path) for o in planner.plan_machine(rig_agent, "example-windows")]
+    assert ("context-tree", agents_path) in planned
+    assert ("claude-code", claude_path) in planned
+    assert not any(t == "claude-code" and p.endswith("apocalyptic_adventure/AGENTS.md")
+                   for t, p in planned), \
+        "a folder whose AGENTS.md the context tree writes gets only the pointer from claude-code"
 
 def test_project_node_does_not_repeat_repo_builder_context():
     """The mitos project node and this repo's own AGENTS.md are two documents with two
@@ -630,44 +600,6 @@ def test_fresh_coding_machine_deploys_no_workspace_content():
                 assert "Always read `AGENTS.md` within" not in o.content, \
                     f"{use_case}: CLAUDE.md routes through an agentic tree that isn't here"
 
-def test_coding_harness_context_carries_no_assistant_persona():
-    """A project's CLAUDE.md on a coding-harness box must not cast the agent as the
-    owner's *personal assistant*, must not inline the owner's email/location (that file is
-    normally committed to the repo), and must not claim a document store the machine never
-    declared. `identity/who-i-am.md` is [overlay-harness, agents-md]; `who-i-am-coding.md` is the
-    [claude-code] counterpart, and audience picks exactly one."""
-    import copy
-
-    from agentic.init import MACHINE_USE_CASES
-    user = reg.user or {}
-    for use_case in ("workstation", "coding"):
-        rig = copy.deepcopy(reg)
-        m = rig.machines["example-windows"]
-        m["targets"] = list(MACHINE_USE_CASES[use_case])
-        m.pop("document_store", None)
-        # a user's OWN project: no knowledge graph, repo context only — the branch that
-        # inlines the identity partials rather than emitting a stub or an AGENTS.md
-        rig.projects["myapp"] = {
-            "name": "MyApp", "slug": "myapp", "stage": "build",
-            "local_path": {"example-windows": "myapp"},
-            "context": {"repo": "registry/context/projects/example-project-repo.md"},
-        }
-        claude_mds = [o for o in planner.plan_machine(rig, "example-windows")
-                      if o.deploy_path.endswith("myapp/CLAUDE.md")]
-        assert claude_mds, f"{use_case}: expected a CLAUDE.md for a repo-context project"
-        for o in claude_mds:
-            assert "personal assistant" not in o.content, \
-                f"{use_case}: coding harness cast as the assistant persona"
-            assert "document store" not in o.content, \
-                f"{use_case}: claims a document store this machine never declared"
-            for field in ("email", "location"):
-                value = (user.get(field) or "").strip()
-                if value:
-                    assert value not in o.content, \
-                        f"{use_case}: leaks the owner's {field} into a committed CLAUDE.md"
-            # the coding counterpart IS present — this is a swap, not a deletion
-            assert "coding agent" in o.content, f"{use_case}: no identity header at all"
-
 def test_deployed_workspace_skill_names_no_assistant_machinery():
     """The `gws` skill is the one core skill a coding-harness box can receive. Its BODY
     must not reference machinery only the agentic harness has — `SOUL.md`, overlay harness, or
@@ -1084,9 +1016,10 @@ def test_context_tree_targets_name_no_assistant_tree():
         assert "agentic-root" not in text, f"{f.name} names agentic-root"
         assert not _re.search(r"^\s*assistant:\s*$", text, _re.M), f"{f.name} has an assistant: tree key"
 
-def test_context_assistant_key_feeds_mitosprojects_node():
-    """CON-1: a manifest's context.assistant partial still renders the project's node, now
-    at <root>/Projects/<Name>/AGENTS.md, and the loader accepts the key."""
+def test_context_builder_key_feeds_project_node():
+    """FR-18: a manifest's context.builder partial renders the project's node at
+    <root>/Projects/<Name>/AGENTS.md, and the loader accepts the key — `builder` is the only
+    context label."""
     treg, tmp = _temp_registry()
     treg.projects["example-project"].pop("example", None)
     loader._validate(treg)
@@ -1111,21 +1044,33 @@ def test_context_tree_outputs_and_clones_land_under_projects():
     for c in clones:
         assert c.dest.startswith(prefix), c.dest
 
-def test_builder_project_under_projects_is_on_roster():
-    """A builder-context project whose local_path lies under <root>/Projects/ is on
-    the roster (the reason both linux-box builder projects move with the tree)."""
+def test_builder_folder_inside_tree_root_plans_one_agents_md():
+    """FR-18 / ARB-09: the tree is keyed on `builder`, so a builder project whose folder lies
+    inside this machine's tree root (<context_root>/Projects/) gets its AGENTS.md from the tree
+    alone — `project_agents` skips it, and plan_machine raises on two outputs for one path.
+    A folder outside the root gets project_agents' file, and the project is on the roster
+    either way."""
     import copy
     treg, tmp = _temp_registry()
     rig = copy.deepcopy(treg)
     root = rig.machines["rig"]["paths"]["context_root"].rstrip("/")
+    home = (tmp / "home").as_posix()
+
     rig.projects["mitos"]["local_path"]["rig"] = f"{root}/Projects/Mitos"
-    roster = next(o for o in planner.plan_machine(rig, "rig")
-                  if o.deploy_path == f"{root}/Projects/AGENTS.md")
+    outs = planner.plan_machine(rig, "rig")
+    page = [o for o in outs if o.deploy_path == f"{root}/Projects/Mitos/AGENTS.md"]
+    assert len(page) == 1 and page[0].target == "context-tree"
+    assert page[0].sources == ["context/projects/mitos.md"], page[0].sources
+    roster = next(o for o in outs if o.deploy_path == f"{root}/Projects/AGENTS.md")
     assert "- `Mitos/` (mitos)" in roster.content
-    rig.projects["mitos"]["local_path"]["rig"] = f"{root}/Elsewhere/Mitos"
-    roster = next(o for o in planner.plan_machine(rig, "rig")
-                  if o.deploy_path == f"{root}/Projects/AGENTS.md")
-    assert "- `Mitos/` (mitos)" not in roster.content
+
+    rig.projects["mitos"]["local_path"]["rig"] = f"{home}/code/Mitos"
+    outs = planner.plan_machine(rig, "rig")
+    own = [o for o in outs if o.deploy_path == f"{home}/code/Mitos/AGENTS.md"]
+    assert len(own) == 1 and own[0].target == "context-tree"
+    assert "context/projects/mitos.md" in own[0].sources
+    roster = next(o for o in outs if o.deploy_path == f"{root}/Projects/AGENTS.md")
+    assert "- `Mitos/` (mitos)" in roster.content
 
 def test_compiler_selfcheck_prefers_upstream_then_origin():
     """The compiler self-check compares against the OFFICIAL remote: `upstream` when a
@@ -3077,3 +3022,164 @@ def test_example_skill_walkthrough_wires_copied_example_server():
         for o in planner.plan_machine(core, name):
             blob = o.deploy_path + "\n" + (o.content if isinstance(o.content, str) else "")
             assert "example-mcp-connection" not in blob and "example-server" not in blob, (name, o.deploy_path)
+
+
+def test_assistant_harness_context_carries_the_personal_persona():
+    """Role split: a target that declares `role: assistant` receives the personal persona, the
+    operating rules, security, communication style and the session protocol in its context
+    file (SOUL.md) — through the identity partials' ROLE audiences, not by naming the target.
+    The fixture's planted audiences are replaced with the shipped core's, so only the role
+    can make them visible."""
+    treg, tmp = _temp_registry()
+    for rel in ("identity/who-i-am.md", "identity/operating-rules.md", "identity/security.md",
+                "identity/comms-style.md"):
+        treg.partials[rel].audience = list(reg.partials[rel].audience)
+    assert "assistant" in treg.partials["identity/who-i-am.md"].audience
+    assert "overlay-harness" not in treg.partials["identity/who-i-am.md"].audience
+    root = treg.machines["rig"]["paths"]["context_root"].rstrip("/")
+    soul = next(o for o in planner.plan_machine(treg, "rig") if o.deploy_path == f"{root}/SOUL.md")
+    for needle in ("personal assistant", "The *project root* is", "Security & Privacy Philosophy",
+                   "Communication style", "Session Protocol"):
+        assert needle in soul.content, f"SOUL.md lacks {needle!r}"
+    assert "coding agent" not in soul.content, "the coding persona must not reach an assistant harness"
+
+
+def _builder_projects_rig(base, machine: str, folder_a: str, folder_b: str):
+    """A registry copy with two builder projects on `machine`: `alpha` with a knowledge graph
+    and `beta` without. Returns (rig, [alpha folder, beta folder])."""
+    import copy
+    from agentic import graph as graphmod
+    from agentic.loader import Partial
+    rig = copy.deepcopy(base)
+    for slug, name, folder in (("alpha", "Alpha", folder_a), ("beta", "Beta", folder_b)):
+        rig.projects[slug] = {"name": name, "slug": slug, "_is_local": True,
+                              "local_path": {machine: folder},
+                              "context": {"builder": f"registry/context/projects/{slug}.md"}}
+        rig.partials[f"context/projects/{slug}.md"] = Partial(
+            rel=f"context/projects/{slug}.md", audience=["context-tree"],
+            body=f"# {name}\n\n{name} prose")
+    rig.graphs["alpha"] = graphmod.upsert_document(
+        graphmod.ProjectGraph(slug="alpha", name="Alpha", description="d", efforts=[], path=None),
+        _doc("ALPHA_DOC", "Alpha Spec", "spec", "2026-06-14"))
+    folders = [planner._local(rig, machine, rig.projects[s]).rstrip("/") for s in ("alpha", "beta")]
+    return rig, folders
+
+
+def test_project_folder_files_carry_no_personal_facts():
+    """Personal facts never reach a project checkout, whatever shape of machine deploys it:
+    a claude-code-only workstation, claude-code plus the context tree, and a tree-only box
+    with a checkout outside its tree. Every output under a project's folder — with a graph
+    and without — carries no personal-assistant persona, no owner email or location and no
+    operating-rules text."""
+    from agentic.init import MACHINE_USE_CASES
+    user = reg.user or {}
+    shapes: list[tuple[str, object, str, list[str]]] = []
+    for use_case in ("workstation", "coding"):
+        base = _full_windows_rig()
+        base.machines["example-windows"]["targets"] = list(MACHINE_USE_CASES[use_case])
+        base.machines["example-windows"].pop("document_store", None)
+        rig, folders = _builder_projects_rig(base, "example-windows", "alpha", "beta")
+        shapes.append((use_case, rig, "example-windows", folders))
+    rig, folders = _builder_projects_rig(_full_windows_rig(), "example-windows", "alpha", "beta")
+    shapes.append(("claude-code+context-tree", rig, "example-windows", folders))
+    rig, folders = _builder_projects_rig(reg, "example-linux", "~/code/alpha", "~/code/beta")
+    shapes.append(("tree-only", rig, "example-linux", folders))
+
+    for label, rig, machine, folders in shapes:
+        checked = 0
+        for out in planner.plan_machine(rig, machine):
+            path = out.deploy_path.replace("\\", "/")
+            if not any(path.startswith(f + "/") for f in folders):
+                continue
+            checked += 1
+            assert "personal assistant" not in out.content, f"{label}: {path} casts the assistant persona"
+            assert "The *project root* is" not in out.content, f"{label}: {path} carries operating rules"
+            for field in ("email", "location"):
+                value = (user.get(field) or "").strip()
+                if value:
+                    assert value not in out.content, f"{label}: {path} leaks the owner's {field}"
+        assert checked >= 2, f"{label}: planned only {checked} file(s) under the project folders"
+
+
+def test_claude_code_deploy_writes_agents_and_pointer_in_every_project_folder():
+    """FR-21 / T-11 / CON-5: deploying a Claude Code machine writes an AGENTS.md and a CLAUDE.md
+    whose only line points to it into every project folder, including a project with no
+    knowledge graph and one with no context file at all."""
+    from agentic.io import safe_rel
+    treg, tmp = _temp_registry()
+    for slug, name in (("acme", "Acme"), ("bare", "Bare")):
+        treg.projects[slug] = {"name": name, "slug": slug, "_is_local": True,
+                               "local_path": {"example-workstation": slug}}
+    treg.projects["acme"]["context"] = {"builder": "registry/context/projects/example-project.md"}
+    root = _sandbox_deploy_of(treg, "example-workstation")
+    for slug in ("acme", "bare"):
+        agents = root / safe_rel(f"C:/Projects/{slug}/AGENTS.md")
+        claude = root / safe_rel(f"C:/Projects/{slug}/CLAUDE.md")
+        assert agents.is_file(), f"{slug}: no AGENTS.md"
+        assert claude.is_file(), f"{slug}: no CLAUDE.md"
+        assert claude.read_text(encoding="utf-8").strip().splitlines() == ["@AGENTS.md"]
+        text = agents.read_text(encoding="utf-8")
+        assert text.count("\n# ") + text.startswith("# ") == 1, f"{slug}: not exactly one H1"
+    assert "Example Project" in (root / safe_rel("C:/Projects/acme/AGENTS.md")).read_text(encoding="utf-8")
+
+
+def _sandbox_deploy_of(rig, machine: str) -> Path:
+    """Deploy `machine` of the registry `rig` into a fresh temp root; return the root."""
+    import tempfile
+
+    from agentic.commands import cmd_deploy
+    root = Path(tempfile.mkdtemp(prefix="ae-sandbox-"))
+    assert cmd_deploy(rig, machine, dry_run=False, force=False, root=root) == 0
+    return root
+
+
+def test_claude_code_skips_agents_md_in_the_registry_root():
+    """FR-21: the Mitos checkout holds its own tracked AGENTS.md, compiled from mitos-repo.md, so
+    a project whose folder is the registry root gets the pointer CLAUDE.md and no AGENTS.md."""
+    import copy
+    rig = copy.deepcopy(reg)
+    rig.machines["example-workstation"]["targets"] = ["claude-code"]
+    rig.projects["mitos"]["local_path"]["example-workstation"] = str(reg.root).replace("\\", "/")
+    folder = str(reg.root).replace("\\", "/").rstrip("/")
+    outs = planner.plan_machine(rig, "example-workstation")
+    by_path = {o.deploy_path.replace("\\", "/"): o for o in outs}
+    assert by_path[f"{folder}/CLAUDE.md"].content.strip() == "@AGENTS.md"
+    assert f"{folder}/AGENTS.md" not in by_path
+
+
+def test_project_folder_agents_md_starts_with_the_coding_persona():
+    """Role split: every AGENTS.md planned in a project folder opens with the coding persona
+    (who-i-am-coding, then security, then communication style), holds no personal facts, and
+    carries the builder prose and the generated blocks after it; the folder's CLAUDE.md is the
+    pointer. Runs on a Claude Code box and on one that also hosts the context tree, for a
+    builder project with a knowledge graph and one without."""
+    user = reg.user or {}
+    rigs = []
+    base = _full_windows_rig()
+    base.machines["example-workstation"]["targets"] = ["claude-code"]
+    rigs.append(("example-workstation", _builder_projects_rig(base, "example-workstation", "alpha", "beta")))
+    rigs.append(("example-windows", _builder_projects_rig(_full_windows_rig(), "example-windows", "alpha", "beta")))
+    for machine, (rig, folders) in rigs:
+        outs = {o.deploy_path.replace("\\", "/"): o for o in planner.plan_machine(rig, machine)}
+        for folder, slug, name in zip(folders, ("alpha", "beta"), ("Alpha", "Beta")):
+            agents = outs[f"{folder}/AGENTS.md"].content
+            assert outs[f"{folder}/CLAUDE.md"].content.strip() == "@AGENTS.md", (machine, slug)
+            assert agents.startswith("## About Me"), (machine, slug, agents[:60])
+            order = [agents.index(needle) for needle in (
+                "coding agent", "Security & Privacy Philosophy", "Communication style", f"{name} prose")]
+            assert order == sorted(order), (machine, slug, order)
+            assert "personal assistant" not in agents and "The *project root* is" not in agents
+            for field in ("email", "location"):
+                value = (user.get(field) or "").strip()
+                assert not value or value not in agents, (machine, slug, field)
+            assert agents.count("\n# ") + agents.startswith("# ") == 1, (machine, slug, "H1 count")
+        if machine == "example-workstation":
+            # claude-code writes the file: the generated document map is there even for a
+            # project with no graph, which renders as an empty one
+            assert "Alpha Spec" in outs[f"{folders[0]}/AGENTS.md"].content
+            assert "No documents mapped yet" in outs[f"{folders[1]}/AGENTS.md"].content
+            assert outs[f"{folders[1]}/AGENTS.md"].target == "claude-code"
+        else:
+            # the context tree already writes this folder's AGENTS.md: claude-code adds the pointer
+            assert outs[f"{folders[0]}/AGENTS.md"].target == "context-tree"
+            assert outs[f"{folders[1]}/CLAUDE.md"].target == "claude-code"

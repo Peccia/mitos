@@ -1,4 +1,5 @@
-/* The shell: icon rail, workspace, command palette, composer dock, ops drawer and the deploy confirm dialog. */
+/* The shell: icon rail, workspace, command palette, composer dock, ops drawer, the deploy confirm dialog and the
+   Pull / Commit dialogs' callouts and file list. */
 /* ── Sidebar (icon-only) ─────────────────────────────────────────────────── */
 #sidebar {
   width: var(--sidebar-width);
@@ -351,4 +352,31 @@ main {
   #graph-dock-bar { flex-wrap: wrap; }
   .graph-dock-actions { margin-left: 0; flex-wrap: wrap; }
   #graph-dock-reason { min-width: 10rem; flex: 1; }
+}
+
+/* ── Pull / Commit dialogs: a callout and a file list, token-only ─────────────────────── */
+.ops-callout {
+  margin: 0 0 .75rem;
+  padding: .6rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.ops-callout--warn { background: var(--pending-tint); border-color: var(--pending); color: var(--pending-text); }
+.ops-callout--error { background: var(--error-tint); border-color: var(--error); color: var(--error-text); }
+.ops-file-list {
+  margin: 0 0 .75rem;
+  padding: .5rem .7rem;
+  max-height: 14rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--type-code-md-family);
+  font-size: var(--type-code-md-size);
+  line-height: var(--type-code-md-line);
 }

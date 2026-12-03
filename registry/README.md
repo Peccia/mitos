@@ -1,9 +1,11 @@
-# The Mitos 'local' repo
+# The Mitos overlay (`registry/local/`)
 
-Your private context lives in **`registry/local/`** — the gitignored *overlay* that overrides the
-public core by last-layer-wins. When you sync across machines (see
+`registry/` holds the **public core** Mitos ships (neutral defaults, examples, and templates), which
+you don't edit. Everything personal lives in **`registry/local/`** — the gitignored *overlay* loaded
+on top of the core by last-layer-wins. When you sync across machines (see
 [`lan-sync.md`](../docs/lan-sync.md)), that directory becomes its **own git repository** — the one you host
-as `mitos-local.git`. This document is the map of what that repo holds.
+as `mitos-local.git`. This document maps what `registry/local/` holds; paths below are relative to
+`registry/local/` unless prefixed otherwise.
 
 > **The repo root *is* the overlay directory.** `git init` runs *inside* `registry/local/`, so the
 > `.git/` folder lives there and the tracked files sit at the top level — `identity/`, `skills/`,
@@ -25,7 +27,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 │                               {{user_*}} placeholders every deployed context file uses
 │
 ├── identity/                ← who you are; overrides core personas by filename
-│   └── who-i-am.md          ← from `mitos init` (your name + how to be addressed)
+│   └── who-i-am.md          ← from `./mitos init` (your name + how to be addressed)
 ├── context/                 ← your domain / project prose (background the agents read)
 │   └── projects/<slug>.md
 ├── skills/                  ← your private or overriding skills
@@ -34,7 +36,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 │   └── <name>.md
 ├── prompts/                 ← reusable prompts, used from the console (never deployed)
 │   └── <name>.md
-├── projects/                ← project manifests (stage, repo, document_store)
+├── projects/                ← project manifests (repo, document_store)
 │   └── <slug>.yaml
 ├── graph/                   ← knowledge-graph document maps (schema.org JSON-LD)
 │   └── <slug>.jsonld
@@ -53,7 +55,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | Folder | Holds | Overrides the core by… |
 |---|---|---|
 | `user.yaml` | Field-level merged over the core's neutral defaults: identity (`given_name`/`full_name`/`email`/`location`), plus the console's own `console:` preferences block | field key |
-| `identity/` | Personas and your "about me" — name, form of address | filename (e.g. `who-i-am.md`) |
+| `identity/` | Personas and your "about me" — name, form of address. A partial's `audience:` may name targets or the harness roles `assistant` and `coding` | filename (e.g. `who-i-am.md`) |
 | `context/` | Domain and project background prose the agents read | partial path |
 | `skills/<name>/SKILL.md` | Your own skills, or overrides of a core skill | skill name |
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |
@@ -61,12 +63,12 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | target name |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
-| `projects/<slug>.yaml` | Project manifests — stage, repo, document_store, bound skills/agents | project slug |
+| `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
 | `machines/<name>.yaml` | Per-host profiles: targets, path keys, and the `sync:` block | machine `name` |
 | `connections/servers.yaml` | MCP server overrides (e.g. a server reachable over your LAN) | server key |
 
-`README.md` at the root is a marker, not content — `mitos init` writes it so the directory
+`README.md` at the root is a marker, not content — `./mitos init` writes it so the directory
 announces itself as private, and the loader deliberately ignores it.
 
 ## Config-file reference
@@ -76,7 +78,7 @@ partial: a little YAML frontmatter on top of a Markdown body. Those are self-exp
 see one. The files below are different: they are **pure structured config** with several fields
 that drive real behaviour (where projects check out, which tools deploy where, how a server is
 reached). This section is the field-by-field map for those three. Every rule here is enforced by
-the loader at compile time — an unknown machine name, a bad stage, a dangling skill reference is a
+the loader at compile time — an unknown machine name or a dangling skill reference is a
 hard error, not a warning, so a malformed overlay never deploys silently.
 
 ### Personalization — `user.yaml`
@@ -146,14 +148,13 @@ actually carry the token.
 ### Project manifest — `projects/<slug>.yaml`
 
 One file per project. It is the spine that ties a project's prose, repo, document store, per-machine
-checkout, and bound capabilities together. The `mitos` slug below is the live self-manifest;
+checkout, and bound capabilities together. The example below shows the main fields;
 [`registry/projects/example-project.yaml`](../registry/projects/example-project.yaml) shows every
 field at once.
 
 ```yaml
 name: Acme Redesign           # display name (shown in rosters / the operator console)
 slug: acme-redesign           # unique key — keep it == the filename stem
-stage: build                  # ideation | speccing | build | maintain
 repo: "git@github.com:you/acme.git"   # optional; a single URL or a list of URLs — each cloned
 # into its own <basename>/ dir (clone-if-absent). List example:
 # repo:
@@ -167,8 +168,8 @@ local_path:
 exclude_folders:              # optional; folder names or IDs to skip during `mitos connect` staging
   - Archive
 skills: [plan]                # optional; each skill must exist AND target claude-code or antigravity
-context:                      # label → registry-relative partial (must resolve to a real file)
-  assistant: registry/context/projects/acme-redesign.md
+context:                      # `builder` is the only label → a registry-relative partial
+  builder: registry/context/projects/acme-redesign.md
 ```
 
 | Field | Required | What it does / how it's validated |
@@ -176,20 +177,20 @@ context:                      # label → registry-relative partial (must resolv
 | `slug` | **yes** | Unique identity of the project; keys the manifest, the knowledge graph (`graph/<slug>.jsonld`), and `local_path`. Duplicate slugs are refused. |
 | `name` | recommended | Human-readable label used in rosters and the console. |
 | `example` | no | Set `true` on shipped sample projects (e.g. `example-project.yaml`). Example projects step aside automatically once you add your own overlay projects. Must be a boolean if set. |
-| `stage` | **yes** | Lifecycle phase — must be exactly one of `ideation`, `speccing`, `build`, `maintain`. Anything else aborts compile. |
-| `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `deploy --prune` removes them). Must be a boolean if set. Deliberately separate from `stage`: a `maintain` project still needs its context deployed, so stage can't double as visibility. |
+| `stage` | no | Retired. A leftover `stage:` line is ignored — the loader never validates it and no deployed file or console view shows it. |
+| `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`./mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `./mitos deploy --prune` removes them). Must be a boolean if set. |
 | `description` | no | One line shown beside the project on the generated roster (`Projects/AGENTS.md`). A non-empty string if set. |
 | `aliases` | no | List of other names the project goes by, shown on roster lines. Strings only; no `]` or `_`. |
 | `repo` | no | Git URL, or a list of them. On a **context-tree machine with `context_root`**, each is cloned if absent into `<context_root>/Projects/<Name>/<basename>` and fast-forwarded on later deploys — never reset or deleted. **Workstation checkouts** (`local_path`) are yours: never cloned or pulled. |
 | `repo_branches` | no | Map of checkout basename → branch to clone and fast-forward. Absent = the repo's default branch. |
 | `repo_ssh_keys` | no | Map of checkout basename → private key for clone/pull. A bare filename means `~/.ssh/<name>`. |
 | `repo_notes` | no | Map of checkout basename → one-line description, rendered in the node's generated `## Navigation` repo list. |
-| `document_store` | no | Binds the project to the MCP server that backs knowledge-graph init (`mitos connect`). Must name a server in `connections/servers.yaml`, the literal `none`, or a **list** of server names (one connection section and one `connect` candidate per store). An unknown name is refused. |
+| `document_store` | no | Binds the project to the MCP server that backs knowledge-graph init (`./mitos connect`). Must name a server in `connections/servers.yaml`, the literal `none`, or a **list** of server names (one connection section and one `connect` candidate per store). An unknown name is refused. |
 | `local_path` | no | Map of **machine name → checkout directory**. Each key must be a machine the loader knows. A *relative* value resolves under that machine's `projects_root`; a value starting `~`, `/`, or a drive letter (`D:/…`) is taken as-is. This is how one manifest stays correct on a C:\ box and a D:\ box at once. |
-| `exclude_folders` | no | List of folder **names or IDs** to skip during `mitos connect` staging. Merged with any `exclude_folders` defined on the server in `connections/servers.yaml` (server entries first, then project entries, deduped). |
+| `exclude_folders` | no | List of folder **names or IDs** to skip during `./mitos connect` staging. Merged with any `exclude_folders` defined on the server in `connections/servers.yaml` (server entries first, then project entries, deduped). |
 | `skills` | no | Skills bound to *this project's* checkout (deployed to `<checkout>/.claude/skills/` or `.agents/skills/`). Each must exist **and** list `claude-code` or `antigravity` in its own `targets:` — the manifest decides *which projects*, the skill decides *which tools*. |
 | `prompts` | retired | A manifest's `prompts:` list is retired: prompts never deploy. `compile` reports the list and ignores it (a list naming an unknown prompt compiles too); delete it. |
-| `context` | no | Map of **label → partial path** (under `registry/…`). Each must resolve to a real partial; a dangling reference aborts compile. These prose files are what the agents actually read for the project. |
+| `context` | no | Map with the single label `builder` → a partial path (under `registry/…`). Any other label aborts compile, naming the project and the label. The path is the logical `registry/context/projects/<slug>.md`, even for a file in your overlay (`registry/local/context/projects/<slug>.md`), and must resolve to a real partial; a dangling reference aborts compile. The partial must be readable by the `context-tree` audience: its `audience:` lists `context-tree`, or it has none. This prose is what agents read for the project. |
 | `context_tree` | no | One subdirectory name. Mounts the whole project tree at `<local_path>/<subdir>/Projects/` inside this project's checkout, on machines without a `context_root`. Must not collide with a repo checkout basename. |
 
 > **Overriding a core project.** Drop a file with the same `slug` into `registry/local/projects/` and
@@ -201,7 +202,7 @@ context:                      # label → registry-relative partial (must resolv
 One file per host. It answers three questions: *what is this box* (`os`), *what gets deployed here*
 (`targets`), and *where do things live* (`paths`) — plus an optional `sync` block describing how the
 overlay reaches its hub. `machines/` is **shared** across peers (everyone holds everyone's profile),
-but each box deploys only its own with `deploy --machine <name>`.
+but each box deploys only its own with `./mitos deploy --machine <name>`.
 
 ```yaml
 name: windows-main            # unique; this is the `deploy --machine` target
@@ -228,7 +229,7 @@ sync:                                   # optional — consumed only by `mitos s
 
 | Field | Required | What it does / how it's validated |
 |---|---|---|
-| `name` | **yes** | Unique host identity and the `deploy --machine` selector. Two files claiming one name are refused (no silent shadowing). |
+| `name` | **yes** | Unique host identity and the `./mitos deploy --machine` selector. Two files claiming one name are refused (no silent shadowing). |
 | `os` | **yes (in practice)** | `windows` \| `linux` \| `macos` (matched against `sys.platform` — a Mac reports `macos`, not `darwin`). A real `deploy` **refuses** when the host OS doesn't match — rehearse a cross-machine deploy with `--root <dir>` instead. |
 | `targets` | **yes** | Which tool adapters emit on this box. Every entry must be a known target (`claude-code`, `antigravity`, `claude-app`, `context-tree`); an unknown target warns and causes this machine to be skipped. |
 | `paths` | **yes** | Map of named locations the targets write to (see the key list below). Values use **forward slashes** even on Windows — an unescaped `\` shows up as a control character and is rejected with a pointed error. |
@@ -236,7 +237,7 @@ sync:                                   # optional — consumed only by `mitos s
 | `example` | no | `true` marks a shipped *template* profile (skipped by compile once a real machine exists, refused by a real deploy). Must be a bool if present. Your own profiles omit it. |
 | `skills` | no | Per-target curation: `skills: {<target>: {include: [...]}}` or `{exclude: [...]}`. Every name must be a known skill, and none may sit in both lists. Refused for `claude-app` (you choose at upload time). The console's **Skills → Permissions** view edits this block. |
 | `agents` | no | Which agents land here: `agents: {include: [...]}` or `{exclude: [...]}` — one list for the machine, not per target. |
-| `sync` | no | How `mitos sync` reaches the overlay hub. Git-only: `sync.git.hub` is required whenever the block exists; `remote`, `branch`, `ssh_key` are optional. The compiler validates only its *shape* — it never imports the sync code (the deterministic verbs stay offline). |
+| `sync` | no | How `./mitos sync` reaches the overlay hub. Git-only: `sync.git.hub` is required whenever the block exists; `remote`, `branch`, `ssh_key` are optional. The compiler validates only its *shape* — it never imports the sync code (the deterministic verbs stay offline). |
 
 **Common `paths` keys** (only the ones a machine's `targets` need have to be present):
 
@@ -244,10 +245,10 @@ sync:                                   # optional — consumed only by `mitos s
 |---|---|---|
 | `projects_root` | all | Base directory that relative project `local_path` entries resolve under. |
 | `context_root` | context-tree | Root of the Context tree (`Projects/AGENTS.md` roster + `Projects/<Name>/` project nodes). Used only on machines with **`context-tree`** in `targets`. On pure workstation machines (without `context-tree`), project AGENTS.md files deploy directly to each project's `local_path` instead — `context_root` is not required. |
-| `antigravity_config` | antigravity | Antigravity config dir (`mcp_config.json` + `config.json`) — also shared with the classic Gemini CLI it succeeds, until that CLI retires 2026-06-18. |
+| `antigravity_config` | antigravity | Antigravity config dir (`mcp_config.json` + `config.json`). |
 | `antigravity_skills` | antigravity | Antigravity's **global** skills dir (`~/.gemini/config/skills/`, per the official Antigravity 2.0 docs). Skills deploy as Agent Skills standard folders (`<name>/SKILL.md` + supporting files). `scope: global` (default) skills targeting `antigravity` deploy here; `scope: project` skills deploy to `<project>/.agents/skills/` (Antigravity's workspace-level location) instead — see [skill scope](../docs/authoring-capabilities.md#skill-scope-global-vs-project). |
 | `claude_code_skills` | claude-code | Claude Code's personal/user-level skill dir (`~/.claude/skills/`, [confirmed](https://code.claude.com/docs/en/skills)). `scope: global` (default) skills targeting `claude-code` deploy here; `scope: project` skills deploy only to the projects that bind them instead. |
-| `claude_code_agents` | claude-code | Claude Code's personal/user-level agents dir (`~/.claude/agents/`). Subagents authored in `registry/agents/<name>.md` deploy here. |
+| `claude_code_agents` | claude-code | Claude Code's personal/user-level agents dir (`~/.claude/agents/`). Subagents authored in `registry/local/agents/<name>.md` deploy here. |
 | `claude_skills_staging` | claude-app | Where skill `.zip` bundles are staged for **manual** upload to claude.ai (Customize > Skills; syncs to web + Desktop). claude-app has no project-scoped surface — it ignores a skill's `scope` and always stages every skill it targets. |
 | `claude_desktop_config` | claude-app | Full path to `claude_desktop_config.json`. Set it to wire the MCP servers the machine names in `document_store:` into Desktop — every server, not one (the https-only Connectors UI can't add a LAN/HTTP server). A URL server gets an `npx mcp-remote` bridge — **requires Node.js/npx**; a command server is written as its command. Only `mcpServers.<entry>` is Mitos's; a server you added by hand is kept. Use the `~` form; MSIX installs live under `~/AppData/Local/Packages/<family>/LocalCache/...`. |
 | `claude_code_config` | claude-code | Where Claude Code's user-scope config lives. Optional: the default is `~/.claude.json`. Mitos merges every server the machine names in `document_store:` into its `mcpServers` once per machine (so every project opened there lists them, and no checkout gains an `.mcp.json`), owning only `mcpServers.<entry>`. Restart open Claude Code sessions after a connections deploy. |
@@ -259,13 +260,13 @@ The `claude-code` target behaves differently depending on whether `context-tree`
 
 | Machine type | `targets` includes | Project AGENTS.md lands at | Repo clones into |
 |---|---|---|---|
-| **Workstation** | `claude-code` (no `context-tree`) | `<local_path>/AGENTS.md` — full doc context inline, no companion details file | Nowhere — your checkout at `local_path` is never cloned or pulled |
+| **Workstation** | `claude-code` (no `context-tree`) | `<local_path>/AGENTS.md` — the coding persona, the builder prose and the full document map inline, no companion details file | Nowhere — your checkout at `local_path` is never cloned or pulled |
 | **Context-tree** | `claude-code` + `context-tree`, with `context_root` set | `<context_root>/Projects/<Name>/AGENTS.md` — lightweight title index, full details in `AGENTS_DETAILS.md` | `<context_root>/Projects/<Name>/<repo_basename>/` |
 
-On a **workstation machine**, for each project that has a knowledge graph (`registry/local/graph/<slug>.jsonld`) and a `local_path` on that machine, deploy writes two files into the project's directory:
+On a **workstation machine**, deploy writes two files into every project's folder (each project with a `local_path` on that machine, with or without a knowledge graph `registry/local/graph/<slug>.jsonld`):
 
-- **`<local_path>/AGENTS.md`** — the project's context prose (from `context.assistant` in the manifest, resolved under the `context-tree` audience) followed by the document index. The index is headed by the bound store's stable label `<Name> (`key`)` — `<Name>` is the part of the server's `description` in `connections/servers.yaml` before ` — ` (falls back to "<project name> — Documents" when no store is set) — then one concise line per document (title, document ID, modified date, plus description and tags when present), grouped by effort. No URLs — the document store resolves by ID. The prose section is `protect`-policy (hand-edits drift-capture to inbox); the generated doc block is silently regenerated every deploy.
-- **`<local_path>/CLAUDE.md`** — a thin `@AGENTS.md` stub so Claude Code auto-loads the full context above.
+- **`<local_path>/AGENTS.md`** — three parts in order. First the coding persona (`who-i-am-coding.md`, then security and communication style; the personal persona and the operating rules are `assistant`-role and never land here). Then the project's context prose (from `context.builder` in the manifest, resolved under the `context-tree` audience). Then the generated document index, headed by the bound store's stable label `<Name> (`key`)` — `<Name>` is the part of the server's `description` in `connections/servers.yaml` before ` — ` (falls back to "<project name> — Documents" when no store is set) — with one concise line per document (title, document ID, modified date, plus description and tags when present), grouped by effort, or "No documents mapped yet" when the project has no graph. No URLs — the document store resolves by ID. Each part is `protect`-policy where it is authored (hand-edits drift-capture to inbox and adopt back to their own partial); the generated blocks are silently regenerated every deploy.
+- **`<local_path>/CLAUDE.md`** — a thin `@AGENTS.md` pointer so Claude Code auto-loads the file above. It is written in every project folder, including the Mitos checkout, whose own tracked `AGENTS.md` (compiled from `mitos-repo.md`) the pointer names — the deploy writes no `AGENTS.md` there. Where this machine's `context-tree` target already plans a folder's `AGENTS.md`, claude-code adds only the pointer.
 
 A workstation machine does **not** need `context_root`. The `local_path` in the project manifest is what activates this for each project.
 
@@ -318,12 +319,12 @@ servers:
 | `env_template` / `env_local` | no | The tracked `*.env.example` and the gitignored values file. Only the template is committed (invariant #6). `env_local` (default `.local/<server key>.env`) is the file of `KEY=VALUE` secrets that `headers` and `env` reference by `${NAME}`. |
 | `headers` | no | A URL server's request headers, a mapping of strings. A value may reference a secret as `${NAME}` (`Authorization: "Bearer ${EXAMPLE_API_TOKEN}"`): a deploy replaces it with the `NAME` value from the server's `env_local` file in Claude Code's and Antigravity's `headers`, and in Claude Desktop through the bridge's environment (the `--header` argument names a variable; the value sits in the entry's `env`). **Omit it for a server that signs in through OAuth** — it is wired with no secret and the harness runs the sign-in. Two header names that sanitize to one variable (`X-Api` and `X_Api`) are refused. |
 | `env` | no | A command server's environment, a mapping of strings, with the same `${NAME}` references. A deploy gives each harness the resolved values. `${NAME}` is expanded only inside `headers` and `env` values — never in `url`, `command` or `args`. |
-| `graph_enum` | no | Teaches the backend-agnostic `mcp` connector how to enumerate this store for knowledge-graph init. When present, `list_tool` is required and `fields` **must** map both `id` and `name`. A store *without* `graph_enum` stops `mitos connect` with an error, unless it names a built-in backend (`local`, `mock`). When the server defines secret `headers`, `connect` sends them from `.local/<server>.env`. |
+| `graph_enum` | no | Teaches the backend-agnostic `mcp` connector how to enumerate this store for knowledge-graph init. When present, `list_tool` is required and `fields` **must** map both `id` and `name`. A store *without* `graph_enum` stops `./mitos connect` with an error, unless it names a built-in backend (`local`, `mock`). When the server defines secret `headers`, `connect` sends them from `.local/<server>.env`. |
 | `tools` | no | Categorized inventory of the server's MCP tools — documentation/reference for what the server exposes. |
 
 ## Everything here is optional
 
-You commit **only what you personalize.** `mitos init` pre-creates the `identity/`, `context/`,
+You commit **only what you personalize.** `./mitos init` pre-creates the `identity/`, `context/`,
 `projects/`, `graph/`, and `skills/` trees, but they can sit empty until you fill them. A perfectly
 valid minimal overlay is just:
 
@@ -344,7 +345,7 @@ The overlay repo is intentionally narrow — two things stay out of it:
   repo carries *only* `registry/local/`.
 - **Secrets.** Real credentials and env values live in `.local/` (gitignored, per-machine) —
   for an MCP server, `.local/<server key>.env` holds the `NAME=value` pairs its `headers` and `env`
-  reference as `${NAME}`. They are merged in at deploy time (and read by `mitos connect`) —
+  reference as `${NAME}`. They are merged in at deploy time (and read by `./mitos connect`) —
   **never** committed, never synced, never present at compile (invariant #6). If a server needs a
   secret the machine's `.local/` file lacks, the deploy names the server and the secret and leaves
   that server unwired; nothing is written for it. Only `*.env.example` *templates* are tracked.
@@ -355,14 +356,14 @@ So the worst case if this repo leaked is your overlay prose and machine layout �
 
 ## Getting your overlay onto a machine
 
-`python build/mitos.py init` sets up `registry/local/` and offers three paths — and **none of them
+`./mitos init` sets up `registry/local/` and offers three paths — and **none of them
 ever overwrite a file you already have**, so it's safe to run over existing data:
 
 | You have… | Pick | What happens |
 |---|---|---|
 | Nothing yet | **[1] Scaffold a fresh one** | Seeds a starter overlay from your name. If some files already exist, only the *missing* pieces are added. |
-| An overlay on a **hub** (another machine's `mitos-local`) | **[2] Pull from a git hub** | Clones your real files into `registry/local/` (wraps `sync clone`), installs the auto-deploy hook, and captures this machine's sync config. **Your existing files come down as-is — nothing is generated.** |
-| Custom files **already in `registry/local/`** | **[3] Use them as-is** | Finishes the install around your files untouched, and optionally publishes them to a hub (wraps `sync init`). |
+| An overlay on a **hub** (another machine's `mitos-local`) | **[2] Pull from a git hub** | Clones your real files into `registry/local/` (wraps `./mitos sync clone`), installs the auto-deploy hook, and captures this machine's sync config. **Your existing files come down as-is — nothing is generated.** |
+| Custom files **already in `registry/local/`** | **[3] Use them as-is** | Finishes the install around your files untouched, and optionally publishes them to a hub (wraps `./mitos sync init`). |
 
 So a returning machine pulls your established overlay rather than starting from a blank skeleton,
 and a machine where you've hand-placed files keeps every one of them.
@@ -373,9 +374,9 @@ The overlay is a plain, git-tracked folder of files, so changing it means one of
 depending on *what* you're changing. Most changes are just edits to the files mapped in
 [Config-file reference](#config-file-reference) above, schema-validated on the next `compile`.
 To pull the latest core and overlay and deploy in one unattended step, use
-`mitos update --machine <name>` (see the table below).
+`./mitos update --machine <name>` (see the table below).
 
-**Re-run `mitos init` — it's safe and idempotent.** Running it again over an existing overlay
+**Re-run `./mitos init` — it's safe and idempotent.** Running it again over an existing overlay
 **never overwrites a file you already have**; it only fills in *missing* pieces. Use it to pick up a
 scaffold tree you skipped the first time, or to configure a machine target you didn't add. It is the one
 "update" path that's a guided prompt rather than a file edit.
@@ -384,11 +385,11 @@ scaffold tree you skipped the first time, or to configure a machine target you d
 
 | Want to… | Command |
 |---|---|
-| Add a new project manifest (Stage 1 of graph init) | `python build/mitos.py project add <slug> [--name … --document-store …]` |
-| Bind a document store / build the knowledge graph | `python build/mitos.py connect --project <slug>` |
-| Pull or push the overlay across machines | `python build/mitos.py sync --machine <name> [all \| pull \| push \| refresh \| status]` (default `all`: pull → deploy → push); set up with `init`/`clone --hub <url>` |
-| Pull core + overlay and deploy, unattended (never forces, prunes or pushes) | `python build/mitos.py update --machine <name> [--dry-run] [--json]` |
-| List the available workspace connectors | `python build/mitos.py connectors` |
+| Add a new project manifest (Stage 1 of graph init) | `./mitos project add <slug> [--name … --document-store … --context]` (`--context` also writes `registry/local/context/projects/<slug>.md` from the shipped starter and binds it under `builder`; it refuses, writing nothing, when that file exists) |
+| Bind a document store / build the knowledge graph | `./mitos connect --project <slug>` |
+| Pull, push or commit the overlay across machines | `./mitos sync --machine <name> [all \| pull [--no-deploy] \| push \| commit --message <msg> \| refresh \| status [--json]] [--root <dir>]` (default `all`: pull → deploy → push; `pull --no-deploy` and `commit` are what the console's Pull and Commit run); set up with `init`/`clone --hub <url>` |
+| Pull core + overlay and deploy, unattended (never forces, prunes or pushes) | `./mitos update --machine <name> [--dry-run] [--json]` |
+| List the available workspace connectors | `./mitos connectors` |
 
 **Everything else is a direct file edit.** There is intentionally no CLI for editing an identity
 persona, adding a skill or agent, tweaking a machine profile, or overriding a core project — you
@@ -397,23 +398,24 @@ the same logical name (same partial path / skill name / agent name / project slu
 last-layer-wins replaces the core entry. To **add** something new, use a new name. Then:
 
 ```bash
-python build/compile.py compile                          # schema-validates your edits (fails loudly)
-python build/compile.py deploy --machine <name> --dry-run  # read the plan before deploying for real
+./mitos compile                          # schema-validates your edits (fails loudly)
+./mitos deploy --machine <name> --dry-run  # read the plan before deploying for real
 ```
 
-**The `review` console is the other update surface.** `python build/compile.py review` accepts
+**The `review` console is the other update surface.** `./mitos review` accepts
 inbox candidates into the registry and edits the knowledge graph through a localhost UI — it writes
-to the working tree (never commits), so your overlay edits land as ordinary file changes you then
-sync.
+to the working tree, so your overlay edits land as ordinary file changes. Its header's **Pull** and
+**Commit** sync the overlay with its hub for you (`./mitos sync pull --no-deploy`, `./mitos sync commit`),
+or you commit and run `./mitos sync` yourself.
 
 ## How a machine carries it across hosts
 
 `machines/` is **shared** — every peer holds every machine's profile — but a given box deploys only
-its own (`deploy --machine <its-name>`). The one file a peer genuinely *owns* is its own
+its own (`./mitos deploy --machine <its-name>`). The one file a peer genuinely *owns* is its own
 `machines/<name>.yaml`; everything else is common. That is why conflicts are rare: peers edit
 different files.
 
 Setup, day-to-day sync, and the auto-deploy hook are all covered in
-[`lan-sync.md`](../docs/lan-sync.md). In short: `mitos sync --machine <host> init --hub <url>` turns
+[`lan-sync.md`](../docs/lan-sync.md). In short: `./mitos sync --machine <host> init --hub <url>` turns
 `registry/local/` into this repo on your first machine, and `… clone --hub <url>` onboards the
 rest.

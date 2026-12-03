@@ -1,5 +1,5 @@
 // Shared chip (components/chip.css). Variants: action (a button), input (removable), icon (leading glyph),
-// status (read-only; `tone` = ok | info | pending | error), stage (the note's violet), id (monospace).
+// status (read-only; `tone` = ok | info | pending | error), id (monospace).
 // An id chip that copies passes `onClick`.
 import { el } from "../core/dom.js";
 
@@ -8,8 +8,7 @@ export function chip({ label = "", variant = "status", tone = "", icon = "", tit
   const nested = asButton && !!onRemove;      // a saved filter: the label applies it, the × deletes it (two buttons, not nested)
   const c = el(asButton && !nested ? "button" : "span", "ui-chip");
   if (asButton && !nested) c.type = "button";
-  if (variant === "stage") c.classList.add("ui-chip--stage");
-  else if (variant === "status" || tone) c.classList.add("ui-chip--status");
+  if (variant === "status" || tone) c.classList.add("ui-chip--status");
   if (tone) c.classList.add(`ui-chip--${tone}`);
   if (id) c.classList.add("ui-chip--id");
   if (active) c.classList.add("is-active");

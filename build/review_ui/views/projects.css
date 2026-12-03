@@ -390,9 +390,10 @@
 
 /* ── Inline editor card ──────────────────────────────────────────────────── */
 /* Replaces the in-place row it opens on top of, so a tall editor pushes the rest of the
-   list down (CLS). Capping height + scrolling internally, plus scrollIntoView on open
-   (see openTweak/registry "+ Doc"/"+ Work" onclicks), keeps that shift small and the
-   card itself always reachable without hunting for it after the layout jumps. */
+   list down. It has NO scroll area of its own: a nested scroller hid Apply and Cancel inside it,
+   out of reach of the page scroll. It grows to its content, scrollIntoView brings its top into
+   view on open (see openTweak/registry "+ Doc"/"+ Work" onclicks), and the page scrolls to the
+   Apply / Cancel row at its bottom. */
 .inline-editor {
   display: flex; flex-direction: column; gap: .4rem;
   border: 1px solid var(--accent);
@@ -400,8 +401,6 @@
   padding: .6rem .7rem;
   margin: .4rem 0;
   background: var(--bg);
-  max-height: min(70vh, 32rem);
-  overflow-y: auto;
   scroll-margin: 1rem;
 }
 .graph-field { display: flex; flex-direction: column; gap: .15rem; }
@@ -419,8 +418,8 @@
   background: var(--panel); color: var(--ink); font: inherit;
   resize: vertical; min-height: 3.5rem;
 }
-/* Apply and Cancel sit at the top of an editor and stay there while the form scrolls beneath them. */
-.inline-actions { display: flex; gap: .4rem; position: sticky; top: 0; z-index: 1; margin: 0 0 .2rem; padding: 0 0 .5rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+/* Apply and Cancel are an editor's last row, below its last field: reached by scrolling, never pinned. */
+.inline-actions { display: flex; gap: .4rem; margin: .2rem 0 0; padding: .5rem 0 0; border-top: 1px solid var(--line); }
 
 /* ── Graph proposal dock ─────────────────────────────────────────────────── */
 #graph-dock {
@@ -550,6 +549,12 @@
 }
 .project-repo-row input:first-child { flex: 1.2; font-family: var(--mono); font-size: .82rem; }
 .project-repo-row input:nth-child(2) { flex: 1; }
+/* Folders in Edit properties: a machine select and a monospace folder per row, wrapping on a narrow dialog. */
+.project-folder-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
+.project-folder-row .ui-field--select { flex: 0 1 11rem; }
+.project-folder-row .ui-field--text { flex: 1 1 12rem; }
+.project-folder-row .ui-field--text .ui-field__input { font-family: var(--type-code-md-family); }
+.project-folder-row > button { flex: none; }
 
 /* One column: the Work items, the registry header, the Discovery / Recovery drawer, then the documents. */
 .graph-panes {
@@ -634,9 +639,8 @@
 .hidden-work-panel .hidden-effort-card { margin-bottom: var(--space-sm); }
 .editor-modal.ui-modal__panel { width: min(680px, 94vw); }
 /* In its dialog the editor is not a card of its own: the dialog body is the one scroll area, and the
-   Apply / Cancel row sticks to its top edge so it is never out of view of a tall form. */
-.editor-modal .inline-editor { border: 0; padding: 0; margin: 0; background: transparent; max-height: none; overflow: visible; }
-.editor-modal .inline-actions { top: -1rem; margin: -1rem -1rem .5rem; padding: .75rem 1rem; background: var(--flyout); }
+   Apply / Cancel row is the form's last row, reached by scrolling to the bottom of the body. */
+.editor-modal .inline-editor { border: 0; padding: 0; margin: 0; background: transparent; }
 .editor-modal .ui-modal__body { gap: 0; }
 
 /* The documents table (views/projects/documents.js) */

@@ -1,10 +1,14 @@
 # Target: Claude Code
 
+Claude Code is a **`coding`** harness (`role: coding` in `targets/claude-code.yaml`): identity partials
+addressed to the `coding` role reach it, and every file it writes lands in a project folder, so it never
+receives the personal persona.
+
 ## What it officially supports
 
 | Surface | Support | Mechanism |
 |---|---|---|
-| Context | ✅ | `CLAUDE.md` per project or at repo root |
+| Context | ✅ | `AGENTS.md` (the coding persona, the project's `context.builder` prose, the generated navigation roster and document map) plus a `CLAUDE.md` whose only line is `@AGENTS.md`, in every project folder |
 | Skills | ✅ | `.claude/skills/<name>/SKILL.md` (project) or `~/.claude/skills/<name>/SKILL.md` (personal/global) — see [Skill scope](#skill-scope-global-vs-project) below |
 | Agents | ✅ | `~/.claude/agents/<name>.md` (personal/global) — see [Agents](#agents--claudeagents) below |
 | Prompts (slash-commands) | Not deployed | Claude Code supports `.claude/commands/<name>.md`, but Mitos prompts are used from the console's Prompts view only — see [Prompts](#prompts--not-deployed) below |
@@ -24,20 +28,20 @@ A skill's `scope:` frontmatter key picks which one Mitos deploys to (mirrors the
   `claude_code_skills` path (`~/.claude/skills/`) — every project on that machine sees it,
   no manifest binding needed.
 - **`scope: project`**: deploys ONLY to the projects that name this skill in their manifest's
-  `skills:` list (`registry/projects/<slug>.yaml`), at `<project-root>/.claude/skills/`. Never
+  `skills:` list (`registry/local/projects/<slug>.yaml`), at `<project-root>/.claude/skills/`. Never
   appears in the personal directory.
 
 `claude-app` has no project-scoped skill surface at all — it ignores `scope`
 entirely and always stages globally.
 
 Set/edit `scope` via the Operator Console's Skills view (select the skill, then the **Scope** select in the properties column) or directly in the skill's `SKILL.md` frontmatter. Which *projects* bind a
-`scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
+`scope: project` skill is controlled by each project's manifest `skills:` list — edited directly in `registry/local/projects/<slug>.yaml` or from the console's Project panel (**Edit properties → Bound skills**).
 
 
 ## MCP servers — `~/.claude.json`
 
 Every server a machine names in its `document_store:` (and defines in
-`connections/servers.yaml`) is wired into Claude Code **once for the whole machine**, so every
+`registry/local/connections/servers.yaml`) is wired into Claude Code **once for the whole machine**, so every
 project opened there lists it and no checkout gains an `.mcp.json`. Mitos merges the entries into
 Claude Code's user-scope config, `~/.claude.json`, owning only `mcpServers.<entry>` for each wired
 server (the entry name is the server's `alias`, else its key); Claude Code's own state in that file
@@ -64,7 +68,7 @@ somewhere else.
 - Mitos pre-approves no tool: Claude Code asks the first time each tool is used.
 - Claude Code keeps `~/.claude.json` open in running sessions. **Restart open Claude Code sessions
   after a connections deploy** so they read the merged file.
-- Run `deploy --lane connections` to touch only this wiring. A server that leaves the machine's
+- Run `./mitos deploy --lane connections` to touch only this wiring. A server that leaves the machine's
   `document_store:` stays in the file until you prune it (see `docs/managing-state.md`).
 
 ## Prompts — not deployed
@@ -75,7 +79,7 @@ Code's own `.claude/commands/<name>.md` slash commands are yours to write by han
 writes nor reads them. Content Claude Code should load by itself belongs in a skill (above). A
 leftover `targets:` key on a prompt or a `prompts:` list in a project manifest is retired —
 `compile` reports it and ignores it. A machine that deployed slash commands before keeps those files
-until `deploy --prune`.
+until `./mitos deploy --prune`.
 
 ---
 

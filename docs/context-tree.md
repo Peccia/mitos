@@ -16,8 +16,17 @@ format or siloed configuration, context drifts and diverges.
 
 A Mitos Context Tree solves this by organizing your operating context as a filesystem tree:
 - **`Projects/AGENTS.md` (Root):** The project roster: one line per project folder beside it.
-- **`Projects/<name>/AGENTS.md`:** Per-project context, repositories, and documentation graphs.
+- **`Projects/<name>/AGENTS.md`:** Per-project context, repositories, and documentation graphs. Its prose is the context file the project's manifest binds under `context.builder`, the only context label.
 - **`Projects/<name>/AGENTS_DETAILS.md`:** On-demand document index with deep links and summaries.
+
+---
+
+## Harness role
+
+The `context-tree` target is an **`assistant`** harness (`role: assistant`): identity partials addressed to the
+`assistant` role (the personal persona and operating rules) reach the tree's own pages. A per-project
+`AGENTS.md` written into a project's folder reads identity as **`coding`** instead, because the folder decides.
+See [Harness roles](../README.md#core-concepts).
 
 ---
 
@@ -36,7 +45,7 @@ Any AI harness with basic filesystem and file-reading tools can navigate a conte
 A context tree can be deployed at two distinct scopes:
 
 ### 1. Machine Mount (`context_root`)
-Configured on a machine profile (`registry/local/machines/<name>.yaml` or `machines/<name>.yaml`):
+Configured on a machine profile (`registry/local/machines/<name>.yaml`):
 ```yaml
 targets:
   - context-tree
@@ -49,7 +58,7 @@ paths:
 - Nothing is written beside `Projects/` — there is no root `AGENTS.md`.
 
 ### 2. Project Mount (`context_tree`)
-Configured on an individual project (`registry/projects/<slug>.yaml`):
+Configured on an individual project (`registry/local/projects/<slug>.yaml`):
 ```yaml
 name: Family
 context_tree: context
@@ -80,4 +89,20 @@ The Mitos Context Tree is completely open and vendor-neutral:
 - **Standard Markdown:** Authored in standard GitHub-Flavored Markdown.
 - **Tool Agnostic:** Works with Claude Code, Antigravity, custom agent runners, or human operators reading directly in a terminal or editor.
 - **Interoperable SDLC:** A planning harness can plan work against the context tree, while a coding harness (such as Claude Code or Antigravity) executes the work against the exact same context.
+
+---
+
+## Project roster target block
+
+A target of your own, `registry/local/targets/<name>.yaml`, can carry a `project_roster:` block. It deploys one generated file that names the real folder of every project that has a `local_path` on that machine: the same projects the `claude-code` target writes a project `AGENTS.md` into. A downstream tool can then find every checkout from that one file.
+
+```yaml
+project_roster:
+  deploy_to_key: sdlc_root      # the machine `paths:` key the file lands in (required)
+  filename: AGENTS.md           # default
+  title: Projects               # the H1; default "Projects"
+  drift_policy: generated       # protect | harvest | generated; default generated
+```
+
+Each line reads `` - `<folder>/` (<slug>) — <description> ``. A folder under the `deploy_to_key` root is written relative to it (a folder name with a space is kept as is); a folder elsewhere is written absolute. A machine deploying the target must set `paths.<deploy_to_key>`. The context tree's own roster names each project folder beside its root file (`` - `<Name>/` ``).
 

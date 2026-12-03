@@ -487,7 +487,7 @@ function effortEditorCard(g) {
   const cancel = button({ label: "Cancel", variant: "ghost" });
   cancel.onclick = () => { S.openEditor = null; closeEditorModal(); renderGraph(); };
   actions.append(apply, cancel);
-  card.prepend(actions);       // Apply and Cancel sit at the top of the editor, where they are always in view
+  card.append(actions);        // Apply and Cancel are the editor's last row, below its last field
   bindEnterToApply(inputs, apply);
   scrollCardIntoView(card);
   return card;

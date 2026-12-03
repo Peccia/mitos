@@ -1,5 +1,5 @@
 /* Shared chip — components/chip.js. Variants: action (a button), input (removable), with icon, status
-   (read-only, toned by an accent), stage (the note's violet). Id chips are action chips that copy. */
+   (read-only, toned by an accent). Id chips are action chips that copy. */
 .ui-chip {
   display: inline-flex; align-items: center; gap: .3rem;
   min-height: var(--ctrl-sm); min-width: var(--ctrl-sm);
@@ -25,7 +25,6 @@ button.ui-chip:hover { color: var(--text); background: var(--hover); }
 .ui-chip--info { background: var(--primary-tint); color: var(--primary-text); }
 .ui-chip--pending { background: var(--pending-tint); color: var(--pending-text); }
 .ui-chip--error { background: var(--error-tint); color: var(--error-text); }
-.ui-chip--stage { background: var(--stage-tint); color: var(--stage-text); }
 .ui-chip--id { font-family: var(--mono); text-transform: none; }
 .ui-chip__label { min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .ui-chip__label:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

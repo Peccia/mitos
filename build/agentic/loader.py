@@ -1,6 +1,6 @@
 """Load and validate the registry, target specs, and machine profiles.
 
-Validation fails loudly: unknown audiences, bad project stages, missing partials, and
+Validation fails loudly: unknown audiences, bad context labels, missing partials, and
 dangling references are errors, not warnings. Schema validation is the first test.
 """
 from __future__ import annotations
@@ -13,8 +13,12 @@ from typing import Any
 import yaml
 
 KNOWN_TARGETS = {"claude-code", "antigravity", "context-tree", "claude-app"}
-VALID_STAGES = {"ideation", "speccing", "build", "maintain"}
 VALID_SKILL_SCOPES = {"global", "project"}
+# A harness role: what kind of agent a target feeds. `assistant` is a personal-assistant harness
+# (the context tree, claude.ai, a planning harness); `coding` is a coding harness (Claude Code,
+# Antigravity). A target declares one with `role:`, and a partial's `audience:` may name a role
+# as well as a target (`Partial.visible_to`).
+HARNESS_ROLES = {"assistant", "coding"}
 # Targets with a project-scoped skill deploy path (claude-code: <local_path>/.claude/skills/,
 # antigravity: <local_path>/.agents/skills/) — the only targets a project's `skills:` list
 # binds a skill for, and the only targets where `scope: project` changes anything. claude-app
@@ -117,8 +121,10 @@ class Partial:
     audience: list[str] | None     # None == all targets
     body: str
 
-    def visible_to(self, target: str) -> bool:
-        return self.audience is None or target in self.audience
+    def visible_to(self, target: str, role: str | None = None) -> bool:
+        """True when the audience is absent, names `target`, or names the harness `role`."""
+        return (self.audience is None or target in self.audience
+                or (role is not None and role in self.audience))
 
 
 @dataclass
@@ -879,15 +885,46 @@ def validate_skill_scope(skill_name: str, frontmatter: dict) -> str | None:
     return None
 
 
+def _lists_identity_sources(node: Any) -> bool:
+    """Does a target spec list any `identity/` partial in a `sources:` list, at any depth?"""
+    if isinstance(node, dict):
+        for key, val in node.items():
+            if key == "sources" and isinstance(val, list) and any(
+                    isinstance(s, str) and s.startswith("identity/") for s in val):
+                return True
+            if _lists_identity_sources(val):
+                return True
+    elif isinstance(node, list):
+        return any(_lists_identity_sources(v) for v in node)
+    return False
+
+
 def _validate(reg: Registry) -> None:
-    # audiences reference known targets
+    # harness roles: a target declares at most one, no target is named after one, and a target
+    # that lists identity partials must declare it (they address roles)
+    roles = sorted(HARNESS_ROLES)
+    for tname, spec in reg.targets.items():
+        if tname in HARNESS_ROLES:
+            raise RegistryError(
+                f"target {tname!r}: a target cannot be named after a harness role "
+                f"{roles} — an audience names a target or a role, and this would be ambiguous")
+        role = spec.get("role") if isinstance(spec, dict) else None
+        if role is not None and role not in HARNESS_ROLES:
+            raise RegistryError(f"target {tname}: role {role!r} must be one of {roles}")
+        if role is None and _lists_identity_sources(spec):
+            raise RegistryError(
+                f"target {tname}: it lists identity/ partials in a sources list, so it must "
+                f"declare `role:` (one of {roles})")
+    # audiences reference known targets or roles
     for p in reg.partials.values():
         if p.audience:
             if "agents-md" in p.audience:
                 raise RegistryError(f"{p.rel}: audience 'agents-md' is retired — use 'context-tree'")
-            bad = set(p.audience) - reg.target_names
+            bad = set(p.audience) - reg.target_names - HARNESS_ROLES
             if bad:
-                raise RegistryError(f"{p.rel}: unknown audience(s) {sorted(bad)}")
+                raise RegistryError(
+                    f"{p.rel}: unknown audience(s) {sorted(bad)} — an audience names a "
+                    f"target or a role ({', '.join(roles)})")
     # skills reference known targets
     for s in reg.skills.values():
         if "agents-md" in s.targets:
@@ -984,20 +1021,16 @@ def _validate(reg: Registry) -> None:
                 if "]" in a or "_" in a:
                     raise RegistryError(
                         f"project {slug}: alias {a!r} contains invalid character (']' or '_')")
-    # project stages valid; context partials exist
+    # project manifests: a leftover `stage:` key is ignored (retired, never validated or shown)
     for slug, proj in reg.projects.items():
-        stage = proj.get("stage")
-        if stage not in VALID_STAGES:
-            raise RegistryError(f"project {slug}: invalid stage {stage!r}")
         # `example: true` marks a shipped sample project (steps aside once the user supplies
         # their own overlay projects). Optional, but must be a bool if set — same as machines.
         if "example" in proj and not isinstance(proj["example"], bool):
             raise RegistryError(f"project {slug}: 'example' must be true/false")
         # `hidden: true` — a finished/parked project stays in the registry and graph
         # (still loads, still queries) but plans no output on any machine (planner._visible_projects
-        # is the single choke point). Reusing `stage:` was considered and rejected: a `maintain`
-        # project still needs context, so stage cannot double as visibility. Optional, default
-        # absent/false, same bool-or-nothing shape as `example`.
+        # is the single choke point). Optional, default absent/false, same bool-or-nothing
+        # shape as `example`.
         if "hidden" in proj and not isinstance(proj["hidden"], bool):
             raise RegistryError(f"project {slug}: 'hidden' must be true/false")
         # `description:` feeds the generated Project Roster on Projects/AGENTS.md.
@@ -1140,6 +1173,10 @@ def _validate(reg: Registry) -> None:
                         f"with the checkout dir of repo {url.strip()!r} — choose a "
                         f"different subdirectory name")
         for label, rel in (proj.get("context") or {}).items():
+            if label != "builder":
+                raise RegistryError(
+                    f"project {slug}: context label {label!r} is not supported — "
+                    f"builder is the only context label")
             rel_in_reg = rel.split("registry/", 1)[-1]
             if rel_in_reg not in reg.partials:
                 raise RegistryError(

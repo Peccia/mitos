@@ -1,6 +1,6 @@
 # Mitos Operator Console Guide
 
-The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Nothing it does reaches the registry until you accept it in the Inbox.
+The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Content, manifest and machine edits go through the Inbox before they reach the registry, while **New project** scaffolds a manifest into your overlay and **Pull** and **Commit** sync the overlay with its hub.
 
 Run the console to:
 1. Review and accept self-improvement proposals or drift from your tools (**Inbox**).
@@ -16,15 +16,13 @@ The shared components, design tokens and type roles the console draws from are l
 
 ## 🚀 Launching the console
 
-The console runs locally on your loopback interface (`127.0.0.1`) and does not listen on the public network. Launch it from the root of your Mitos repository using the virtual environment's Python interpreter:
+The console runs locally on your loopback interface (`127.0.0.1`) and does not listen on the public network. Launch it from the root of your Mitos repository:
 
 ```bash
-# Linux / macOS
-build/.venv/bin/python build/compile.py review
-
-# Windows (PowerShell)
-build/.venv/Scripts/python.exe build/compile.py review
+./mitos review
 ```
+
+For other ways to run Mitos (virtualenv interpreter paths or putting `mitos` on your `PATH`), see [Running Mitos](../README.md#running-mitos).
 
 ### Options:
 - `--port <number>`: Change the local port (default is `8765`). Useful if another application is binding to the default port.
@@ -37,7 +35,7 @@ build/.venv/Scripts/python.exe build/compile.py review
 One header sits above every view. At the left it names the console and the current view
 (`mitos / skills`); then the **Compile** badge (green "Compiled" when `dist/` matches the current
 registry, orange "Compile needed" otherwise) and the machine selector for the **Deploy** button; at the
-right **Reload**, **Compile** and **Deploy**, then **Appearance** and the **Dark/Light** toggle. The sidebar
+right **Reload**, **Compile**, **Deploy**, **Pull** and **Commit**, then **Appearance** and the **Dark/Light** toggle. The sidebar
 keeps the four view icons, the pending count and the registry root.
 
 - **Dark/Light** switches every view between the two palettes of the design system and saves the choice in
@@ -64,10 +62,10 @@ keeps the four view icons, the pending count and the registry root.
   appears in a deployed file.
 
 - **Compile** runs the registry render into `dist/` and opens the log drawer with
-  the result — the same work `compile.py compile` does from the CLI.
+  the result — the same work `./mitos compile` does from the CLI.
 - **Deploy** first shows a **plan preview**: every output's classification
   (`create`/`unchanged`/`drift`/`conflict`/…), orphans, skill warnings, and repo clones for
-  the selected machine — exactly what `deploy --dry-run` would print. Protected drift is
+  the selected machine — exactly what `./mitos deploy --dry-run` would print. Protected drift is
   flagged but never silently bypassed: the console never sends `--force`, so a blocked file
   still blocks the deploy (resolve it with `adopt`/`harvest` first). Click **Confirm &
   Deploy** to run it for real; a log drawer tracks progress and the final result.
@@ -82,12 +80,37 @@ keeps the four view icons, the pending count and the registry root.
 If the registry loader encounters non-fatal configuration anomalies, a prominent **Registry Warning(s)**
 callout banner appears across the top of the console:
 - **Retired `user.yaml` keys**: Warnings if retired keys such as `default_deliverables` are found, naming the exact line to remove.
-- **Retired graph predicates**: Alerts if any project graph contains retired predicates (`peccia:deliverable`, `peccia:requirementsCoverage`, `peccia:orgDomain`), prompting you to run `./mitos graph strip-retired --all` (or `python build/compile.py graph strip-retired --all`).
+- **Retired graph predicates**: Alerts if any project graph contains retired predicates (`peccia:deliverable`, `peccia:requirementsCoverage`, `peccia:orgDomain`), prompting you to run `./mitos graph strip-retired --all`.
 - **Unknown targets**: Alerts if a machine profile lists an unknown or missing target adapter, which safely skips deployment for that target on that machine.
 - **Retired prompt `targets:`**: Warns for each prompt whose frontmatter still has a `targets:` key (empty or not). Prompts are used from the Prompt Library only and never deploy; the key is ignored. Delete it.
 - **Retired manifest `prompts:`**: Warns for each project manifest that still lists `prompts:`. The list is ignored (prompts never deploy); delete it.
 
 ---
+
+## 🔄 Pull and Commit
+
+**Pull** and **Commit**, beside **Deploy** in the header, keep the overlay (`registry/local`, your private
+git repo) in step with its hub. They run `./mitos sync` for you, on the machine the overlay itself records
+(`git config mitos.machine` inside `registry/local`), **not** the machine in the Deploy selector.
+Neither deploys: after a Pull, press **Deploy** when you want the harness files rewritten.
+
+- **Pull** brings the overlay up to date and reloads the console, so a prompt another machine pushed shows
+  in the Prompt Library at once, with no restart. If the overlay holds uncommitted changes it pulls nothing
+  and names the changed files; commit them first.
+- **Commit** opens a dialog that lists every changed file, a **Message** field, **Cancel** and **Commit**.
+  It commits all of them under your message, rebases the commit onto the hub's and pushes it. An empty
+  message asks for one and commits nothing. When the hub holds commits this machine lacks, the dialog says so
+  first ("The hub holds 1 commit this machine lacks — they are pulled in first, then your commit is
+  pushed"). With no changes it says **Nothing to commit**, and it says when this machine holds commits the hub
+  lacks (`./mitos sync` publishes them).
+- **A conflict** (the hub's commits and yours change the same lines) stops, names the conflicting files and
+  pushes nothing. The console undoes the stopped rebase, so the overlay is exactly as it was before the
+  press; a commit you just made stays on this machine, unpushed. Resolve it with `./mitos sync` in a
+  terminal. The console never forces a pull or a push.
+- While a Compile or Deploy runs, Pull and Commit answer "an operation is already running" and do nothing.
+
+The overlay is the only thing they touch: the Mitos checkout and your project repos are never pulled or
+committed from the console.
 
 ## 📥 The Inbox View: Drift & Candidate Review
 
@@ -101,7 +124,7 @@ The Inbox is a **list column** at the left and the selected candidate at the rig
 - Selecting a candidate shows a live **Diff View** comparing the proposed changes with the version currently in your registry.
 - A **Routing System** determines if the change can be applied automatically:
   - **Acceptable**: Plain Markdown prose edits (e.g. edits to a skill body or identity partial) can be accepted directly. Accepting updates your registry overlay (`registry/local/`) and marks the candidate as resolved.
-  - **Unacceptable**: Generated MCP configurations (like `mcp_config.json` or `config.json` permissions) can't be accepted — make the change in `connections/servers.yaml` instead. The console says where the manual change must land. Project and machine candidates (`kind: project`, `kind: machine`) are accepted like any other.
+  - **Unacceptable**: Generated MCP configurations (like `mcp_config.json` or `config.json` permissions) can't be accepted — make the change in `registry/local/connections/servers.yaml` instead. The console says where the manual change must land. Project and machine candidates (`kind: project`, `kind: machine`) are accepted like any other.
 
 - **Supporting files**: A skill candidate that carries a replacement file set lists each added, changed or removed file with its own diff, beneath the `SKILL.md` diff.
 - **Machine candidates**: A `kind: machine` candidate (from the Permissions view) diffs the whole profile; accepting rewrites only its `skills:` block.
@@ -122,19 +145,27 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   box with a clear control (**×**), each project's document count (and draft count), and **+ New**. The
   **‹** control collapses the list and gives its width to the project; **›** brings it back, and the choice
   is remembered in this browser (`localStorage`).
-- **The project header** names the project, its id chip (the slug), its stage chip, the `overlay` and
+- **The project header** names the project, its id chip (the slug), the `overlay` and
   `hidden` badges and a chip for its document store, then one line of counts: documents mapped,
   repositories and bound skills. A **bound skill note** chip appears when a bound skill has no effect (a
   global skill) or is unknown, and opens View config. **View config** and **Edit properties** sit at the right.
 - **View config** opens a panel under the header with the project's description, its document store, its
   bound skills (with the *no effect* and *unknown* notes) and its linked repositories with each repository's
   description; press it again to close the panel.
-- **Edit properties** opens a dialog with the project's name, stage, description, document store, the
-  hidden tick, its bound skills and its repositories (add and remove), with **Cancel** and **Apply**. Apply
-  proposes a `kind: project` candidate to the Inbox, exactly as before.
+- **Edit properties** opens a dialog with the project's name, description, document store, the
+  hidden tick, its bound skills, its repositories and its **Folders** (add and remove), with **Cancel** and
+  **Apply**. A folder row is a machine and the folder the project lives in on it (a relative folder resolves
+  under that machine's `projects_root`, an absolute one is taken as it stands); **+ Add folder** adds a row and
+  **×** removes one. Apply proposes a `kind: project` candidate to the Inbox, exactly as before, and the
+  manifest changes only when you accept it. A project's context file is not shown or edited here: after it is
+  created you edit it, and the manifest's `context:` entry, by hand and then press **Reload**.
 - **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the
-  open project still visible behind it: slug, display name and document store. **Create project** scaffolds
-  the manifest in your overlay. **Esc** or **Cancel** closes any dialog and leaves the view behind it as it
+  open project still visible behind it: slug, display name, document store and **Create context**.
+  **Create context** is ticked when the dialog opens: it writes the project's context file,
+  `registry/local/context/projects/<slug>.md`, from the shipped starter and binds it as the project's builder
+  context, so the project's page in the context tree has prose from the start. If that file already exists
+  the dialog refuses, naming it, and creates nothing (remove the file, or untick the box).
+  **Create project** scaffolds the manifest in your overlay. **Esc** or **Cancel** closes any dialog and leaves the view behind it as it
   was; a click on the backdrop closes only a dialog that holds no form.
 
 ### 🧱 Work items, documents and the Discovery panel
@@ -147,8 +178,10 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
 - **Copy a Work item's id.** Click the id chip beside the name: the id (for example `mitos-qol-enhance`) is
   copied to the clipboard and a message says so.
 - **Edit in place.** **Edit** turns that card into the Work item's editor (id, name, description, aliases,
-  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Apply** and **Cancel**; the other cards
-  stay where they were. **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
+  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Apply** and **Cancel** below its last
+  field; the other cards stay where they were. Apply and Cancel are the editor's last row, not pinned to a
+  window edge: on a tall editor you scroll to its bottom to reach them (the page scrolls when the editor's
+  bottom is below the window). **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
   closes them and nothing is drafted.
 - **Hidden (n)** opens a slide-over from the right listing the hidden Work items with their descriptions and
   **Undo**, **Unhide**, **Edit** and **Remove**. **Edit** closes it and shows that Work item's editor card in
@@ -157,8 +190,8 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   columns *Document name*, *Description*, *Date* and *Actions*, grouped under a heading with its count for
   each Work item, each goal (`Work item › Goal n`) and *Unassigned*. Each row keeps **Open**, the move
   selector, **Undo**, **Edit** and **Remove**; **Edit** opens the document's editor (Document ID, title,
-  modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**,
-  and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
+  modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**
+  below its last field, and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
   **Apply**.
 - **Discovery and Recovery** are one panel: a switch between them, **Hide Discovery** (when it is hidden,
   **Discovery (n)** above the table brings it back), a card for each watch with its document count, staged
@@ -168,7 +201,7 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
 ### 📋 Using the Curation Checklist
 1. First, stage your document list using the connector CLI (see [Connectors & Document Stores Guide](connectors/README.md)):
    ```bash
-   python build/mitos.py connect --project <project-slug> --stage
+   ./mitos connect --project <project-slug> --stage
    ```
 2. Open the **Projects** view and select your project from the list. (The shipped
    `example: true` sample projects appear here only on a fresh clone — as soon as your
@@ -280,8 +313,8 @@ In **Tweak & map**, the identity peek may find an Implemented Document fragment 
 this project. If it does, the card also shows **Mark effort as Done with this Implemented
 Document**. The checkbox starts unticked, because mapping a document doesn't change an
 effort's status by itself. If you tick it, the effort edit goes into the same draft, so one
-proposal carries both the mapping and the Done change. From the CLI, `python build/compile.py
-graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]` proposes the same
+proposal carries both the mapping and the Done change. From the CLI,
+`./mitos graph --project <slug> --complete-effort <id> [--evaluation-doc <doc-id>]` proposes the same
 change without writing the graph.
 
 ---
@@ -397,6 +430,6 @@ The **Prompt Library** acts as a scratchpad and library for one-shot chat sessio
 - **Favorites** open the list (no section of recently copied prompts sits above them). Toggle the star icon to pin a skill or prompt. Pins show under **★ Favorites** in your dragged order and under **named groups** you create: **+ Group** opens a dialog for the name, a group's **Rename** and **Delete** sit on its heading (deleting returns its favourites to the ungrouped list), and a click on a heading collapses or expands the group (this browser remembers). Drag a favourite within its group, into another group, or onto the **★ Favorites** heading; every heading takes a drop, and an empty group shows while no filter text is typed. **Manage** gives checkboxes with **Unpin selected** and **Move to group**. The groups and their order are saved in `registry/local/prompt-favorites.yaml` (`order` and `groups`), so every browser on the same registry shows the same ones.
 - **Fillable inputs on copy**: A prompt body may carry `{{tokens}}`. Mitos-owned tokens are handled for you — the personalization tokens (`{{user_given_name}}`, `{{user_email}}`, …) are substituted from `user.yaml` exactly as a deploy would expand them, and the machine-scoped ones (`{{project_root}}`, `{{skills_root}}`, `{{returns_root}}`, `{{returns_container}}`, `{{connection}}`) are left literal, since a copied prompt goes to a chat app rather than a machine. **Every other `{{token}}` is treated as a fillable input**: copying opens a small modal asking for each one, then puts the filled text on your clipboard. Leave a field blank to keep its `{{token}}` literal, so an incomplete prompt is visibly incomplete rather than silently missing a word. A prompt with no custom tokens copies immediately, with no modal. Write **`{{#name}}`** instead of `{{name}}` for a **multi-line** field (Enter types a newline; copy with the button): both forms share one field and fill every occurrence. `{{#name}}` is console-only — a deploy never matches it, so a deployed skill or partial keeps it as written. Write **`{{@first,second,third}}`** for a **choice**: copying shows a **dropdown** of the choices with the first one selected, and every occurrence of that token is replaced by the choice you pick (Enter on the dropdown confirms). Choices are separated by commas and trimmed; a token with no choice left stays literal. It is console-only too: a deploy leaves `{{@…}}` as written.
 - **Contextual Editor**: Select an item to edit it — a line-numbered textarea with a markdown toolbar (Bold/Italic/Code/Link/Heading/List) and a sanitized live preview toggle.
-- **+ New prompt**: Click the button above the prompt list to open a dialog that scaffolds a brand-new prompt (**Esc** or **Cancel** closes it with nothing proposed). Fill in its name, description, version, category and body — a prompt has no targets, because it is never deployed. Creating it proposes a `kind: new` candidate; nothing is written to `registry/` until you Accept it in the Inbox, and it always lands in your private overlay (`registry/local/prompts/<name>.md`). This is for *brand-new* prompts, whereas **Save to inbox** edits an *existing* one.
+- **+ New prompt**: Click the button above the prompt list to open a dialog that scaffolds a brand-new prompt (**Esc** or **Cancel** closes it with nothing proposed). Fill in its name, description, version, category and body — a prompt has no targets, because it is never deployed. Creating it proposes a `kind: new` candidate; nothing is written until you Accept it in the Inbox, and it always lands in your private overlay (`registry/local/prompts/<name>.md`). This is for *brand-new* prompts, whereas **Save to inbox** edits an *existing* one.
 - **Unsaved drafts**: An edit you have not saved stays in your browser, along with the registry text it started from. When that registry text changes (a prompt updated on disk, a deploy, **Reload from disk**), the next load or refresh files the draft to the Inbox as a candidate, shown beside the current text, and removes it from the browser. **Copy** then puts the current registry text on your clipboard and says your older draft is waiting in the Inbox, for as long as that Inbox item is open. Accept or reject the item there.
 - **Save to inbox**: If you refine an existing prompt and want to save it as a permanent registry asset, type a short reasoning note and click **Save to inbox**. It will land in the **Inbox** tab as a new candidate for review.

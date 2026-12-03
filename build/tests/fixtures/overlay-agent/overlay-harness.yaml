@@ -14,6 +14,7 @@
 # (surgical merges for tool-owned config) does not apply to this lane. The merge-residue
 # caveat that leaves keys behind on retirement is documented in docs/managing-state.md.
 target: overlay-harness
+role: assistant
 
 # SOUL.md — overlay harness's system prompt, from the universal identity partials.
 # Order is deliberate (the less-is-more lesson from the pre-Mitos PoC): persona first,

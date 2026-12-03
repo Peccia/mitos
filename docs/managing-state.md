@@ -1,6 +1,6 @@
 # Managing state & drift — deploy, drift & reconciliation
 
-This is the core of Mitos. Your **registry** (`registry/` + your `registry/local/` overlay) is the
+This is the core of Mitos. Your **registry** (the shipped `registry/` core + your `registry/local/` overlay) is the
 single source of truth for everything an agent reads. **Deploy** materializes that truth into each
 tool's native files on a machine. Between deploys, those deployed files can change — a tool edits
 its own copy, you tweak something by hand, or a machine already had files before Mitos arrived.
@@ -28,7 +28,7 @@ each one.
 ## The mental model
 
 ```
-registry/ (+ local/ overlay)        ← single source of truth
+registry/ (core) + registry/local/ (overlay) ← single source of truth
         │  compile
         ▼
    dist/<machine>/                   ← rendered artifacts (disposable)
@@ -104,9 +104,9 @@ when its deployed copy drifts:
   On drift, deploy **captures the edit to `inbox/` and then overwrites** (registry wins), so the
   proposal is preserved for you to accept later, and the machine still converges on the registry.
 - **`generated`** — knowledge-graph-derived files with no human prose: each context-tree
-  project's `AGENTS_DETAILS.md`. Regenerated from `registry/graph/` on every deploy; in-place edits are
+  project's `AGENTS_DETAILS.md`. Regenerated from the project's knowledge graph on every deploy; in-place edits are
   **overwritten silently** and are **non-adoptable** (there's no registry partial to route an edit
-  back to — edit `registry/graph/<slug>.jsonld` instead). A picture lives there as a
+  back to — edit `registry/local/graph/<slug>.jsonld` instead). A picture lives there as a
   `schema:ImageObject` node beside the `DigitalDocument`s — same identifier/`isPartOf`
   rules and the same accept/removal path, a reference only (never image bytes).
 
@@ -175,9 +175,9 @@ intended cutover ritual; after it, the lock tracks everything and deploys are qu
 
 **1. Baseline / cutover (the example above).** Pre-existing `protect` files block the first deploy.
 For each blocked file decide:
-- *The file on disk is the version you want* → `adopt <path>` to pull it into the registry, then
+- *The file on disk is the version you want* → `./mitos adopt <path>` to pull it into the registry, then
   re-deploy (it becomes `resolved` → relocked, no force).
-- *The registry is the version you want* → `deploy --force` once (captures non-exempt drift to
+- *The registry is the version you want* → `./mitos deploy --force` once (captures non-exempt drift to
   `inbox/`, then overwrites). After that, deploys are clean.
 - *Neither is fully right* → reconcile by hand in the registry, then deploy.
 
@@ -198,7 +198,7 @@ write lands in `registry/local/` (your private overlay), not the public core.
 
 **6. Retiring something (`orphan` → `--prune`).** Deselect a skill or remove a project and its
 deployed files become orphans — **kept** on every deploy (and reported) until you run
-`deploy --prune`, which deletes them (capturing any drifted ones to `inbox/` first). `--prune` then
+`./mitos deploy --prune`, which deletes them (capturing any drifted ones to `inbox/` first). `--prune` then
 removes each folder those deletions left empty, up to the nearest configured machine path or project
 folder, and prints `pruned dir <path>/`. A folder that still holds files Mitos did not deploy (for
 example a repo checkout) is kept and reported as `kept dir <path>/ (holds files Mitos did not deploy)`;
@@ -221,7 +221,7 @@ content and no hash. When a server leaves a machine's `document_store:`, its ent
 `~/.claude.json`, Claude Desktop's config and Antigravity's `mcp_config.json`, and its
 `mcp(<entry>/…)` grants in Antigravity's `config.json`, stop being planned: the deploy lists each as
 `[orphan   ] <file> → <key>` (a grant prefix as `<prefix>*`) and **leaves it in place**, in the
-file and in the lock. `deploy --prune` then deletes exactly those dict keys and only the list
+file and in the lock. `./mitos deploy --prune` then deletes exactly those dict keys and only the list
 elements with a stale prefix — never the file, never the allow list itself, and nothing is captured
 to `inbox/`. A server whose secret is missing is left unwired but its earlier entries are neither
 orphans nor dropped from the record.
@@ -238,20 +238,20 @@ record of it existed; the entry is replaced by the registry's definition.
 
 | Command | Use it to… |
 |---|---|
-| `compile [--target T]` | Validate + render. Always safe; writes only `dist/`. |
-| `deploy --machine M --dry-run` | **Preview** the plan and write nothing. Do this first, always. |
-| `diff --machine M [--lane L] [--target T]` | A three-way drift report without deploying — see what's `pending`/`drift`/`conflict`. |
-| `deploy --machine M` | Apply. Blocks on `protect` drift; captures `harvest` drift; converges everything else. |
-| `adopt <path>` | Pull an in-place edit on a live file **back into the registry** (overlay-aware routing). The "keep the disk version" verb. |
-| `harvest --machine M [--adopt-all]` | List `harvest`-policy drift across a machine; `--adopt-all` pulls every one into the registry. |
-| `review` | The operator console (localhost): accept/reject every `inbox/` candidate against a live diff, edit the knowledge graph, browse prompts. A skill candidate's file tabs in the Skills workbench propose the **full replacement set** for `examples/`/`scripts/` — omitted (untouched candidate) leaves existing files alone, an explicit empty set deletes them all on accept. Edits the working tree, never commits. The Projects view's Discovery panel, above the documents table, switches between **Discovery** (staged docs not yet mapped — the union of every *watched listing* a project has staged; `inbox/staging/<slug>.json` can hold more than one, see [connectors/README.md](connectors/README.md#watching-more-than-one-folder-or-query)) / **Recovery** (docs dismissed from Discovery, or auto-dismissed when an accepted removal drops them from the graph — otherwise they'd resurface in Discovery from the untouched staging snapshot). Dismissed/removed docs live in `inbox/staging/<slug>.dismissed.json` (or `unassigned.dismissed.json`, mirroring the staging pool fallback); Restore in Recovery deletes the entry so the doc reappears in Discovery. Each Recovery row is annotated `in_scope`: `True` if still reachable through any current watch, `False` if provably gone (a full/unscoped listing, or that doc's own recorded watch, no longer lists it — offered a **Remove**/bulk **Clear missing** action), `None` if no listing can speak for it yet. A **scoped** listing's silence about a document outside its own scope never counts as proof — only a full enumeration, or the specific watch that once produced the doc, can. **Permanently dismiss** hides a row for good (undo means hand-editing the sidecar); nothing here ever deletes from the actual document store. |
-| `deploy --machine M --force` | Let the registry win over `protect` drift (captures non-exempt drift first). |
-| `deploy --machine M --prune` | Delete orphans (capturing drifted ones first), then the empty folders they leave. |
+| `./mitos compile [--target T]` | Validate + render. Always safe; writes only `dist/`. |
+| `./mitos deploy --machine M --dry-run` | **Preview** the plan and write nothing. Do this first, always. |
+| `./mitos diff --machine M [--lane L] [--target T]` | A three-way drift report without deploying — see what's `pending`/`drift`/`conflict`. |
+| `./mitos deploy --machine M` | Apply. Blocks on `protect` drift; captures `harvest` drift; converges everything else. |
+| `./mitos adopt <path>` | Pull an in-place edit on a live file **back into the registry** (overlay-aware routing). The "keep the disk version" verb. |
+| `./mitos harvest --machine M [--adopt-all]` | List `harvest`-policy drift across a machine; `--adopt-all` pulls every one into the registry. |
+| `./mitos review` | The operator console (localhost): accept/reject every `inbox/` candidate against a live diff, edit the knowledge graph, browse prompts. A skill candidate's file tabs in the Skills workbench propose the **full replacement set** for `examples/`/`scripts/` — omitted (untouched candidate) leaves existing files alone, an explicit empty set deletes them all on accept. Edits the working tree; its header's Pull and Commit sync the overlay with its hub, and nothing else commits. The Projects view's Discovery panel, above the documents table, switches between **Discovery** (staged docs not yet mapped — the union of every *watched listing* a project has staged; `inbox/staging/<slug>.json` can hold more than one, see [connectors/README.md](connectors/README.md#watching-more-than-one-folder-or-query)) / **Recovery** (docs dismissed from Discovery, or auto-dismissed when an accepted removal drops them from the graph — otherwise they'd resurface in Discovery from the untouched staging snapshot). Dismissed/removed docs live in `inbox/staging/<slug>.dismissed.json` (or `unassigned.dismissed.json`, mirroring the staging pool fallback); Restore in Recovery deletes the entry so the doc reappears in Discovery. Each Recovery row is annotated `in_scope`: `True` if still reachable through any current watch, `False` if provably gone (a full/unscoped listing, or that doc's own recorded watch, no longer lists it — offered a **Remove**/bulk **Clear missing** action), `None` if no listing can speak for it yet. A **scoped** listing's silence about a document outside its own scope never counts as proof — only a full enumeration, or the specific watch that once produced the doc, can. **Permanently dismiss** hides a row for good (undo means hand-editing the sidecar); nothing here ever deletes from the actual document store. |
+| `./mitos deploy --machine M --force` | Let the registry win over `protect` drift (captures non-exempt drift first). |
+| `./mitos deploy --machine M --prune` | Delete orphans (capturing drifted ones first), then the empty folders they leave. |
 
 `adopt` only works on **text** files. It refuses, with the right instruction, on: `env` files (edit
 `.local/` or the env template), staged `.zip` skills (edit the skill and recompile),
-`generated` graph-tree files (edit `registry/graph/<slug>.jsonld`), and JSON/YAML configs (edit
-`connections/servers.yaml`).
+`generated` graph-tree files (edit `registry/local/graph/<slug>.jsonld`), and JSON/YAML configs (edit
+`registry/local/connections/servers.yaml`).
 
 ## Safety rails
 
@@ -280,7 +280,7 @@ record of it existed; the entry is replaced by the registry's definition.
 The lockfile is **local and gitignored** — each machine keeps its own; it is never shared. What
 *does* travel is your registry overlay (`registry/local/`) — which now includes `inbox/` inside
 it, so drift candidates and staged document listings move to your review PC via a single
-`mitos sync push` / `mitos sync pull`. See [`lan-sync.md`](lan-sync.md) for the sync setup.
+`./mitos sync push` / `./mitos sync pull`. See [`lan-sync.md`](lan-sync.md) for the sync setup.
 
 > Capture → review → accept → commit → sync → deploy elsewhere. That loop — drift surfaced on any
 > machine, gated by you, folded back into the one source of truth — *is* the project.
@@ -289,7 +289,7 @@ it, so drift candidates and staged document listings move to your review PC via 
 
 ## Automating an update
 
-`mitos update --machine M --json` is the unattended form of `sync pull`, for a caller that
+`./mitos update --machine M --json` is the unattended form of `./mitos sync pull`, for a caller that
 reads data instead of prose (such as a harness updater or scheduled runner). It runs **core pull → overlay pull →
 deploy**, stops at the first failure, and prints exactly one `schema: 1` JSON object on stdout
 
@@ -303,7 +303,7 @@ It never passes `--force` or `--prune`, never pushes, and never adopts:
   does nothing (`skipped: "core dirty (scheduled)"`). When the pull moves `HEAD`, the rest runs
   in a fresh interpreter so the new compiler code does the deploy. If `build/requirements.txt`
   changed, it stops before deploying: reinstall the venv, then re-run.
-- **Overlay pull** is the same `pull --rebase` as `mitos sync`. A dirty overlay (for example an
+- **Overlay pull** is the same `pull --rebase` as `./mitos sync`. A dirty overlay (for example an
   uncommitted `inbox/` capture) skips the pull and deploys the working tree
   (`overlay.skipped_reason: "dirty"`). A leftover rebase or a pull conflict stops the run for
   you to resolve by hand.
