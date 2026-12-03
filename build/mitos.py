@@ -7,16 +7,16 @@ connector and proposes a `kind: graph` candidate through the inbox valve. Neithe
 imported by the compiler's deterministic verbs, and connector backend deps stay lazy.
 
 Usage:
-  python build/mitos.py init
-  python build/mitos.py project add SLUG [--name NAME] [--document-store SERVER] [--context] [--root DIR]
-  python build/mitos.py connect --project SLUG [--folder-id ID [--recursive]] [--query TEXT] [--stage]
-                                [--store SERVER] [--backend NAME]
-  python build/mitos.py connectors
-  python build/mitos.py peek --id ID [--store SERVER | --backend NAME]   (console-internal)
-  python build/mitos.py sync --machine NAME init|clone --hub URL [--branch B] [--remote R] [--ssh-key PATH]
-  python build/mitos.py sync --machine NAME [all|pull [--no-deploy]|push|commit --message MSG|refresh|status [--json]]
-                             [--dry-run] [--root DIR]
-  python build/mitos.py update --machine NAME [--scheduled] [--dry-run] [--json]
+  ./mitos init
+  ./mitos project add SLUG [--name NAME] [--document-store SERVER] [--context] [--root DIR]
+  ./mitos connect --project SLUG [--folder-id ID [--recursive]] [--query TEXT] [--stage]
+                  [--store SERVER] [--backend NAME]
+  ./mitos connectors
+  ./mitos peek --id ID [--store SERVER | --backend NAME]   (console-internal)
+  ./mitos sync --machine NAME init|clone --hub URL [--branch B] [--remote R] [--ssh-key PATH]
+  ./mitos sync --machine NAME [all|pull [--no-deploy]|push|commit --message MSG|refresh|status [--json]]
+               [--dry-run] [--root DIR]
+  ./mitos update --machine NAME [--scheduled] [--dry-run] [--json]
 """
 from __future__ import annotations
 
@@ -154,15 +154,16 @@ def _init_scaffold_fresh(initmod, has_local: bool) -> int:
     if store and store != "mock":
         print(f"\nNext: stand up the {store} MCP server (see docs/connectors/), point the "
               f"`{store}` entry in registry/local/connections/servers.yaml at it, then run "
-              f"`python build/mitos.py connect --project <slug>`.")
+              f"`./mitos connect --project <slug>`.")
     else:
         print("\nAdd your own skills:")
         print("  - registry/local/skills/<name>/SKILL.md (your overlay, gitignored), or")
-        print("  - the console's Skills view: python build/compile.py review")
+        print("  - the console's Skills view: ./mitos review")
         print("  See README.md's \"How skills reach a tool\" and docs/authoring-capabilities.md; "
               "set each skill's `targets:` to the harnesses you picked above.")
-    print(f"\nThen: python build/compile.py compile && "
-          f"python build/compile.py deploy --machine {machine_name} --dry-run")
+    print("\nThen run:")
+    print("  ./mitos compile")
+    print(f"  ./mitos deploy --machine {machine_name} --dry-run")
     return 0
 
 
@@ -248,8 +249,8 @@ def _init_pull_from_hub() -> int:
         return 1
     print(ensure_profile_sync_block(REPO_ROOT, machine, hub, branch=branch, ssh_key=ssh_key))
     print("\nPulled your overlay from the hub. Finish with:")
-    print("  python build/compile.py compile")
-    print(f"  python build/compile.py deploy --machine {machine}")
+    print("  ./mitos compile")
+    print(f"  ./mitos deploy --machine {machine}")
     return 0
 
 
@@ -340,7 +341,7 @@ def _cmd_connect(args) -> int:
         if proj is None:
             print(f"error: unknown project {slug!r}; known: "
                   f"{', '.join(sorted(reg.projects)) or '(none)'}. Create one with "
-                  f"`python build/mitos.py project add <slug>`.", file=sys.stderr)
+                  f"`./mitos project add <slug>`.", file=sys.stderr)
             return 2
         # The most common stumble: a project with no store bound.
         if not args.backend and (not proj.get("document_store")
@@ -412,7 +413,7 @@ def _connect_one(reg, args, slug: str, proj: dict | None, resolved_store: str | 
                     print(f"note: {ov['count']} document(s) also appear in watch "
                           f"{_staging.scope_label(ov['scope'])!r} — refreshing either "
                           f"keeps them visible.", file=sys.stderr)
-                print("Open `python build/compile.py review` → Projects, pick the ones "
+                print("Open `./mitos review` → Projects, pick the ones "
                       "you want, and Propose selected.")
                 return 0
             print(f"error: {result.get('error')}", file=sys.stderr)
@@ -431,7 +432,7 @@ def _connect_one(reg, args, slug: str, proj: dict | None, resolved_store: str | 
         print(f"error: {result.get('error')}", file=sys.stderr)
         return 1
     print(f"proposed {result['registry_path']} as inbox candidate {result['id']}.")
-    print("Review it with `python build/compile.py review`, then accept.")
+    print("Review it with `./mitos review`, then accept.")
     return 0
 
 
@@ -472,8 +473,8 @@ def _explain_missing_store(reg, slug: str) -> int:
     print(f"Step 2 — add this line (pick the server that holds the docs):", file=e)
     print(f"    document_store: {pick}", file=e)
     print(f"Step 3 — re-run:", file=e)
-    print(f"    python build/mitos.py connect --project {slug}\n", file=e)
-    print("Tip: `python build/mitos.py project add <slug> --document-store <server>` binds it "
+    print(f"    ./mitos connect --project {slug}\n", file=e)
+    print("Tip: `./mitos project add <slug> --document-store <server>` binds it "
           "when you first create a project. Use `document_store: none` only if the project "
           "genuinely has no document store.", file=e)
     return 2
@@ -591,11 +592,11 @@ def _cmd_project(args) -> int:
         print(f"created registry/{loader.LOCAL_OVERLAY}/graph/{slug}.jsonld")
     if store != "none":
         print("\nNext: map its documents into the knowledge graph (Stage 3):")
-        print(f"  python build/mitos.py connect --project {slug}")
+        print(f"  ./mitos connect --project {slug}")
     else:
         print(f"\nProject initialized with minimal knowledge graph (no document store).")
         print(f"To map documents later, set `document_store:` in the manifest, then "
-              f"`python build/mitos.py connect --project {slug}`.")
+              f"`./mitos connect --project {slug}`.")
     return 0
 
 

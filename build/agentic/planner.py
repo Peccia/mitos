@@ -984,6 +984,10 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
                 continue
             local = local.rstrip("/")
             local_norm = local.replace("\\", "/").rstrip("/")
+            # The Mitos checkout keeps its own tracked AGENTS.md (compiled from mitos-repo.md),
+            # so the tree never plans one there — the same rule as _plan_claude_code.
+            if local_norm == reg_root:
+                continue
             # A folder inside this machine's tree root gets its page from the tree (the tree
             # node is keyed on `builder` too), so planning one here would collide with it.
             if any(_roster_folder(local, r) != local_norm for r in tree_roots):
@@ -1000,7 +1004,7 @@ def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
             policy = pa.get("drift_policy", "protect")
             pg = reg.graphs.get(slug)
             at_subdir = proj.get("context_tree")
-            if pg and local_norm != reg_root:
+            if pg:
                 from . import graph as graphmod
                 prose_body = render.plain_document(sections).rstrip("\n")
                 gen_body = _project_doc_block(

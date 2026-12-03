@@ -24,7 +24,7 @@ _VERB_LINE = {
 
 def test_repo_agents_md_matches_registry_source():
     assert selfdoc.is_current(), (
-        "AGENTS.md is stale — run `python build/compile.py compile` and commit it.")
+        "AGENTS.md is stale — run `./mitos compile` and commit it.")
 
 
 def test_rewrite_refuses_a_registry_that_isnt_this_repo():

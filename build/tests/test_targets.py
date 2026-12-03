@@ -3147,6 +3147,31 @@ def test_claude_code_skips_agents_md_in_the_registry_root():
     assert f"{folder}/AGENTS.md" not in by_path
 
 
+def test_context_tree_skips_agents_md_in_the_registry_root():
+    """The context tree's per-project AGENTS.md never lands in the Mitos checkout either, with
+    or without a knowledge graph: a machine that also hosts the tree gives the checkout the
+    pointer CLAUDE.md alone, and a tree-only machine plans nothing there."""
+    from agentic import graph as graphmod
+    folder = str(reg.root).replace("\\", "/").rstrip("/")
+    for targets in (["claude-code", "context-tree"], ["context-tree"]):
+        for with_graph in (False, True):
+            rig = _full_windows_rig()
+            rig.machines["example-windows"]["targets"] = targets
+            rig.projects["mitos"]["local_path"]["example-windows"] = folder
+            if with_graph:
+                rig.graphs["mitos"] = graphmod.upsert_document(
+                    graphmod.ProjectGraph(slug="mitos", name="Mitos", description="d",
+                                          efforts=[], path=None),
+                    _doc("MITOS_DOC", "Mitos Spec", "spec", "2026-06-14"))
+            outs = {o.deploy_path.replace("\\", "/"): o
+                    for o in planner.plan_machine(rig, "example-windows")}
+            case = (targets, with_graph)
+            assert f"{folder}/AGENTS.md" not in outs, case
+            assert f"{folder}/AGENTS_DETAILS.md" not in outs, case
+            if "claude-code" in targets:
+                assert outs[f"{folder}/CLAUDE.md"].content.strip() == "@AGENTS.md", case
+
+
 def test_project_folder_agents_md_starts_with_the_coding_persona():
     """Role split: every AGENTS.md planned in a project folder opens with the coding persona
     (who-i-am-coding, then security, then communication style), holds no personal facts, and

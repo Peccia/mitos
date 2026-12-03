@@ -77,6 +77,8 @@ Antigravity natively reads `AGENTS.md` files to understand identity and project 
   project, or the same tree inside one project's checkout (`context_tree:`); and, for a
   project with `builder` context, an `AGENTS.md` at its `local_path`.
 
+Neither writes an `AGENTS.md` in the Mitos checkout, which keeps its own tracked one.
+
 A machine whose only target is `antigravity` gets skills and MCP wiring but no context file.
 
 
