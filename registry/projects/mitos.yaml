@@ -1,8 +1,10 @@
 # The registry manages itself — this repo is the first project the system manages.
+# Unlike example-project it never steps aside: a machine with a context tree gets its page and
+# a clone of this repo. Contributors copy it to registry/local/projects/ (CONTRIBUTING.md, step 5).
 name: Mitos
 slug: mitos
-repo: "git@github.com:Peccia/mitos.git"
+repo: "https://github.com/Peccia/mitos.git"
 local_path:
-  example-windows: mitos        # the repo manages itself at <projects_root>/mitos
+  example-windows: Mitos/mitos  # the checkout at <projects_root>/Mitos/mitos (CONTRIBUTING.md, step 5)
 context:
-  builder: registry/context/projects/mitos.md   # → root AGENTS.md
+  builder: registry/context/projects/mitos.md   # the project's page; the repo-root AGENTS.md compiles from mitos-repo.md

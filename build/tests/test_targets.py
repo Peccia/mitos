@@ -884,7 +884,7 @@ def test_plan_clones_lands_in_the_right_tree_per_machine():
     assert "example-project" not in lslugs                 # repo "" → excluded
     lc = next(c for c in linux if c.slug == "mitos")
     assert lc.dest.endswith("context/Projects/Mitos/mitos")   # project NAME "Mitos"
-    assert lc.repo == "git@github.com:Peccia/mitos.git"
+    assert lc.repo == "https://github.com/Peccia/mitos.git"   # HTTPS: clones without a GitHub SSH key
     # claude-code + context-tree machine: the same tree, the same NAME-keyed folder.
     win = plan_clones(reg, "example-windows")
     wc = next(c for c in win if c.slug == "mitos")
@@ -916,7 +916,7 @@ def test_clone_is_idempotent_and_nondestructive():
     try:
         assert cmd_deploy(reg, "example-windows", dry_run=False, force=False, root=root) == 0
         first_calls = list(calls)
-        assert "git@github.com:Peccia/mitos.git" in first_calls  # mitos cloned on first deploy
+        assert "https://github.com/Peccia/mitos.git" in first_calls  # mitos cloned on first deploy
         assert (root / dest_rel / ".git").exists()
         # a sentinel proves the existing checkout is never touched on redeploy
         (root / dest_rel / "local-work.txt").write_text("mine", encoding="utf-8")
@@ -3145,6 +3145,31 @@ def test_claude_code_skips_agents_md_in_the_registry_root():
     by_path = {o.deploy_path.replace("\\", "/"): o for o in outs}
     assert by_path[f"{folder}/CLAUDE.md"].content.strip() == "@AGENTS.md"
     assert f"{folder}/AGENTS.md" not in by_path
+
+
+def test_context_tree_skips_agents_md_in_the_registry_root():
+    """The context tree's per-project AGENTS.md never lands in the Mitos checkout either, with
+    or without a knowledge graph: a machine that also hosts the tree gives the checkout the
+    pointer CLAUDE.md alone, and a tree-only machine plans nothing there."""
+    from agentic import graph as graphmod
+    folder = str(reg.root).replace("\\", "/").rstrip("/")
+    for targets in (["claude-code", "context-tree"], ["context-tree"]):
+        for with_graph in (False, True):
+            rig = _full_windows_rig()
+            rig.machines["example-windows"]["targets"] = targets
+            rig.projects["mitos"]["local_path"]["example-windows"] = folder
+            if with_graph:
+                rig.graphs["mitos"] = graphmod.upsert_document(
+                    graphmod.ProjectGraph(slug="mitos", name="Mitos", description="d",
+                                          efforts=[], path=None),
+                    _doc("MITOS_DOC", "Mitos Spec", "spec", "2026-06-14"))
+            outs = {o.deploy_path.replace("\\", "/"): o
+                    for o in planner.plan_machine(rig, "example-windows")}
+            case = (targets, with_graph)
+            assert f"{folder}/AGENTS.md" not in outs, case
+            assert f"{folder}/AGENTS_DETAILS.md" not in outs, case
+            if "claude-code" in targets:
+                assert outs[f"{folder}/CLAUDE.md"].content.strip() == "@AGENTS.md", case
 
 
 def test_project_folder_agents_md_starts_with_the_coding_persona():

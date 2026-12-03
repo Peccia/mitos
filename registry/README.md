@@ -46,7 +46,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 ├── targets/                 ← your own target adapters, beside the core targets/*.yaml
 │   └── <name>.yaml
 ├── inbox/                   ← the review queue: proposed changes, staged listings, decisions.jsonl
-└── connections/             ← MCP server overrides (e.g. LAN URLs seen from one host)
+└── connections/             ← your MCP server definitions (core ships none), incl. per-host URLs
     └── servers.yaml
 ```
 
@@ -61,12 +61,12 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |
 | `prompts/<name>.md` | Reusable prompts with `name`, `description`, `version` and `category` and no targets: used from the console's Prompt Library, never deployed | prompt name |
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
-| `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | target name |
+| `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | — (add-only: reusing a core target's name is refused) |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
 | `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
 | `machines/<name>.yaml` | Per-host profiles: targets, path keys, and the `sync:` block | machine `name` |
-| `connections/servers.yaml` | MCP server overrides (e.g. a server reachable over your LAN) | server key |
+| `connections/servers.yaml` | Your MCP server definitions (core ships none), incl. per-host values such as a LAN URL | server key |
 
 `README.md` at the root is a marker, not content — `./mitos init` writes it so the directory
 announces itself as private, and the loader deliberately ignores it.
