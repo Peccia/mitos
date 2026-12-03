@@ -884,7 +884,7 @@ def test_plan_clones_lands_in_the_right_tree_per_machine():
     assert "example-project" not in lslugs                 # repo "" → excluded
     lc = next(c for c in linux if c.slug == "mitos")
     assert lc.dest.endswith("context/Projects/Mitos/mitos")   # project NAME "Mitos"
-    assert lc.repo == "git@github.com:Peccia/mitos.git"
+    assert lc.repo == "https://github.com/Peccia/mitos.git"   # HTTPS: clones without a GitHub SSH key
     # claude-code + context-tree machine: the same tree, the same NAME-keyed folder.
     win = plan_clones(reg, "example-windows")
     wc = next(c for c in win if c.slug == "mitos")
@@ -916,7 +916,7 @@ def test_clone_is_idempotent_and_nondestructive():
     try:
         assert cmd_deploy(reg, "example-windows", dry_run=False, force=False, root=root) == 0
         first_calls = list(calls)
-        assert "git@github.com:Peccia/mitos.git" in first_calls  # mitos cloned on first deploy
+        assert "https://github.com/Peccia/mitos.git" in first_calls  # mitos cloned on first deploy
         assert (root / dest_rel / ".git").exists()
         # a sentinel proves the existing checkout is never touched on redeploy
         (root / dest_rel / "local-work.txt").write_text("mine", encoding="utf-8")

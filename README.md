@@ -311,6 +311,8 @@ load) and is presentation only: it is never a template token and never reaches a
 
 Similarly, the shipped `example-project` is a sample project manifest (`example: true`). It renders on a fresh clone for the Quick Start, but automatically **steps aside** as soon as you define your own local overlay projects under `registry/local/projects/`. This prevents sample projects from polluting your fleet's rosters, graphs, and context trees.
 
+The shipped `mitos` project (`registry/projects/mitos.yaml`) is Mitos itself and does not step aside: a machine with a context tree gets a `Projects/Mitos/` page and a clone of this repo beside it. To leave it out, copy that file to `registry/local/projects/mitos.yaml` and add `hidden: true`.
+
 
 ## Core concepts
 
@@ -320,7 +322,7 @@ Similarly, the shipped `example-project` is a sample project manifest (`example:
 | **Prompt** | A reusable text asset in `registry/local/prompts/<name>.md` with no targets and no deployment. It exists to be used from the **Prompt Library** tab of the console (copy it, fill its placeholders, paste it into a chat or harness). A skill is the deployable counterpart. |
 | **Skill resources** | A skill's supporting files — `registry/local/skills/<name>/examples/` (expected-output samples) and `.../scripts/` (executables Claude can run) — auto-discovered, deployed alongside `SKILL.md`, and bundled into claude.ai zips. Each file adopts/harvests back to its own path, never `SKILL.md`. |
 | **registry/local/** | Your gitignored overlay — the place for your own identity, context, skills, agents, prompts, projects, graph, machines, and server definitions, loaded on top of the public core. Field-by-field reference: [`registry/README.md`](registry/README.md). |
-| **connections/** | Core ships the example (`connections/servers.example.yaml`) and env templates; your own server definitions live in `registry/local/connections/servers.yaml`. Wiring, not content — it deploys on its own `--lane connections`. |
+| **connections/** | Core ships no server, only the example (`connections/servers.example.yaml`) that shows every setting; your own server definitions live in `registry/local/connections/servers.yaml`. Wiring, not content — it deploys on its own `--lane connections`. |
 | **target** | An adapter: how one tool consumes the registry — what to emit and where. Core ships adapters under `targets/`, and your own live at `registry/local/targets/<name>.yaml`. |
 | **machine** | A host profile: which targets land there, and the path keys telling each target where to write. `machines/` holds the shipped `example-*` templates; yours live at `registry/local/machines/<name>.yaml`. One machine can carry any mix of the coding harnesses. |
 | **drift policy** | Per-file rule for edits to deployed copies: `protect` (deploy blocks to prevent overwriting), `harvest` (captured into `inbox/` as a review proposal), or `generated` (regenerated each deploy from the graph). Full mechanics: [managing-state.md](docs/managing-state.md). |
@@ -543,7 +545,7 @@ Explore our comprehensive guides to mastering Mitos:
 
 ```
 registry/        # public core Mitos ships (defaults, examples, templates — don't edit); yours go in registry/local/ (gitignored)
-connections/     # example MCP server definition + env templates (yours go in registry/local/connections/servers.yaml)
+connections/     # example MCP server definition (yours go in registry/local/connections/servers.yaml)
 targets/         # one adapter per tool (claude-code, antigravity, claude-app, context-tree)
 machines/        # per-host profiles (example-* templates; copy to registry/local/machines/)
 build/           # the compiler, loader, planner, connectors, and tests
