@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 
 import yaml
 
-from . import render
+from . import codex, render
 from .io import safe_rel
 from .loader import (Registry, RegistryError, is_manual_skill_target, resolve_local_path,
                      _repo_basename, document_stores, selected_agents)
@@ -35,7 +35,7 @@ def hosts_root_tree(machine) -> bool:
 @dataclass
 class Output:
     target: str
-    kind: str                       # "text" | "json" | "yaml_merge" | "env"
+    kind: str                       # text, rendered artifacts, or a tool-owned config merge
     deploy_path: str                # POSIX; may begin with ~
     dist_rel: str                   # path under dist/<machine>/
     content: str                    # rendered text (yaml_merge: owned block; env: TEMPLATE only)
@@ -58,9 +58,13 @@ class Output:
                                     # Takes precedence over zip_member/content in _payload.
     executable: bool = False        # text outputs deployed under a skill's scripts/:
                                     # deploy sets the executable bit on POSIX machines
+    shared_targets: tuple[str, ...] = ()  # other targets consuming the same physical skill file
     section_bodies: list = field(default_factory=list)  # multi-source text outputs:
                                     # (source, body) breakdown recorded in the lockfile
                                     # so adopt can route edits back without in-file markers
+
+    def includes_target(self, target: str | None) -> bool:
+        return target is None or target == self.target or target in self.shared_targets
 
 
 def _visible_projects(reg: Registry) -> Registry:
@@ -105,13 +109,16 @@ def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) 
             outputs += _plan_antigravity(reg, machine_name, spec, paths, servers)
         elif target == "claude-app":
             outputs += _plan_claude_app(reg, machine_name, spec, paths, servers)
+        elif target == "codex":
+            outputs += _plan_codex(reg, machine_name, spec, paths, servers)
         else:
             outputs += _plan_generic(reg, machine_name, spec, paths, servers)
+    outputs += _plan_agents_project_skills(reg, machine_name, paths)
     outputs += _plan_env(reg, machine_name, paths)
     outputs += _plan_context_tree_mounts(reg, machine_name)
 
     # Validate output path collisions (prevent two targets/rules from deploying to the
-    # same file). Merge kinds (yaml_merge/json_merge) are exempt from the single-owner
+    # same file). YAML and JSON merges are exempt from the single-owner
     # rule — several merge blocks legitimately splice into the same tool-owned file
     # (e.g. antigravity's config.json carries both a json output and a json_merge) — but their
     # owned_keys must not overlap (exactly, or as a dotted prefix of one another), or two
@@ -121,11 +128,17 @@ def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) 
 
     seen: dict[str, Output] = {}
     seen_merge_keys: dict[str, list[tuple[str, str]]] = {}  # path -> [(owner, dotted_key)]
+    seen_toml_paths: set[str] = set()
     is_win = machine.get("os") == "windows"
-    _MERGE_KINDS = ("yaml_merge", "json_merge")
+    _MERGE_KINDS = ("yaml_merge", "json_merge", "toml_merge")
     for o in outputs:
         p = o.deploy_path.lower() if is_win else o.deploy_path
+        if ((o.kind == "toml_merge" or p in seen_toml_paths)
+                and (p in seen or p in seen_merge_keys)):
+            raise RegistryError(f"machine {machine_name}: Codex config path collision on '{o.deploy_path}'")
         if o.kind in _MERGE_KINDS:
+            if o.kind == "toml_merge":
+                seen_toml_paths.add(p)
             owner = f"{o.target}:{o.kind}"
             prior = seen_merge_keys.setdefault(p, [])
             for other_owner, other_key in prior:
@@ -218,7 +231,7 @@ def _expand_output(reg: Registry, o: Output, machine_paths: dict | None = None,
     """Personalization pass (the dynamic-context-enhancements design): substitute the
     fixed `{{user_*}}` placeholders — plus the machine-scoped `{{project_root}}` —
     in every markdown/text output and skill-zip member.
-    Tool-owned merge configs (yaml_merge/json_merge) and env templates are excluded —
+    Tool-owned merge configs and env templates are excluded —
     they are machine wiring, not prose the model reads, and the .local/ env overlay
     must never flow through this pass (see io/secrets invariant).
 
@@ -636,9 +649,17 @@ def _selected_skills(reg: Registry, sk_spec: dict, machine: dict | None = None) 
     tgt = sk_spec["include_target"]
     manual = is_manual_skill_target({"skills": sk_spec})
     curation = {} if manual else (((machine or {}).get("skills") or {}).get(tgt) or {})
-    stores = set(document_stores((machine or {}).get("document_store")))
+    stores = skill_stores(reg, machine or {}, tgt)
     return [s for s in reg.skills.values()
             if skill_gate(s, tgt, manual, curation, stores) is None]
+
+
+def skill_stores(reg: Registry, machine: dict, target: str) -> set[str]:
+    stores = set(document_stores(machine.get("document_store")))
+    if target == "codex":
+        definitions = reg.servers.get("servers") or {}
+        return {key for key in stores if codex.supports_server(definitions.get(key, {}))}
+    return stores
 
 
 def skill_gate(skill, target: str, manual: bool, curation: dict, stores: set) -> str | None:
@@ -688,10 +709,14 @@ def skill_deploy_warnings(reg: Registry, machine_name: str) -> list[str]:
         candidates = {s.name for s in reg.skills.values() if tname in s.targets}
         selected = _selected_skills(reg, sk_spec, machine)
         selected_names = {s.name for s in selected}
+        target_stores = skill_stores(reg, machine, tname)
         for name in sorted(candidates - selected_names):
             sk = reg.skills[name]
             req = sk.requires_server
-            if req and req not in stores:
+            if tname == "codex" and req in stores and req not in target_stores:
+                warnings.append(f"skill '{name}' requires the '{req}' connection, which uses "
+                                "a transport Codex does not support — not deployed")
+            elif req and req not in stores:
                 warnings.append(
                     f"skill '{name}' targets '{tname}' but requires the '{req}' "
                     f"connection, which machines/{machine_name}.yaml does not declare "
@@ -782,6 +807,14 @@ def wired_servers(reg: Registry, machine_name: str,
 def _entry_keys(servers: dict[str, dict]) -> list[str]:
     """The dotted `mcpServers.<entry>` keys a merge owns for these servers."""
     return [f"mcpServers.{server['entry']}" for server in servers.values()]
+
+
+def codex_connection_warnings(reg: Registry, machine_name: str) -> list[str]:
+    if "codex" not in reg.machines[machine_name].get("targets", []):
+        return []
+    return [f"Codex: server '{key}' uses an unsupported transport; expected stdio or Streamable HTTP"
+            for key, server in wired_servers(reg, machine_name)[0].items()
+            if not codex.supports_server(server)]
 
 
 # ── agents-md ────────────────────────────────────────────────────────────────
@@ -1402,9 +1435,8 @@ def _plan_antigravity(reg, machine_name, spec, paths, servers=None) -> list[Outp
         ))
     # Skills — Antigravity follows the directory-based Agent Skills standard, so this
     # mirrors _plan_claude_code exactly: <dir>/<name>/SKILL.md with the skill's own
-    # body plus supporting-file outputs. Global scope deploys to the machine's
-    # antigravity_skills path (~/.gemini/config/skills/); project scope deploys only
-    # into bound checkouts at <local_path>/.agents/skills/ (the workspace convention).
+    # body plus supporting-file outputs. Project scope is planned with Codex below
+    # because both clients discover the same workspace skill files.
     sk = spec.get("skills") or {}
     skills_dir = paths.get(sk.get("deploy_to_key", "antigravity_skills"))
     if skills_dir and sk:
@@ -1424,28 +1456,97 @@ def _plan_antigravity(reg, machine_name, spec, paths, servers=None) -> list[Outp
             ))
             outputs += _skill_resource_outputs(skill, resources, "antigravity",
                                                base_dir, policy)
-        for slug, proj in reg.projects.items():
-            local = _local(reg, machine_name, proj)
-            if not local:
+    return outputs
+
+
+def _agents_skill_outputs(reg, skill, target: str, base_dir: str,
+                          policy: str, shared_targets: tuple[str, ...] = ()) -> list[Output]:
+    deploy_path = f"{base_dir}/SKILL.md"
+    files = [Output(target=target, kind="text", deploy_path=deploy_path,
+                    dist_rel=f"{target}/{safe_rel(deploy_path)}",
+                    content=render.render_skill(skill, frontmatter="minimal"),
+                    drift_policy=policy, sources=[skill.rel])]
+    files += _skill_resource_outputs(skill, render.compose_skill_resources(reg, skill),
+                                     target, base_dir, policy)
+    for output in files:
+        output.shared_targets = shared_targets
+    return files
+
+
+def _plan_agents_project_skills(reg, machine_name: str, paths: dict) -> list[Output]:
+    """Codex and Antigravity discover the same workspace directory. Plan one copy."""
+    machine = reg.machines[machine_name]
+    targets = machine.get("targets", [])
+    codex_sk = reg.targets["codex"]["skills"] if "codex" in targets else {}
+    antigravity_sk = reg.targets["antigravity"].get("skills", {}) if "antigravity" in targets else {}
+    if not paths.get(antigravity_sk.get("deploy_to_key", "antigravity_skills")):
+        antigravity_sk = {}
+    if not codex_sk and not antigravity_sk:
+        return []
+    codex_names = ({skill.name for skill in _selected_skills(reg, codex_sk, machine)}
+                   if codex_sk else set())
+    outputs = []
+    for project in reg.projects.values():
+        local = _local(reg, machine_name, project)
+        if not local:
+            continue
+        for name in dict.fromkeys(project.get("skills") or []):
+            skill = reg.skills[name]
+            if skill.scope != "project":
                 continue
-            local = local.rstrip("/")
-            bound_skills = set(proj.get("skills") or [])
-            for skill in reg.skills.values():
-                if (skill.name not in bound_skills or "antigravity" not in skill.targets
-                        or skill.scope != "project"):
-                    continue
-                base_dir = f"{local}/.agents/skills/{sk['subdir'].format(name=skill.name)}"
-                body = skill.body
-                resources = render.compose_skill_resources(reg, skill)
-                deploy_path = f"{base_dir}/SKILL.md"
-                outputs.append(Output(
-                    target="antigravity", kind="text", deploy_path=deploy_path,
-                    dist_rel=f"antigravity/{safe_rel(deploy_path)}",
-                    content=render.render_skill(skill, "antigravity", body=body),
-                    drift_policy=policy, sources=[skill.rel],
-                ))
-                outputs += _skill_resource_outputs(skill, resources, "antigravity",
-                                                   base_dir, policy)
+            # Preserve Antigravity's existing project binding behavior.
+            antigravity_selected = bool(antigravity_sk and "antigravity" in skill.targets)
+            codex_selected = name in codex_names
+            if not codex_selected and not antigravity_selected:
+                continue
+            target = "codex" if codex_selected else "antigravity"
+            spec = codex_sk if codex_selected else antigravity_sk
+            shared = ("antigravity",) if codex_selected and antigravity_selected else ()
+            base_dir = f"{local.rstrip('/')}/.agents/skills/{spec['subdir'].format(name=name)}"
+            outputs += _agents_skill_outputs(reg, skill, target, base_dir,
+                                             spec.get("drift_policy", "harvest"), shared)
+    return outputs
+
+
+def codex_roots(spec: dict, paths: dict) -> tuple[str, str]:
+    sk = spec["skills"]
+    home = paths.get("codex_home") or spec["default_home"]
+    skills = paths.get(sk["deploy_to_key"]) or sk["default"]
+    return home.replace("\\", "/").rstrip("/"), skills.replace("\\", "/").rstrip("/")
+
+
+def _plan_codex(reg, machine_name: str, spec: dict, paths: dict, servers: dict) -> list[Output]:
+    machine = reg.machines[machine_name]
+    home, skills_dir = codex_roots(spec, paths)
+    sk = spec["skills"]
+    outputs = []
+    for skill in _selected_skills(reg, sk, machine):
+        if skill.scope == "global":
+            base_dir = f"{skills_dir}/{sk['subdir'].format(name=skill.name)}"
+            outputs += _agents_skill_outputs(reg, skill, "codex", base_dir, sk["drift_policy"])
+
+    ag = spec["agents"]
+    for name in selected_agents(reg, machine, target="codex"):
+        agent = reg.agents[name]
+        path = f"{home}/{ag['subdir']}/{name}.toml"
+        instructions = f"## Goal\n\n{agent.goal}\n\n{agent.body}" if agent.goal else agent.body
+        description = render.expand_placeholders(reg, agent.description, paths, machine)
+        instructions = render.expand_placeholders(reg, instructions, paths, machine)
+        outputs.append(Output(target="codex", kind="codex_agent", deploy_path=path,
+                              dist_rel=f"codex/{safe_rel(path)}", sources=[agent.rel],
+                              content=codex.agent_toml(name, description, instructions),
+                              drift_policy=ag["drift_policy"]))
+
+    entries = codex.mcp_servers(servers)
+    if entries:
+        config = spec["mcp_config"]
+        path = f"{home}/{config['filename']}"
+        outputs.append(Output(target="codex", kind="toml_merge", deploy_path=path,
+                              dist_rel=f"codex/{safe_rel(path)}", target_file=path,
+                              content=codex.mcp_toml(entries),
+                              owned_keys=[f"mcp_servers.{alias}" for alias in entries],
+                              drift_policy=config["drift_policy"], lane="connections",
+                              sources=["connections/servers.yaml"]))
     return outputs
 
 

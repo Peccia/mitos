@@ -315,7 +315,7 @@ Project (configure in a project manifest first)
 Project name
 Project root
 Project slug is required.
-Project: deploys only to the projects below, on claude-code/antigravity — targets
+Project: deploys only to the projects below, on Claude Code, Codex, or Antigravity. Targets
 Projects
 Prompt Library
 Prompts

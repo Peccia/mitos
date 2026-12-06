@@ -2,6 +2,7 @@
 # [project] dependencies in pyproject.toml.
 pyyaml>=6.0
 ruamel.yaml>=0.18
+tomlkit>=0.13
 # Knowledge graph (the knowledge-graph design): load/validate/query the
 # schema.org JSON-LD project graphs. Imported lazily — only when registry/graph/
 # holds files — so the compiler stays lean where the graph is unused.

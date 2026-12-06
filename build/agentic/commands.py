@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 from ruamel.yaml import YAML
 
-from . import loader, lockfile, planner, render, selfdoc, sshkey
+from . import codex, loader, lockfile, planner, render, selfdoc, sshkey
 from .io import (dump_json, expand, read_server_secrets, safe_rel, sha256, write_bytes,
                  write_text, write_text_atomic, zip_bytes, zip_bytes_multiple)
 from .loader import Registry
@@ -110,7 +110,7 @@ def _live_hash(o: Output, dest: Path) -> str:
         return sha256(dest.read_bytes())
 
 
-MERGE_KINDS = ("yaml_merge", "json_merge")
+MERGE_KINDS = ("yaml_merge", "json_merge", "toml_merge")
 
 
 def _merge_scope(outputs: list[Output]) -> tuple[dict[str, set], dict[str, set]]:
@@ -241,6 +241,15 @@ def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict
                 pass
 
     filtered = {}
+    codex_roots = []
+    if "codex" in reg.targets and any(e.get("target") == "codex" for e in prior.values()):
+        skill_roots = list(planner.codex_roots(reg.targets["codex"], paths))
+        # A manifest can bind an absolute checkout outside projects_root.
+        for project in reg.projects.values():
+            local = planner._local(reg, machine_name, project)
+            if local:
+                skill_roots.append(f"{local.rstrip('/')}/.agents/skills")
+        codex_roots = [expand(p).resolve() for p in skill_roots]
     for p, entry in prior.items():
         if entry.get("kind") in MERGE_KINDS:
             # a merge path (~/.claude.json) is a tool's own file, usually outside every
@@ -253,7 +262,8 @@ def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict
             continue
 
         is_under_root = False
-        for root in current_roots:
+        roots = current_roots + codex_roots if entry.get("target") == "codex" else current_roots
+        for root in roots:
             try:
                 p_resolved.relative_to(root)
                 is_under_root = True
@@ -290,7 +300,10 @@ def cmd_compile(reg: Registry, dist_dir: Path, only_target: str | None = None) -
     for machine_name in machine_names:
         outputs = plan_machine(reg, machine_name)
         if only_target:
-            outputs = [o for o in outputs if o.target == only_target]
+            outputs = [o for o in outputs if o.includes_target(only_target)]
+        if only_target in (None, "codex"):
+            for warning in planner.codex_connection_warnings(reg, machine_name):
+                print(f"  warn: {machine_name}: {warning}")
         manifest = []
         for o in outputs:
             dest = dist_dir / machine_name / o.dist_rel
@@ -310,6 +323,7 @@ def cmd_compile(reg: Registry, dist_dir: Path, only_target: str | None = None) -
                 "owned_keys": o.owned_keys,
                 "owned_prefixes": o.owned_prefixes,
                 "target_file": o.target_file,
+                **({"shared_targets": list(o.shared_targets)} if o.shared_targets else {}),
             })
         dump_json(dist_dir / machine_name / "manifest.json",
                   {"machine": machine_name, "compiled_at": _now(), "files": manifest})
@@ -362,8 +376,13 @@ class Status:
 
 def classify_output(reg: Registry, machine: str, o: Output, lock: dict,
                     root: Path | None = None) -> Status:
-    if o.kind in ("yaml_merge", "json_merge"):
+    if o.kind in MERGE_KINDS:
         tgt = _dest(o.target_file, root)
+        if o.kind == "toml_merge":
+            prior = lockfile.machine_files(lock, machine).get(o.deploy_path) or {}
+            error = codex.config_conflict(tgt, o.owned_keys, set(prior.get("owned_keys") or []))
+            if error:
+                return Status(o, "conflict", error)
         return Status(o, "merge", "exists" if tgt.exists() else "target-missing")
     dest = _dest(o.deploy_path, root)
     locked = lockfile.machine_files(lock, machine).get(o.deploy_path)
@@ -467,7 +486,8 @@ def _capture_to_inbox(reg: Registry, machine: str, s: Status, lock: dict,
         # the single registry file this wants to land in — empty for multi-source
         # documents, whose routing comes from `sections` below instead (one path
         # would misdirect an accept into the first partial)
-        "registry_path": o.sources[0] if (len(o.sources) == 1 and not has_generated) else "",
+        "registry_path": o.sources[0] if (len(o.sources) == 1 and not has_generated
+                                          and o.kind != "codex_agent") else "",
         "kind": "drift",
         "source": {"machine": machine, "tool": o.target},
         "base_hash": locked.get("source_hash", ""),
@@ -647,7 +667,7 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
 
     all_outputs, secret_warnings = _machine_outputs(reg, machine, secrets=True)
     outputs = [o for o in all_outputs
-               if lane in ("all", o.lane) and (target is None or o.target == target)]
+               if lane in ("all", o.lane) and o.includes_target(target)]
     statuses = [classify_output(reg, machine, o, lock, root) for o in outputs]
     # orphans: previously deployed by us, no longer planned at all (a deselected
     # skill, a retired project). Lock entries are KEPT until --prune deletes the
@@ -665,6 +685,18 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
                      if p not in planned and prior[p].get("kind") not in MERGE_KINDS)
     planned_keys, planned_prefixes = _merge_scope(scope_outputs)
     stale = _stale_entries(prior, planned_keys, planned_prefixes)
+    # Codex lock records name their target so scoped cleanup can distinguish joint
+    # skill files, content, and server entries from the rest of the machine.
+    def in_codex_scope(entry: dict) -> bool:
+        managed_by_codex = entry.get("target") == "codex" or entry.get("kind") == "toml_merge"
+        if not managed_by_codex:
+            return target != "codex"
+        entry_lane = "connections" if entry.get("kind") == "toml_merge" else "content"
+        return (lane in ("all", entry_lane)
+                and (target in (None, "codex") or target in (entry.get("shared_targets") or [])))
+
+    orphans = [path for path in orphans if in_codex_scope(prior[path])]
+    stale = {path: s for path, s in stale.items() if in_codex_scope(prior[path])}
     entry_orphans = [f"{path} → {key}" for path, s in sorted(stale.items()) for key in s["keys"]]
     entry_orphans += [f"{path} → {pre}*" for path, s in sorted(stale.items()) for pre in s["prefixes"]]
 
@@ -678,6 +710,8 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
     # repo clones into the Agentic Context tree (claude-code env only; full deploys only).
     clones = (plan_clones(reg, machine)
               if target is None and lane in ("all", "content") else [])
+    if target in (None, "codex") and lane in ("all", "connections"):
+        secret_warnings += planner.codex_connection_warnings(reg, machine)
     return DeployPlan(outputs=outputs, statuses=statuses, orphans=orphans, blocked=blocked,
                       clones=clones, skill_warnings=skill_warnings, lock=lock,
                       lock_base=lock_base, prior=prior, entry_orphans=entry_orphans,
@@ -807,6 +841,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     entry_orphans, stale = plan.entry_orphans, plan.stale_entries
     clones, skill_warnings = plan.clones, plan.skill_warnings
     secret_warnings = plan.secret_warnings
+    hard_blocked = [s for s in blocked if s.output.kind == "toml_merge"]
     counts: dict[str, int] = {}
     for s in statuses:
         counts[s.state] = counts.get(s.state, 0) + 1
@@ -815,7 +850,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
 
     def result(rc: int) -> DeployOutcome:
         return DeployOutcome(rc, dry_run, counts, written_paths,
-                             [] if force else [s.output.deploy_path for s in blocked],
+                             [s.output.deploy_path for s in (hard_blocked if force else blocked)],
                              captured_paths, list(orphans))
 
     sandbox = f", sandbox root {root}" if root is not None else ""
@@ -826,7 +861,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     for s in statuses:
         flag = ""
         if s.state in ("drift", "conflict"):
-            if s in blocked and not force:
+            if s in hard_blocked or (s in blocked and not force):
                 flag = "  <-- protected, blocked"
             else:
                 flag = "  <-- will capture to inbox/, then overwrite"
@@ -857,7 +892,11 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
                 if _checkout_present(_dest(c.dest, root)) else "absent -> will clone"
             print(f"  [clone    ] {c.dest}{onto} — {here}")
 
-    if blocked and not force:
+    if hard_blocked:
+        print("\nrefusing to deploy: fix the Codex config or use a different server alias.")
+        if not dry_run:
+            return result(1)
+    elif blocked and not force:
         print(f"\nrefusing to deploy: {len(blocked)} protected file(s) drifted. "
               f"Resolve with `adopt` / `harvest`, or pass --force.")
         if dry_run:
@@ -875,6 +914,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     written = 0
     captured = 0
     pruned = 0
+    codex_failed = False
     pruned_dirs = 0
     unlinked: list[str] = []
     pruned_entries: dict[str, tuple[set, set]] = {}     # path -> (keys, prefixes) removed
@@ -911,7 +951,8 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
                     # Never an env file or a connection file: inbox/ is tracked in git
                     # and must never hold a value that came from .local/
                     try:
-                        fake = Output(target="orphan", kind="text", deploy_path=p,
+                        kind = "codex_agent" if entry.get("kind") == "codex_agent" else "text"
+                        fake = Output(target="orphan", kind=kind, deploy_path=p,
                                       dist_rel="", content="",
                                       drift_policy=entry.get("drift_policy", "protect"),
                                       sources=entry.get("sources") or [])
@@ -935,7 +976,13 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             if prior_entry.get("kind") == "yaml_merge":
                 print(f"  kept {path}: yaml merge entries are removed by hand")
                 continue
-            if not _prune_merge_entries(path, s_["keys"], s_["prefixes"], list_keys, root):
+            if prior_entry.get("kind") == "toml_merge":
+                error = codex.prune_config(_dest(path, root), s_["keys"])
+                if error:
+                    print(f"  warn: {path}: {error} — entries left in place")
+                    codex_failed = True
+                    continue
+            elif not _prune_merge_entries(path, s_["keys"], s_["prefixes"], list_keys, root):
                 continue
             for k in s_["keys"]:
                 print(f"  pruned entry {k} from {path}")
@@ -973,8 +1020,20 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             captured_paths.append(folder.relative_to(lock_base).as_posix())
             print(f"  captured -> {captured_paths[-1]}")
         if o.kind in MERGE_KINDS:
-            ok = (_apply_yaml_merge(o, root) if o.kind == "yaml_merge"
-                  else _apply_json_merge(o, root, prior.get(o.deploy_path)))
+            if o.kind == "toml_merge":
+                entry = prior.get(o.deploy_path) or {}
+                error = codex.merge_config(_dest(o.target_file, root), o.content, o.owned_keys,
+                                           set(entry.get("owned_keys") or []))
+                ok = error is None
+                if ok:
+                    print(f"  merged {o.owned_keys} into {o.target_file}")
+                else:
+                    print(f"  warn: {o.target_file}: {error} — left untouched")
+                    codex_failed = True
+            elif o.kind == "yaml_merge":
+                ok = _apply_yaml_merge(o, root)
+            else:
+                ok = _apply_json_merge(o, root, prior.get(o.deploy_path))
             merge_outputs.setdefault(o.deploy_path, []).append(o)
             if ok:
                 written += 1
@@ -1001,6 +1060,10 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             "source_hash": h, "deployed_hash": h,
             "drift_policy": o.drift_policy, "sources": o.sources,
         }
+        if o.target == "codex":
+            entry["target"] = "codex"
+            if o.shared_targets:
+                entry["shared_targets"] = list(o.shared_targets)
         if o.section_bodies:
             # multi-source doc: record the per-section base so adopt can route an edit
             # back to its partial without any provenance markers in the deployed file
@@ -1011,11 +1074,15 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     # A merge that could not be applied (an unreadable file) keeps its previous record.
     for path, planned_here in merge_outputs.items():
         prior_entry = prior.get(path)
+        pk, pp = pruned_entries.get(path, (set(), set()))
         if path in merge_failed:
-            if prior_entry:
+            if planned_here[0].kind == "toml_merge":
+                rec = _merge_record([], prior_entry, pk, pp)
+                if rec:
+                    files_record[path] = rec
+            elif prior_entry:
                 files_record[path] = prior_entry
             continue
-        pk, pp = pruned_entries.get(path, (set(), set()))
         rec = _merge_record(planned_here, prior_entry, pk, pp)
         if rec:
             files_record[path] = rec
@@ -1059,7 +1126,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     tail += f"; {pull_skipped} pull(s) skipped" if pull_skipped else ""
     tail += f"; {clone_failed} clone/pull(s) failed (reported)" if clone_failed else ""
     print(f"\ndeployed {written} file(s); updated {lockfile.LOCK_NAME}{tail}")
-    return result(0)
+    return result(1 if codex_failed else 0)
 
 
 def cmd_graph_strip_retired(reg: Registry, project: str | None = None,
@@ -1180,7 +1247,7 @@ def cmd_diff(reg: Registry, machine: str, root: Path | None = None,
     lock = lockfile.load(lock_base)
     statuses = [classify_output(reg, machine, o, lock, root)
                 for o in _machine_outputs(reg, machine)[0]
-                if lane in ("all", o.lane) and (target is None or o.target == target)]
+                if lane in ("all", o.lane) and o.includes_target(target)]
     order = ["conflict", "drift", "resolved", "pending", "create", "merge", "unchanged"]
     lane_note = f" (lane {lane})" if lane != "all" else ""
     print(f"drift report for {machine}{lane_note}:")
@@ -1212,6 +1279,12 @@ def cmd_adopt(reg: Registry, path: str) -> int:
     if o.kind == "zip":
         print("staged claude.ai zips are build artifacts — edit the skill under "
               "registry/skills/ and recompile, then re-upload the refreshed zip.")
+        return 1
+    if o.kind == "codex_agent":
+        print(f"Codex agents are generated from registry/{o.sources[0]}; edit the Markdown source.")
+        return 1
+    if o.kind == "toml_merge":
+        print("Codex MCP entries are generated from connections/servers.yaml; edit the server definition.")
         return 1
     if o.drift_policy == "generated":
         print("this file is generated from the knowledge graph (non-adoptable) — edit "

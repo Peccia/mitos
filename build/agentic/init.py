@@ -28,6 +28,7 @@ MACHINE_USE_CASES: dict[str, list[str]] = {
 # The coding harnesses a user picks from independently, with the label the wizard shows.
 CODING_TARGETS: dict[str, str] = {
     "claude-code": "Claude Code",
+    "codex": "Codex",
     "antigravity": "Antigravity",
     "claude-app": "Claude Desktop / claude.ai",
 }
@@ -40,18 +41,22 @@ _TARGET_PATH_KEYS: dict[str, tuple[str, ...]] = {
     "antigravity": ("projects_root", "antigravity_config", "antigravity_skills"),
     "claude-app": ("claude_skills_staging",),
     "claude-code": ("projects_root", "claude_code_skills", "claude_code_agents"),
+    "codex": ("projects_root", "codex_home", "codex_skills"),
     "context-tree": ("context_root",),
 }
 
 # Stable emit order, so two profiles with overlapping targets read the same way.
 _PATH_ORDER = ("projects_root", "antigravity_config", "antigravity_skills",
-               "claude_code_skills", "claude_code_agents", "claude_skills_staging", "context_root")
+               "claude_code_skills", "claude_code_agents", "codex_home", "codex_skills",
+               "claude_skills_staging", "context_root")
 
 _PATH_VALUES: dict[str, str] = {
     "antigravity_config": "~/.gemini/config",
     "antigravity_skills": "~/.gemini/config/skills",
     "claude_code_skills": "~/.claude/skills",
     "claude_code_agents": "~/.claude/agents",
+    "codex_home": "~/.codex",
+    "codex_skills": "~/.agents/skills",
     "claude_skills_staging": "~/ClaudeSkills",
     "context_root": "~/ContextTree",
 }

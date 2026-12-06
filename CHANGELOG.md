@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The opt-in `codex` target deploys global and project skills, custom agents, and stdio or Streamable HTTP MCP servers. Codex and Antigravity share project skill files. MCP deployment preserves existing Codex settings and tracks ownership per server entry.
+
 ## [0.4.1] - 2026-12-02
 
 ### Changed

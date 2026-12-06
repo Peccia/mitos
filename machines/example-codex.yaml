@@ -1,0 +1,9 @@
+# Copy into registry/local/machines/, rename the profile, and set the OS and paths.
+name: example-codex
+example: true
+os: windows
+targets: [codex]
+paths:
+  projects_root: "C:/Projects"
+  codex_home: "~/.codex"
+  codex_skills: "~/.agents/skills"

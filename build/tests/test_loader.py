@@ -627,7 +627,7 @@ def test_scaffold_machine_accepts_any_coding_harness_subset():
     from agentic import init as initmod
 
     harnesses = list(initmod.CODING_TARGETS)
-    assert set(harnesses) == {"claude-code", "antigravity", "claude-app"}
+    assert set(harnesses) == {"claude-code", "codex", "antigravity", "claude-app"}
     for size in range(1, len(harnesses) + 1):
         for combo in itertools.combinations(harnesses, size):
             treg, tmp = _temp_registry()
