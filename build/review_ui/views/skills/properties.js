@@ -128,7 +128,7 @@ export function skillProperties(s, hooks) {
   root.append(scopeF);
   root.append(el("div", "muted resources-hint",
     "Global (default): deploys to every shared directory this skill's targets offer. "
-    + "Project: deploys only to the projects below, on claude-code/antigravity — targets "
+    + "Project: deploys only to the projects below, on Claude Code, Codex, or Antigravity. Targets "
     + "without project scope ignore this and always stay global."));
 
   // Required connection: None, or one of the registry's own connections (state.known_stores).

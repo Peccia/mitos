@@ -34,7 +34,7 @@ from . import commands, loader, render, staging as staging_mod
 from .commands import _now, _real_registry_rel, route_into_registry
 from .io import sha256
 from .loader import Registry
-from .planner import plan_machine, skill_gate, _project_repos, _selected_skills
+from .planner import plan_machine, skill_gate, skill_stores, _project_repos, _selected_skills
 
 UI_DIR = Path(__file__).resolve().parent.parent / "review_ui"
 DECISIONS = "decisions.jsonl"
@@ -903,14 +903,17 @@ def permissions_index(reg: Registry) -> dict:
             sk_spec = skill_targets.get(target)
             if sk_spec is None:
                 continue
+            target_stores = skill_stores(reg, m, target)
             manual = loader.is_manual_skill_target({"skills": sk_spec})
             curation = {} if manual else ((m.get("skills") or {}).get(target) or {})
             for skill in sorted(reg.skills.values(), key=lambda x: x.name):
                 if target not in skill.targets:
                     continue
-                gate = skill_gate(skill, target, manual, curation, stores)
+                gate = skill_gate(skill, target, manual, curation, target_stores)
                 blocked_by_connection = (skill.requires_server is not None
-                                         and skill.requires_server not in stores)
+                                         and skill.requires_server not in target_stores)
+                if target == "codex" and blocked_by_connection and skill.requires_server in stores:
+                    gate = f"the {skill.requires_server} connection uses an unsupported Codex transport"
                 note = ""
                 if skill.scope == "project":
                     bound = sorted(slug for slug, proj in reg.projects.items()
@@ -1694,15 +1697,13 @@ def _validate_meta_fields(kind: str, current_fm: dict, fields: dict,
 
 
 def _check_target_binding(reg: Registry, skill_name: str, new_targets: list[str]) -> str | None:
-    """Refuse a skill-target edit that drops 'claude-code' while a project still binds
-    the skill — that binding requires claude-code (loader._validate enforces it at
-    compile time; this catches the break at propose/accept time instead)."""
-    if "claude-code" in new_targets:
+    """Keep bound skills on a target that provides a project-scoped skill surface."""
+    if any(reg.targets.get(t, {}).get("project_surface") for t in new_targets):
         return None
     bound = sorted(slug for slug, proj in reg.projects.items()
                    if skill_name in (proj.get("skills") or []))
     if bound:
-        return (f"cannot remove 'claude-code' from {skill_name!r} targets — bound to "
+        return (f"{skill_name!r} needs a target with a project-scoped skill surface — bound to "
                 f"project(s) {bound}")
     return None
 

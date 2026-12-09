@@ -2,8 +2,8 @@
 #
 # Copy the `example-server` entry below into registry/local/connections/servers.yaml (your
 # private overlay), rename the key, fill in the address, and name that key in a machine's
-# `document_store:` to wire the server into Claude Code, Claude Desktop and Antigravity on
-# the next deploy. Walkthrough: registry/skills/example-mcp-connection/SKILL.md and
+# `document_store:` to wire the server into enabled targets on the next deploy.
+# Walkthrough: registry/skills/example-mcp-connection/SKILL.md and
 # docs/connectors/custom-servers.md.
 #
 # What Mitos checks when it loads your copy (compile stops with a message otherwise):
@@ -34,7 +34,7 @@ servers:
     #   EXAMPLE_API_KEY: "${EXAMPLE_API_KEY}"
 
     urls: {}                            # per-machine addresses, e.g. {my-laptop: http://192.168.1.20:9100/mcp}
-    # alias: example-entry              # the entry name in Claude Code, Claude Desktop and Antigravity,
+    # alias: example-entry              # the entry name in the harness config,
     #                                   # and the prefix its tools carry there; default: the key
     # headers:                          # request headers sent to a URL server; leave this out for a
     #   Authorization: "Bearer ${EXAMPLE_API_TOKEN}"   # server that signs in through OAuth

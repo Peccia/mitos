@@ -1,0 +1,22 @@
+target: codex
+role: coding
+project_surface: true
+
+skills:
+  include_target: codex
+  mode: copy
+  deploy_to_key: codex_skills
+  default: "~/.agents/skills"
+  subdir: "{name}"
+  drift_policy: harvest
+
+agents:
+  subdir: agents
+  supports_skills: false
+  drift_policy: protect
+
+mcp_config:
+  filename: config.toml
+  drift_policy: protect
+
+default_home: "~/.codex"

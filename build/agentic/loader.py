@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-KNOWN_TARGETS = {"claude-code", "antigravity", "context-tree", "claude-app"}
+KNOWN_TARGETS = {"claude-code", "codex", "antigravity", "context-tree", "claude-app"}
 VALID_SKILL_SCOPES = {"global", "project"}
 # A harness role: what kind of agent a target feeds. `assistant` is a personal-assistant harness
 # (the context tree, claude.ai, a planning harness); `coding` is a coding harness (Claude Code,
@@ -20,12 +20,12 @@ VALID_SKILL_SCOPES = {"global", "project"}
 # as well as a target (`Partial.visible_to`).
 HARNESS_ROLES = {"assistant", "coding"}
 # Targets with a project-scoped skill deploy path (claude-code: <local_path>/.claude/skills/,
-# antigravity: <local_path>/.agents/skills/) — the only targets a project's `skills:` list
+# Codex and Antigravity: <local_path>/.agents/skills/) — the targets a project's `skills:` list
 # binds a skill for, and the only targets where `scope: project` changes anything. claude-app
 # has no project-scoped surface at all (account-wide/global only) and simply
 # IGNORES `scope` — always global, on any skill, regardless of value.
 # See validate_skill_scope / Skill.scope.
-PROJECT_SCOPE_CAPABLE_TARGETS = {"claude-code", "antigravity"}
+PROJECT_SCOPE_CAPABLE_TARGETS = {"claude-code", "codex", "antigravity"}
 
 
 def is_manual_skill_target(tspec: dict) -> bool:
@@ -1183,17 +1183,17 @@ def _validate(reg: Registry) -> None:
                     f"project {slug}: context.{label} -> missing partial {rel}"
                 )
         # per-project capability binding (the per-project binding design): the named
-        # skills must exist; a bound skill must be claude-code-compatible (the
+        # skills must exist; a bound skill must target a project skill surface (the
         # manifest decides WHICH projects, the skill's targets: decides WHICH tools).
         for label, key in (("skills", "skills"),):
             val = proj.get(key)
             if val is not None and not isinstance(val, list):
                 raise RegistryError(f"project {slug}: '{key}' must be a list")
+        capable = {t for t, spec in reg.targets.items() if spec.get("project_surface")}
         for sname in (proj.get("skills") or []):
             if sname not in reg.skills:
                 raise RegistryError(
                     f"project {slug}: skills binds unknown skill {sname!r}")
-            capable = {t for t, spec in reg.targets.items() if spec.get("project_surface")}
             if not set(reg.skills[sname].targets) & capable:
                 raise RegistryError(
                     f"project {slug}: bound skill {sname!r} does not target "
@@ -1392,6 +1392,8 @@ def _validate(reg: Registry) -> None:
             for t in m.get("targets", []):
                 tspec = reg.targets.get(t) or {}
                 if not tspec.get("agents"):
+                    continue
+                if t == "codex" and not tspec["agents"].get("supports_skills"):
                     continue
                 t_agents = selected_agents(reg, m, target=t)
                 if not t_agents:

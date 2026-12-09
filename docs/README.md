@@ -1,6 +1,6 @@
 # Mitos Documentation Hub
 
-Mitos keeps one canonical body of context — your projects and their documents, your personal details, your skills and prompts — and compiles it into the native format of every coding harness you use. Write a skill once and Claude Code, Antigravity and the Claude app all get it. Map a project's documents once and every harness sees the same map.
+Mitos keeps one canonical body of context — your projects and their documents, your personal details, your skills and prompts — and compiles it into the native formats of supported harnesses. Write a skill once and choose where it deploys, including Claude Code, Codex, Antigravity, and the Claude app.
 
 Use this Documentation Map to navigate the guides and references:
 
@@ -23,6 +23,7 @@ Understand how Mitos models your registry, handles tool configurations, and mana
 Guides for configuring Mitos to deploy custom context and skills into specific AI tools:
 
 - **[Claude Code target](targets/claude-code.md)** — Integrating per-project `CLAUDE.md`, skills, and the machine's MCP servers (`~/.claude.json`).
+- **[Codex target](targets/codex.md)** — Global and project skills, custom agents, and MCP servers in the user's `config.toml`.
 - **[Antigravity target](targets/antigravity.md)** — MCP server access, tool permissions, native `AGENTS.md` context, and global/project-scoped skill delivery (`antigravity` target — covers Antigravity IDE + CLI).
 - **[Claude app target](targets/claude-app.md)** — The claude.ai account surface (web + Desktop): staging skill zips for manual upload, and an `npx mcp-remote` bridge for each LAN/HTTP MCP server on Desktop.
 

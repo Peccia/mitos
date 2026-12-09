@@ -45,13 +45,14 @@ To draft a changelog, follow these steps...
 
 ### Skill scope: global vs. project
 
-`claude-code` and `antigravity` both offer two deploy surfaces per skill — a shared/personal
+`claude-code`, `codex`, and `antigravity` offer two deploy surfaces per skill — a shared/personal
 directory available everywhere, and a per-project directory bound through the project
 manifest. The `scope:` frontmatter key picks which one:
 
 - **`scope: global`** (default, or omitted): deploys to every shared directory the skill's
   `targets:` declare — `claude-app`'s account-wide zip staging, antigravity's `antigravity_skills`
-  (`~/.gemini/config/skills/`), and claude-code's personal `claude_code_skills` (`~/.claude/skills/`).
+  (`~/.gemini/config/skills/`), Claude Code's `claude_code_skills` (`~/.claude/skills/`), and
+  Codex's `codex_skills` (`~/.agents/skills/`).
   No project binding needed.
 - **`scope: project`**: deploys ONLY to the projects that list this skill under their
   manifest's `skills:` key, never the shared directory. Targets without a project-scoped surface
@@ -65,7 +66,7 @@ not leaked anywhere — it is a file on disk until someone chooses it. That has 
 - **Manual targets take no curation.** `skills: {claude-app: {include:/exclude:}}` on a machine
   profile is refused at load. The staged set is a *menu*, and the choice already happens at
   upload time; filtering the menu only removes options you would then need a registry edit and
-  a redeploy to reach. Automated targets (`claude-code`, `antigravity`) still curate normally.
+  a redeploy to reach. Automated targets (`claude-code`, `codex`, `antigravity`) still curate normally.
 - **`requires_server:` still applies.** Which MCP connections a machine has is a fact about the
   machine, not a preference — a skill that is nothing but instructions for a server you never
   wired is a dangling instruction whether a human uploaded it or the compiler wrote it.
@@ -100,9 +101,8 @@ server first (see `docs/connectors/`), then add `document_store: <name>` to the 
 profile. The same signal gates MCP wiring — a machine with no declared connection gets no
 server spliced into its harness config either.
 
-### Binding to Projects (claude-code and antigravity)
-A `scope: project` skill (or any skill you want a specific project's checkout to carry,
-regardless of scope) is bound the same way for both targets:
+### Binding to projects
+Bind a `scope: project` skill to each checkout that should receive it:
 1. List the skill under the `skills` key in your project manifest (`registry/local/projects/<project-slug>.yaml`):
    ```yaml
    skills:
@@ -110,10 +110,8 @@ regardless of scope) is bound the same way for both targets:
    ```
    This deploys to `<project-root>/.claude/skills/changelog/SKILL.md` (if the skill targets
    `claude-code`) and/or `<project-root>/.agents/skills/changelog/SKILL.md` (if it targets
-   `antigravity` — the same Agent Skills folder shape on both).
-2. The skill's `SKILL.md` **must** list `claude-code` or `antigravity` in its `targets:` frontmatter
-   list — one of the two targets with a project-scoped surface. If a project manifest binds a
-   skill with neither, the compiler will fail loudly.
+   `codex` or `antigravity`). Those two targets share one copy when both select the skill.
+2. The skill's `SKILL.md` must list `claude-code`, `codex`, or `antigravity` in its `targets:`.
 
 ---
 
@@ -150,7 +148,7 @@ Every `{{token}}` in a prompt body that is not one of Mitos's own personalizatio
 
 ## 🤖 3. Authoring Agents
 
-An **Agent** is a customized persona or subagent that can be deployed across supporting AI harnesses (such as Claude Code or custom overlay targets). It bundles a description, an optional goal, specific instructions, and a set of deployed skills.
+An **Agent** is a customized persona or subagent that can be deployed across supporting AI harnesses such as Claude Code, Codex, and custom overlay targets. It bundles a description, an optional goal, and specific instructions. Some targets also support a list of required skills.
 
 ### File Location
 Agents are authored as individual Markdown files in your private overlay (core ships none):
@@ -180,6 +178,7 @@ sources, synthesize key findings, and provide structured references...
 - **Portable fields**: `name` (required slug matching filename stem), `description` (required), `targets` (required non-empty list of known targets), `goal` (optional intent statement), and `skills` (optional list of required skill names).
   - For harnesses without a native goal field (e.g. Claude Code), the `goal:` is automatically folded into the rendered body text.
 - **Named harness blocks**: Specific harnesses can be configured via a top-level block named after the target (e.g. `claude-code:`). These options are passed directly to that harness and ignored by other harnesses.
+- **Codex**: The description and instructions deploy as native TOML. Codex uses the session's skill discovery and settings. See [Codex custom agents](targets/codex.md#custom-agents) for the fields Mitos exports.
 
 ### Validation Rules
 - **Name**: Must be a valid slug (`[a-z0-9-]+`) and exactly match the filename stem (e.g. `researcher.md` must declare `name: researcher`).

@@ -16,7 +16,7 @@ Mitos keeps one copy and compiles it into all of them.
   as plain Markdown and YAML under `registry/local/`, your private overlay; Mitos's own defaults
   stay in `registry/`.
 * **Every harness gets it.** One `deploy` writes the native format each tool expects — Claude
-  Code, Antigravity (IDE & CLI), and the Claude app (web + Desktop) — on every machine you own.
+  Code, Codex, Antigravity (IDE & CLI), and the Claude app (web + Desktop) — on every machine you own.
 * **Edits find their way home.** When you or a tool improves a deployed file in place, Mitos
   notices, captures the change into a review queue (`registry/local/inbox/`), and folds it back into the
   registry once you accept it. Nothing is silently overwritten and nothing is silently kept.
@@ -39,10 +39,12 @@ flowchart TB
     GRAPH --> COMPILE
 
     COMPILE --> CC["Claude Code"]
+    COMPILE --> CX["Codex"]
     COMPILE --> AG["Antigravity"]
     COMPILE --> CA2["Bring your own"]
 
     CC --> HARNESS["Every harness you use<br/>same context, native format"]
+    CX --> HARNESS
     AG --> HARNESS
     CA2 --> HARNESS
 
@@ -96,7 +98,7 @@ build/.venv/bin/python -m pip install -r build/requirements.txt
 
 # Step 3: Initialize your private overlay and machine profile
 # Answer init's questions, keep the suggested machine name `my-machine`,
-# and keep Claude Code or Antigravity among the harnesses (the default `all` has both)
+# and select Claude Code, Codex, or Antigravity for the example below
 ./mitos init
 
 # Step 4: Compile and preview your first dry-run deployment (writes nothing)
@@ -121,7 +123,7 @@ build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt
 
 # Step 3: Initialize your private overlay and machine profile
 # Answer init's questions, keep the suggested machine name `my-machine`,
-# and keep Claude Code or Antigravity among the harnesses (the default `all` has both)
+# and select Claude Code, Codex, or Antigravity for the example below
 .\mitos init
 
 # Step 4: Compile and preview your first dry-run deployment (writes nothing)
@@ -165,7 +167,7 @@ Then create `registry/local/skills/release-notes/SKILL.md` with its frontmatter:
 ---
 name: release-notes
 description: "Draft release notes from the git log"
-targets: [claude-code, antigravity]
+targets: [claude-code, codex, antigravity]
 scope: project               # only the projects that bind it (global is the default)
 ---
 # Release notes
@@ -196,9 +198,8 @@ without writing a byte:
 ./mitos deploy --machine my-machine --dry-run
 ```
 
-The plan lists `…/acme/.claude/skills/release-notes/SKILL.md` (and
-`…/acme/.agents/skills/release-notes/SKILL.md`, `AGENTS.md`, and `CLAUDE.md` when both Claude Code
-and Antigravity are enabled).
+The plan lists `…/acme/.claude/skills/release-notes/SKILL.md` for Claude Code or
+`…/acme/.agents/skills/release-notes/SKILL.md` for Codex and Antigravity, depending on what you enabled.
 
 **4. Deploy.** Materialize the plan for real:
 
@@ -206,8 +207,8 @@ and Antigravity are enabled).
 ./mitos deploy --machine my-machine
 ```
 
-The skill lands at `C:/Projects/acme/.claude/skills/release-notes/SKILL.md` on Windows and
-`~/Projects/acme/.claude/skills/release-notes/SKILL.md` on Linux/macOS.
+The skill lands under the configured `projects_root`, such as `C:/Projects/acme` on Windows
+or `~/Projects/acme` on Linux and macOS.
 
 **5. A tool refines its copy.** Edit that deployed `SKILL.md` in place. See the divergence any
 time with the three-way report:
@@ -248,16 +249,16 @@ materializes.
 | `targets:` | What deploys |
 |---|---|
 | `claude-code` | Per-project `CLAUDE.md` + `AGENTS.md`, skills in `.claude/skills/`, and the machine's MCP servers in `~/.claude.json`. |
+| `codex` | Global and project skills, custom agents, and the machine's MCP servers in `~/.codex/config.toml`. See the [Codex target guide](docs/targets/codex.md). |
 | `antigravity` | MCP wiring and global or project-scoped skills. Covers Antigravity IDE and CLI. Antigravity reads the `AGENTS.md` that `claude-code` or `context-tree` deploys; this target writes none. |
 | `claude-app` | Skill `.zip`s staged for upload to your claude.ai account, plus an `npx mcp-remote` bridge for each MCP server on Claude Desktop. |
 | `context-tree` | A project tree: `Projects/AGENTS.md` (the roster) plus one folder per project with its documents and repos, readable by any harness. |
 
 The harness question is a multi-select: each target has its own deploy paths, so any non-empty
-subset is a legal machine (Antigravity alone, Claude Desktop alone, all three). The `paths:`
-block is derived from whatever you pick. Two combinations ship as copyable templates — copy one
-into `registry/local/machines/` and rename it:
-[`example-workstation.yaml`](machines/example-workstation.yaml) (`[claude-code]`) and
-[`example-windows-secondary.yaml`](machines/example-windows-secondary.yaml) (all three).
+subset is a legal machine. The `paths:` block is derived from whatever you pick. You can also
+copy a machine template into `registry/local/machines/` and rename it. Start with
+[`example-workstation.yaml`](machines/example-workstation.yaml) for Claude Code or
+[`example-codex.yaml`](machines/example-codex.yaml) for Codex.
 
 **Connections are asked for, never assumed.** Core ships no MCP server. Init lists the
 servers you have defined in `registry/local/connections/servers.yaml` (none on a fresh clone,
@@ -268,8 +269,8 @@ it a machine gets no MCP server wired into its harness configs and no connection
 `deploy` names what it withheld and why. Define your server first
 ([`docs/connectors/`](docs/connectors/), starting from
 [`connections/servers.example.yaml`](connections/servers.example.yaml)), then add
-`document_store: <server>` to your machine profile; the wiring appears in Claude Code, Claude
-Desktop and Antigravity on the next deploy. See
+`document_store: <server>` to your machine profile. The next deploy wires it into the enabled
+targets that support the server's transport. See
 [connection-bound skills](docs/authoring-capabilities.md#connection-bound-skills-requires_server).
 
 **Skills are authored once and deployed to the harnesses you choose.** Core ships one example
@@ -395,20 +396,12 @@ the thing most worth understanding up front:
 | **Compatibility** | *Can* this skill run on tool X? | the skill's own `targets:` frontmatter |
 | **Scope** | Does it deploy everywhere, or only to specific projects? | the skill's own `scope: global \| project` frontmatter (default `global`) |
 
-**Why only Claude Code and Antigravity need the second axis:** claude.ai has one *global* skills
-location only — a skill targeting it is simply available everywhere on your account, with no
-scoping possible, so one axis (compatibility) is enough there and `scope` is ignored. Claude
-Code and Antigravity each offer **two** surfaces — a personal/global directory
-(`~/.claude/skills/`, `~/.gemini/config/skills/`) and a per-project one
-(`<checkout>/.claude/skills/`, `<checkout>/.agents/skills/`) — so a skill's `scope` picks which one
-it lands in on those two tools.
+Claude Code, Codex, and Antigravity offer both personal and project skill directories. The
+skill's `scope` selects the directory. The `claude-app` target uses account-wide skill staging.
 
 `scope: project` skills reach a project's checkout via that project manifest's `skills:` list —
-**the skill must also list `claude-code` or `antigravity`** (whichever has the project-scoped
-surface you want) in its own `targets:`. The manifest decides *which projects*; the skill decides
-*which tools*. A skill that targets neither of those two has no project-scoped surface to land on,
-so it never appears in a project manifest — binding it there is a category error the compiler
-rejects. Full mechanics: [authoring-capabilities.md](docs/authoring-capabilities.md#skill-scope-global-vs-project).
+the skill must also list `claude-code`, `codex`, or `antigravity` in its own `targets:`.
+Codex and Antigravity share the project `.agents/skills` directory. [Authoring capabilities](docs/authoring-capabilities.md#skill-scope-global-vs-project).
 
 **claude.ai is a menu, not a deploy target.** `deploy` stages one zip per compatible skill and a
 human uploads the ones they want, so it takes no `include:`/`exclude:` curation (a curation block
@@ -431,7 +424,7 @@ A personal context tree (`targets/context-tree.yaml`) compiles your identity, pr
 
 ## Agents
 
-Mitos lets you author custom subagents in `registry/local/agents/<name>.md` (core ships none) and deploy them natively to harnesses that support custom agents (such as Claude Code at `~/.claude/agents/<name>.md`).
+Author custom subagents in `registry/local/agents/<name>.md` and deploy them natively to Claude Code or Codex. Codex agents deploy as TOML to `~/.codex/agents/` by default. [Codex custom agent setup](docs/targets/codex.md#custom-agents).
 
 Each agent file declares:
 - `name:` and `description:` describing the agent's role.
@@ -537,7 +530,7 @@ Explore our comprehensive guides to mastering Mitos:
 - 🔄 **[Managing State & Drift](docs/managing-state.md)** — Understanding deploy, adopt, harvest, and conflict resolution.
 - 💻 **[Operator Console](docs/operator-console.md)** — How to use the local `review` web UI to manage your registry.
 - 🧩 **[Console Components](docs/console-components.md)** — The shared components, design tokens and type roles behind the console's UI.
-- 🛠️ **[Target Setup Guides](docs/README.md)** — Detailed configuration and support for Claude Code, Claude Desktop, and Antigravity.
+- 🛠️ **[Target Setup Guides](docs/README.md)** — Detailed configuration for Claude Code, Codex, Claude Desktop, and Antigravity.
 - 🔌 **[Workspace Connectors](docs/connectors/README.md)** — Connecting your own MCP servers and indexing their documents.
 - 🤝 **[Overlay Synchronization](docs/lan-sync.md)** — How `./mitos sync` keeps your fleet in step using Git.
 
@@ -546,7 +539,7 @@ Explore our comprehensive guides to mastering Mitos:
 ```
 registry/        # public core Mitos ships (defaults, examples, templates — don't edit); yours go in registry/local/ (gitignored)
 connections/     # example MCP server definition (yours go in registry/local/connections/servers.yaml)
-targets/         # one adapter per tool (claude-code, antigravity, claude-app, context-tree)
+targets/         # one adapter per tool (claude-code, codex, antigravity, claude-app, context-tree)
 machines/        # per-host profiles (example-* templates; copy to registry/local/machines/)
 build/           # the compiler, loader, planner, connectors, and tests
 docs/            # guides — managing-state.md (deploy/drift), lan-sync.md (sync), connectors/

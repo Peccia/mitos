@@ -109,7 +109,7 @@ Once your custom server is registered in `registry/local/connections/servers.yam
    ```bash
    ./mitos deploy --machine <machine-name> --lane connections
    ```
-   This surgically merges the server into Claude Code (`~/.claude.json`, once for the whole machine), Claude Desktop (`claude_desktop_config.json`) and Antigravity (`mcp_config.json`, plus its `config.json` tool grants) without touching entries you added by hand. Restart open sessions afterwards.
+   This merges the server into the enabled harnesses. Codex receives stdio and Streamable HTTP entries in its user `config.toml`. Claude Code uses `~/.claude.json`, Claude Desktop uses `claude_desktop_config.json`, and Antigravity uses `mcp_config.json` plus its `config.json` tool grants. Restart open sessions afterwards. [Codex MCP setup](../targets/codex.md#mcp-servers).
 3. **Separately, to map its documents**, bind the server to a project manifest (`registry/local/projects/<slug>.yaml`) — that is what `./mitos connect` reads:
    ```yaml
    document_store: notion-mcp

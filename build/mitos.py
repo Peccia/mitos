@@ -171,7 +171,7 @@ def _ask_coding_targets(initmod) -> list[str]:
     """Which coding harnesses this machine runs — an independent multi-select, not a preset.
     Each is its own target with its own deploy paths, so any subset is a legal profile;
     offering only "Claude Code" or "all three" was a shape of the wizard, never a constraint
-    of the system. Blank keeps the historical default (all three)."""
+    of the system. Blank selects every listed harness."""
     options = list(initmod.CODING_TARGETS.items())
     print("\nWhich coding harnesses does this machine run? "
           "(comma-separated numbers, or `all`)")
