@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+### Changed
+- The shipped `mitos` project's context page gains a `## Workflows` note: release Mitos only after CI passes on a pull request into `main`, because CI runs on Linux, where the registry loads in a different order than on Windows.
+
+### Fixed
+- Internal: two console tests in `test_review.py` no longer depend on which skill the registry loads first. That order differs between Windows and Linux, so 0.5.0 failed CI although the suite passed on Windows.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
