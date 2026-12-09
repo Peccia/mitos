@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
 ### Added
 - The opt-in `codex` target deploys global and project skills, custom agents, and stdio or Streamable HTTP MCP servers. Codex and Antigravity share project skill files. MCP deployment preserves existing Codex settings and tracks ownership per server entry.
+
+### Changed
+- `./mitos init` lists Codex among the coding harnesses, so a blank answer or `all` now selects it too. Machine profiles you already have are unchanged: Codex deploys only where `targets:` names it.
+- Codex and Antigravity both read project skills from `<checkout>/.agents/skills/`. A skill both select is planned and deployed once; Antigravity's own output is unchanged.
+- Mitos now requires `tomlkit` (`>=0.13`) to edit Codex's `config.toml`. After updating, run the dependency install from the README's Quick start again.
 
 ## [0.4.1] - 2026-12-02
 
