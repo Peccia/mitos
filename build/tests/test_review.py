@@ -1425,15 +1425,18 @@ def test_propose_meta_edit_rejects_unknown_field_and_unknown_target():
 
 
 def test_propose_meta_edit_rejects_breaking_project_binding():
-    """Removing 'claude-code' from a skill's targets must be refused at propose time
-    when a project still binds that skill (the binding requires claude-code)."""
+    """Dropping every project-surface target (claude-code, codex, antigravity) from a skill's
+    targets must be refused at propose time when a project still binds that skill."""
     from agentic.review import propose_meta_edit
 
     treg, _tmp = _temp_registry()
     skill = next(s for s in treg.skills.values() if "claude-code" in s.targets)
     treg.projects["mitos"]["skills"] = [skill.name]
 
-    remaining = [t for t in skill.targets if t != "claude-code"]
+    # Which skill comes first follows the filesystem's glob order, so strip every
+    # project surface: any one left (e.g. antigravity) keeps the binding valid.
+    remaining = [t for t in skill.targets
+                 if not treg.targets.get(t, {}).get("project_surface")]
     out = propose_meta_edit(treg, "skill", skill.name, {"targets": remaining}, skill.body)
     assert not out["ok"]
     assert "mitos" in out["error"]
@@ -1463,7 +1466,8 @@ def test_decide_revalidates_verbatim_candidate_at_accept_time():
 
     # binding-break smuggled the same way
     good_fm = dict(skill.frontmatter)
-    good_fm["targets"] = [t for t in skill.targets if t != "claude-code"]
+    good_fm["targets"] = [t for t in skill.targets
+                          if not treg.targets.get(t, {}).get("project_surface")]
     good_payload = ("---\n" + _y.safe_dump(good_fm, sort_keys=False) + "---\n\n"
                    + skill.body + "\n")
     _plant_candidate(tmp, "bad-binding-cand", meta, "SKILL.md", good_payload)
