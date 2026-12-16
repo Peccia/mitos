@@ -2662,6 +2662,110 @@ def _roster_out(rig):
                 if o.target == "roster-demo")
 
 
+def test_block_destination_uses_key_then_fallback_then_default():
+    from copy import deepcopy
+
+    rig = _full_windows_rig()
+    rig.targets["roster-demo"] = deepcopy(_ROSTER_SPEC)
+    blocks = [spec[name] for spec in rig.targets.values() for name in
+              ("skills", "agents", "mcp_config", "mcp", "permissions", "project_roster")
+              if name in spec]
+    blocks += list(rig.targets["context-tree"]["trees"].values())
+    blocks.append({"deploy_to_key": "context_root"})
+    for original in blocks:
+        block = {**original, "fallback_key": "projects_root", "default": "~/demo"}
+        key = block.get("deploy_to_key") or block["root_key"]
+        assert planner._block_root(block, {key: "D:/Primary", "projects_root": "D:/Projects"}) == "D:/Primary"
+        if key != "projects_root":
+            assert planner._block_root(block, {"projects_root": "D:/Projects"}) == "D:/Projects"
+        assert planner._block_root(block, {}) == "~/demo"
+
+
+def _project_agents_sharing_rig():
+    from copy import deepcopy
+
+    rig = deepcopy(reg)
+    spec = rig.targets["claude-code"]
+    rig.targets["other-coder"] = {"target": "other-coder", "role": "coding",
+                                  "project_agents": deepcopy(spec["project_agents"])}
+    rig.machines["example-windows"]["targets"] = ["other-coder", "claude-code"]
+    return rig
+
+
+def test_identical_project_files_from_two_targets_are_planned_once():
+    rig = _project_agents_sharing_rig()
+    outputs = planner.plan_machine(rig, "example-windows")
+    project_pages = [out for out in outputs if out.deploy_path.endswith("/AGENTS.md")]
+    assert project_pages
+    assert len(project_pages) == len({out.deploy_path for out in project_pages})
+    assert all(out.target == "claude-code" and out.shared_targets == ("other-coder",)
+               for out in project_pages)
+
+
+def test_differing_project_files_from_two_targets_are_refused():
+    rig = _project_agents_sharing_rig()
+    rig.targets["other-coder"]["project_agents"]["sources"] = []
+    with conftest_raises(loader.RegistryError, match="'claude-code' and 'other-coder'"):
+        planner.plan_machine(rig, "example-windows")
+
+
+def test_bound_project_skill_follows_curation_and_connection_gates_on_every_target():
+    from copy import deepcopy
+
+    from agentic.loader import Skill
+
+    rig = deepcopy(reg)
+    names = ["claude-code", "antigravity", "codex"]
+    machine = rig.machines["example-windows"]
+    machine["targets"] = names
+    rig.projects["example-project"]["skills"] = ["gated-test-skill"]
+    rig.skills["gated-test-skill"] = Skill(
+        name="gated-test-skill", rel="skills/gated-test-skill/SKILL.md", body="Skill body",
+        frontmatter={"name": "gated-test-skill", "scope": "project", "targets": names})
+    plan = lambda: planner.plan_machine(rig, "example-windows")
+    assert any("gated-test-skill" in out.deploy_path for out in plan())
+    machine["skills"] = {name: {"exclude": ["gated-test-skill"]} for name in names}
+    assert all("gated-test-skill" not in out.deploy_path for out in plan())
+    machine.pop("skills")
+    rig.skills["gated-test-skill"].frontmatter["requires_server"] = "gws"
+    machine.pop("document_store", None)
+    assert all("gated-test-skill" not in out.deploy_path for out in plan())
+
+
+def test_renamed_copy_of_a_shipped_target_plans_the_same_files():
+    from copy import deepcopy
+
+    rig = deepcopy(reg)
+    machine = rig.machines["example-windows"]
+    machine["targets"] = ["claude-code"]
+    machine.pop("skills", None)
+    before = planner.plan_machine(rig, "example-windows")
+    spec = deepcopy(rig.targets["claude-code"])
+    spec["target"] = "renamed-tool"
+    rig.targets["renamed-tool"] = spec
+    machine["targets"] = ["renamed-tool"]
+    assert {(out.deploy_path, out.content) for out in before} == {
+        (out.deploy_path, out.content) for out in planner.plan_machine(rig, "example-windows")}
+
+
+def test_planning_ignores_target_and_registry_order():
+    from copy import deepcopy
+
+    from agentic.commands import _payload
+
+    rig = deepcopy(_full_windows_rig())
+    rig.targets["roster-demo"] = deepcopy(_ROSTER_SPEC)
+    rig.machines["example-windows"]["targets"] = [
+        "claude-code", "codex", "antigravity", "context-tree", "claude-app", "roster-demo"]
+    rig.machines["example-windows"]["paths"]["demo_root"] = "D:/Roster"
+    before = planner.plan_machine(rig, "example-windows")
+    rig.machines["example-windows"]["targets"].reverse()
+    rig.targets = dict(reversed(rig.targets.items()))
+    rig.projects = dict(reversed(rig.projects.items()))
+    assert {(out.deploy_path, _payload(out)) for out in before} == {
+        (out.deploy_path, _payload(out)) for out in planner.plan_machine(rig, "example-windows")}
+
+
 def test_project_roster_target_renders_relative_and_absolute_paths():
     """FR-5: the block names each project's real folder — relative to the root when under
     it (a folder with a space intact), absolute when outside — and omits a project with

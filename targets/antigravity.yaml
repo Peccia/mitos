@@ -50,6 +50,7 @@ permissions:
   deploy_to_key: antigravity_config
   mode: json_merge
   owned: userSettings.globalPermissionGrants.allow   # only mcp(<entry>/…) entries within
+  owned_prefix: "mcp({entry}/"
   render: antigravity_permission_grants
   drift_policy: protect
 
@@ -64,7 +65,8 @@ skills:
   mode: copy
   deploy_to_key: antigravity_skills
   subdir: "{name}"                   # skill FOLDER name; SKILL.md lands inside it
-  frontmatter: antigravity           # Agent Skills standard: name + description
+  project_subdir: ".agents/skills/{name}"
+  frontmatter: minimal               # Agent Skills standard: name + description
   drift_policy: harvest
 
 # No prompts block: Antigravity's skill discovery only reads <folder>/SKILL.md, so the

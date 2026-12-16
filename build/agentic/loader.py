@@ -899,6 +899,40 @@ def _lists_identity_sources(node: Any) -> bool:
     return False
 
 
+def _validate_target_blocks(tname: str, spec: dict) -> None:
+    blocks = {name: spec[name] for name in
+              ("context_file", "project_agents", "project_roster", "skills", "agents",
+               "mcp_config", "permissions", "mcp") if name in spec}
+    trees = spec.get("trees", {})
+    if not isinstance(trees, dict):
+        raise RegistryError(f"target {tname}: trees must be a mapping")
+    blocks.update({f"trees.{name}": tree for name, tree in trees.items()})
+    for name, block in blocks.items():
+        if not isinstance(block, dict):
+            raise RegistryError(f"target {tname}: {name} must be a mapping")
+        for key in ("deploy_to_key", "fallback_key", "default"):
+            if key in block and (not isinstance(block[key], str) or not block[key].strip()):
+                raise RegistryError(f"target {tname}: {name}.{key} must be a non-empty string")
+    for name, key, choices in (("agents", "format", ("markdown", "toml")),
+                               ("context_file", "scope", ("project",)),
+                               ("mcp_config", "format", ("json", "toml")),
+                               ("project_agents", "documents", ("full", "index"))):
+        block = blocks.get(name, {})
+        if key in block and block[key] not in choices:
+            raise RegistryError(f"target {tname}: {name}.{key} must be {' or '.join(choices)}")
+    if "project_roster" in blocks and not any(
+            key in blocks["project_roster"] for key in ("deploy_to_key", "fallback_key", "default")):
+        raise RegistryError(f"target {tname}: project_roster.deploy_to_key, fallback_key or default is required")
+    context = blocks.get("context_file", {})
+    if context.get("scope") == "project" and not isinstance(context.get("pointer"), str):
+        raise RegistryError(f"target {tname}: context_file.pointer must be a string for project scope")
+    skills = blocks.get("skills")
+    if spec.get("project_surface") and skills is not None:
+        subdir = skills.get("project_subdir")
+        if not isinstance(subdir, str) or not subdir.strip():
+            raise RegistryError(f"target {tname}: skills.project_subdir must be set for project_surface")
+
+
 def _validate(reg: Registry) -> None:
     # harness roles: a target declares at most one, no target is named after one, and a target
     # that lists identity partials must declare it (they address roles)
@@ -915,6 +949,7 @@ def _validate(reg: Registry) -> None:
             raise RegistryError(
                 f"target {tname}: it lists identity/ partials in a sources list, so it must "
                 f"declare `role:` (one of {roles})")
+        _validate_target_blocks(tname, spec)
     # audiences reference known targets or roles
     for p in reg.partials.values():
         if p.audience:
@@ -1380,11 +1415,16 @@ def _validate(reg: Registry) -> None:
         # a target's project_roster: needs the machine path it lands in
         for t in m.get("targets", []):
             pr = (reg.targets.get(t) or {}).get("project_roster")
-            key = pr.get("deploy_to_key") if isinstance(pr, dict) else None
-            if key and not (m.get("paths") or {}).get(key):
+            if pr is None:
+                continue
+            from .planner import _block_root
+            if not _block_root(pr, m.get("paths") or {}):
+                key = pr.get("deploy_to_key")
+                fallback = pr.get("fallback_key")
                 raise RegistryError(
-                    f"machine {name}: target {t!r} has a project_roster: that lands in "
-                    f"paths.{key}, which is not set in machines/{name}.yaml")
+                    f"machine {name}: target {t!r} project_roster has no destination in "
+                    f"machines/{name}.yaml: deploy_to_key paths.{key}, "
+                    f"fallback_key paths.{fallback}, default {pr.get('default')!r}")
         # An `example: true` template is never deployed (compile skips it, deploy refuses it),
         # so an overlay agent needing a skill the template's store omits must not fail it.
         if not m.get("example"):
@@ -1422,17 +1462,11 @@ def _validate(reg: Registry) -> None:
                 f"target {tname}: skills.include/exclude is not allowed in targets/*.yaml "
                 f"(core, not overlayable) — set it on the machine profile instead: "
                 f"machines/<name>.yaml's `skills: {{{tname}: {{include: [...]}}}}`")
-    # project_roster: — a generated roster of real project folders (planner._plan_generic).
+    # project_roster: a generated roster of real project folders.
     for tname, tspec in reg.targets.items():
         pr = tspec.get("project_roster")
         if pr is None:
             continue
-        if not isinstance(pr, dict):
-            raise RegistryError(f"target {tname}: project_roster must be a mapping")
-        if not isinstance(pr.get("deploy_to_key"), str) or not pr["deploy_to_key"]:
-            raise RegistryError(
-                f"target {tname}: project_roster.deploy_to_key must be a string "
-                f"(the machine paths: key the roster file lands in)")
         for key in ("filename", "title"):
             if key in pr and not isinstance(pr[key], str):
                 raise RegistryError(f"target {tname}: project_roster.{key} must be a string")

@@ -14,7 +14,9 @@ project_surface: true
 # AGENTS.md-native tools read the same file. It carries no persona, so it never counts as a
 # context file that makes the context tree drop its own identity sections.
 context_file:
+  scope: project
   filename: CLAUDE.md
+  pointer: AGENTS.md
   drift_policy: protect
 
 # AGENTS.md in every project folder, in this order: the identity partials listed here, the
@@ -44,10 +46,10 @@ project_agents:
 skills:
   include_target: claude-code
   mode: copy
-  subdir: .claude/skills/{name}          # project-scope deploy path (under local_path)
+  project_subdir: .claude/skills/{name}  # project-scope deploy path (under local_path)
   deploy_to_key: claude_code_skills      # global-scope deploy path (personal skills dir)
-  global_subdir: "{name}/SKILL.md"
-  frontmatter: claude-code          # name + description only
+  subdir: "{name}"
+  frontmatter: minimal              # name + description only
   drift_policy: harvest
 
 # MCP servers — every server the machine names in `document_store:` is wired ONCE for the
@@ -61,11 +63,13 @@ skills:
 mcp_config:
   deploy_to_key: claude_code_config
   default: "~/.claude.json"
+  render: claude_code_mcp_config
   drift_policy: protect
 
 # Agents — Markdown subagents authored in registry/agents/ (and registry/local/agents/)
 # opting into claude-code. Deployed to claude_code_agents (~/.claude/agents/<name>.md).
 agents:
   deploy_to_key: claude_code_agents
+  has_goal: false
   supports_skills: true
   drift_policy: harvest

@@ -8,15 +8,22 @@ skills:
   deploy_to_key: codex_skills
   default: "~/.agents/skills"
   subdir: "{name}"
+  project_subdir: ".agents/skills/{name}"
+  frontmatter: minimal
   drift_policy: harvest
 
 agents:
+  deploy_to_key: codex_home
+  default: "~/.codex"
   subdir: agents
+  format: toml
   supports_skills: false
   drift_policy: protect
 
 mcp_config:
+  deploy_to_key: codex_home
+  default: "~/.codex"
   filename: config.toml
+  format: toml
+  render: codex_mcp_config
   drift_policy: protect
-
-default_home: "~/.codex"

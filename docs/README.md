@@ -22,6 +22,7 @@ Understand how Mitos models your registry, handles tool configurations, and mana
 
 Guides for configuring Mitos to deploy custom context and skills into specific AI tools:
 
+- **[Custom targets](targets/custom-targets.md)** — Declare the files, project context, skills, and connections an overlay target deploys.
 - **[Claude Code target](targets/claude-code.md)** — Integrating per-project `CLAUDE.md`, skills, and the machine's MCP servers (`~/.claude.json`).
 - **[Codex target](targets/codex.md)** — Global and project skills, custom agents, and MCP servers in the user's `config.toml`.
 - **[Antigravity target](targets/antigravity.md)** — MCP server access, tool permissions, native `AGENTS.md` context, and global/project-scoped skill delivery (`antigravity` target — covers Antigravity IDE + CLI).

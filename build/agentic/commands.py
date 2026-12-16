@@ -243,7 +243,9 @@ def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict
     filtered = {}
     codex_roots = []
     if "codex" in reg.targets and any(e.get("target") == "codex" for e in prior.values()):
-        skill_roots = list(planner.codex_roots(reg.targets["codex"], paths))
+        spec = reg.targets["codex"]
+        skill_roots = [root for name in ("skills", "agents")
+                       if (root := planner._block_root(spec.get(name) or {}, paths))]
         # A manifest can bind an absolute checkout outside projects_root.
         for project in reg.projects.values():
             local = planner._local(reg, machine_name, project)
@@ -1060,7 +1062,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             "source_hash": h, "deployed_hash": h,
             "drift_policy": o.drift_policy, "sources": o.sources,
         }
-        if o.target == "codex":
+        if o.includes_target("codex"):
             entry["target"] = "codex"
             if o.shared_targets:
                 entry["shared_targets"] = list(o.shared_targets)

@@ -15,6 +15,27 @@ def test_registry_validates():
     assert reg.skills and reg.partials and reg.projects
     assert "gws" in reg.servers["servers"]
 
+
+def test_roster_block_needs_a_resolvable_destination():
+    from conftest import raises
+
+    _, root = _temp_registry()
+    targets = root / "registry/local/targets"
+    targets.mkdir(parents=True, exist_ok=True)
+    (targets / "test-roster.yaml").write_text(
+        "target: test-roster\nproject_roster:\n  deploy_to_key: roster_root\n"
+        "  fallback_key: projects_root\n", encoding="utf-8")
+    profile = root / "machines/test-roster.yaml"
+    declaration = "name: test-roster\nos: windows\ntargets: [test-roster]\n"
+    profile.write_text(declaration + "paths: {projects_root: 'D:/Projects'}\n", encoding="utf-8")
+    loader.load(root)
+    profile.write_text(declaration, encoding="utf-8")
+    with raises(loader.RegistryError) as error:
+        loader.load(root)
+    for source in ("paths.roster_root", "paths.projects_root", "default"):
+        assert source in str(error.value)
+
+
 def test_core_registry_integrity():
     """Guard against man-in-the-middle tampering and unauthorized repo cloning.
 
