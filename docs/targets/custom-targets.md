@@ -75,3 +75,6 @@ config_files:
 
 Set `paths.projects_root` on the machine. A dedicated `paths.roster_root` overrides
 where the roster lands. The generated `root` setting follows that same location.
+
+Deploy reports retired merged keys until you use `--prune`. User keys and the merged file
+itself stay in place. See [merge ownership and pruning](../managing-state.md#the-scenarios-youll-actually-hit).

@@ -169,13 +169,58 @@ def _merge_record(planned: list[Output], prior: dict | None,
     if not keys and not prefixes:
         return None
     first = planned[0] if planned else None
+    scope = {key: prior[key] for key in ("target", "lane", "shared_targets") if key in prior}
+    if first:
+        scope = _output_scope(first)
+        sharers = {name for o in planned for name in (o.target, *o.shared_targets)} - {first.target}
+        if sharers:
+            scope["shared_targets"] = sorted(sharers)
     return {
         "kind": first.kind if first else prior.get("kind", "json_merge"),
         "drift_policy": first.drift_policy if first else prior.get("drift_policy", "protect"),
         "owned_keys": sorted(keys),
         "owned_prefixes": sorted(prefixes),
         "sources": list(first.sources) if first else list(prior.get("sources") or []),
+        **scope,
     }
+
+
+def _output_scope(output: Output) -> dict:
+    return {"target": output.target, "lane": output.lane,
+            **({"shared_targets": list(output.shared_targets)} if output.shared_targets else {})}
+
+
+def _delete_merge_keys(document: dict, keys: list[str]) -> bool:
+    changed = False
+    for dotted in keys:
+        *parents, leaf = dotted.split(".")
+        node = document
+        for key in parents:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, dict) and leaf in node:
+            del node[leaf]
+            changed = True
+    return changed
+
+
+def _prune_yaml_entries(path: str, keys: list[str], root: Path | None) -> bool:
+    destination = _dest(path, root)
+    if not destination.exists():
+        return True
+    try:
+        live = _ruamel.load(destination.read_text(encoding="utf-8"))
+        if live is None:
+            return True
+        if not isinstance(live, dict):
+            raise ValueError("top level is not a mapping")
+        if _delete_merge_keys(live, keys):
+            buffer = StringIO()
+            _ruamel.dump(live, buffer)
+            write_text_atomic(destination, buffer.getvalue())
+    except (OSError, ValueError, YAMLError):
+        print(f"  warn: {path} could not be pruned as YAML — entries left in place")
+        return False
+    return True
 
 
 def _prune_merge_entries(path: str, keys: list[str], prefixes: list[str],
@@ -196,13 +241,7 @@ def _prune_merge_entries(path: str, keys: list[str], prefixes: list[str],
               f"fix or remove them by hand")
         return False
     before = json.dumps(live, sort_keys=True)
-    for dotted in keys:
-        parts = dotted.split(".")
-        node = live
-        for k in parts[:-1]:
-            node = node.get(k) if isinstance(node, dict) else None
-        if isinstance(node, dict):
-            node.pop(parts[-1], None)
+    _delete_merge_keys(live, keys)
     for dotted in list_keys:
         parts = dotted.split(".")
         node = live
@@ -229,31 +268,34 @@ def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict
 
     machine_spec = reg.machines.get(machine_name) or {}
     paths = machine_spec.get("paths") or {}
-    if not paths:
+    destinations = set()
+    for value in paths.values():
+        if value:
+            try:
+                destinations.add(resolve_local_path(machine_name, machine_spec, value))
+            except loader.RegistryError:
+                continue
+    # Disabled targets still supply their default roots for cleanup.
+    for spec in reg.targets.values():
+        blocks = [spec[name] for name in ("context_file", "project_roster", "skills", "agents",
+                                        "mcp_config", "permissions", "mcp") if name in spec]
+        blocks.extend((spec.get("trees") or {}).values())
+        blocks.extend(spec.get("config_files", []))
+        for block in blocks:
+            destinations.update(path for path in (planner._block_root(block, paths), block.get("default"))
+                                if path)
+    destinations.update(local for project in reg.projects.values()
+                        if (local := planner._local(reg, machine_name, project)))
+    roots: set[Path] = set()
+    for destination in destinations:
+        try:
+            roots.add(expand(destination).resolve())
+        except (OSError, RuntimeError, ValueError):
+            continue
+    if not roots:
         return prior
 
-    current_roots: list[Path] = []
-    for key, pval in paths.items():
-        if pval:
-            try:
-                resolved = resolve_local_path(machine_name, machine_spec, pval)
-                root_path = expand(resolved).resolve()
-                current_roots.append(root_path)
-            except Exception:
-                pass
-
     filtered = {}
-    codex_roots = []
-    if "codex" in reg.targets and any(e.get("target") == "codex" for e in prior.values()):
-        spec = reg.targets["codex"]
-        skill_roots = [root for name in ("skills", "agents")
-                       if (root := planner._block_root(spec.get(name) or {}, paths))]
-        # A manifest can bind an absolute checkout outside projects_root.
-        for project in reg.projects.values():
-            local = planner._local(reg, machine_name, project)
-            if local:
-                skill_roots.append(f"{local.rstrip('/')}/.agents/skills")
-        codex_roots = [expand(p).resolve() for p in skill_roots]
     for p, entry in prior.items():
         if entry.get("kind") in MERGE_KINDS:
             # a merge path (~/.claude.json) is a tool's own file, usually outside every
@@ -265,17 +307,7 @@ def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict
         except Exception:
             continue
 
-        is_under_root = False
-        roots = current_roots + codex_roots if entry.get("target") == "codex" else current_roots
-        for root in roots:
-            try:
-                p_resolved.relative_to(root)
-                is_under_root = True
-                break
-            except ValueError:
-                pass
-
-        if is_under_root:
+        if any(p_resolved.is_relative_to(root) for root in roots):
             filtered[p] = entry
 
     return filtered
@@ -689,18 +721,20 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
                      if p not in planned and prior[p].get("kind") not in MERGE_KINDS)
     planned_keys, planned_prefixes = _merge_scope(scope_outputs)
     stale = _stale_entries(prior, planned_keys, planned_prefixes)
-    # Codex lock records name their target so scoped cleanup can distinguish joint
-    # skill files, content, and server entries from the rest of the machine.
-    def in_codex_scope(entry: dict) -> bool:
-        managed_by_codex = entry.get("target") == "codex" or entry.get("kind") == "toml_merge"
-        if not managed_by_codex:
+    def in_scope(entry: dict) -> bool:
+        owner = entry.get("target")
+        if not owner and entry.get("kind") == "toml_merge":
+            owner = "codex"
+        if not owner:
+            # Older lockfiles scoped only Codex records. Keep that behavior until
+            # a deploy writes these entries with ownership metadata.
             return target != "codex"
-        entry_lane = "connections" if entry.get("kind") == "toml_merge" else "content"
+        entry_lane = entry.get("lane", "connections" if entry.get("kind") == "toml_merge" else "content")
         return (lane in ("all", entry_lane)
-                and (target in (None, "codex") or target in (entry.get("shared_targets") or [])))
+                and (target in (None, owner) or target in (entry.get("shared_targets") or [])))
 
-    orphans = [path for path in orphans if in_codex_scope(prior[path])]
-    stale = {path: s for path, s in stale.items() if in_codex_scope(prior[path])}
+    orphans = [path for path in orphans if in_scope(prior[path])]
+    stale = {path: s for path, s in stale.items() if in_scope(prior[path])}
     entry_orphans = [f"{path} → {key}" for path, s in sorted(stale.items()) for key in s["keys"]]
     entry_orphans += [f"{path} → {pre}*" for path, s in sorted(stale.items()) for pre in s["prefixes"]]
 
@@ -977,16 +1011,18 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
         for path, s_ in stale.items():
             prior_entry = prior.get(path) or {}
             list_keys = list(prior_entry.get("owned_keys") or []) if s_["prefixes"] else []
-            if prior_entry.get("kind") == "yaml_merge":
-                print(f"  kept {path}: yaml merge entries are removed by hand")
-                continue
             if prior_entry.get("kind") == "toml_merge":
                 error = tomlmerge.prune_config(_dest(path, root), s_["keys"])
                 if error:
                     print(f"  warn: {path}: {error} — entries left in place")
                     config_failed = True
                     continue
+            elif prior_entry.get("kind") == "yaml_merge":
+                if not _prune_yaml_entries(path, s_["keys"], root):
+                    config_failed = True
+                    continue
             elif not _prune_merge_entries(path, s_["keys"], s_["prefixes"], list_keys, root):
+                config_failed |= prior_entry.get("lane") == "content"
                 continue
             for k in s_["keys"]:
                 print(f"  pruned entry {k} from {path}")
@@ -1065,11 +1101,8 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             "kind": o.kind,
             "source_hash": h, "deployed_hash": h,
             "drift_policy": o.drift_policy, "sources": o.sources,
+            **_output_scope(o),
         }
-        if o.includes_target("codex"):
-            entry["target"] = "codex"
-            if o.shared_targets:
-                entry["shared_targets"] = list(o.shared_targets)
         if o.section_bodies:
             # multi-source doc: record the per-section base so adopt can route an edit
             # back to its partial without any provenance markers in the deployed file
@@ -1289,8 +1322,11 @@ def cmd_adopt(reg: Registry, path: str) -> int:
     if o.kind == "codex_agent":
         print(f"Codex agents are generated from registry/{o.sources[0]}; edit the Markdown source.")
         return 1
-    if o.kind == "toml_merge":
-        print("Codex MCP entries are generated from connections/servers.yaml; edit the server definition.")
+    if o.kind in MERGE_KINDS or o.kind in ("toml", "json", "yaml"):
+        if o.lane == "connections":
+            print("MCP configuration is generated from connections/servers.yaml; edit the server definition.")
+        else:
+            print(f"Configuration is generated by target {o.target!r}; edit its target spec or machine profile.")
         return 1
     if o.drift_policy == "generated":
         print("this file is generated from the knowledge graph (non-adoptable) — edit "

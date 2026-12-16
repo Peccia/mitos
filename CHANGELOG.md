@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Codex deploys a protected `AGENTS.md` to each bound project and shares identical files with Claude Code. To reconcile a locally edited checkout page, preview deployment and use `./mitos adopt <path>` or `./mitos deploy --machine <name> --force` as appropriate.
+- Targets can use machine-path fallbacks and deploy TOML, JSON, or YAML settings as whole files or merges.
 
 ### Changed
 - Shipped and custom targets use the same declarative deployment blocks. Project-scoped skills follow each machine's curation and connection requirements.
+- The deploy lock records target, lane, and shared ownership. Prune can retire individual keys from merged TOML, JSON, and YAML settings.
 
 ## [0.5.1] - 2026-12-09
 

@@ -88,6 +88,173 @@ def test_toml_merge_refuses_a_key_set_outside_mitos(tmp_path):
     assert not loader.inbox_dir(loader.load(root), tmp_path).exists()
 
 
+def test_config_file_merge_keeps_user_keys_and_prunes_a_retired_key(tmp_path):
+    import tomllib
+    from agentic import commands, lockfile
+
+    root, spec_file = _config_rig(targets=("codex", "tool-config"))
+    config_path = "~/.tool/settings.toml"
+    config = commands._dest(config_path, tmp_path)
+    config.parent.mkdir(parents=True)
+    original = b"port = 8765\n"
+    config.write_bytes(original)
+    rig = loader.load(root)
+    assert commands.cmd_compile(rig, tmp_path / "dist", only_target="tool-config") == 0
+    preview = commands.compute_deploy_plan(rig, "pm", root=tmp_path)
+    assert {out.deploy_path for out in preview.outputs} >= {"D:/Projects/AGENTS.md", config_path}
+    _deploy_quietly(rig, tmp_path, dry_run=True)
+    assert config.read_bytes() == original
+    assert not (tmp_path / ".deploy-lock.json").exists()
+    assert not loader.inbox_dir(rig, tmp_path).exists()
+
+    _deploy_quietly(rig, tmp_path)
+    assert tomllib.loads(config.read_text(encoding="utf-8")) == {
+        "port": 8765, "root": "D:/Projects", "returns": "D:/Projects/.mitos-returns"}
+    tracked = lockfile.machine_files(lockfile.load(tmp_path), "pm")
+    codex = {path: entry for path, entry in tracked.items() if entry.get("target") == "codex"}
+    assert codex
+    spec = yaml.safe_load(spec_file.read_text(encoding="utf-8"))
+    del spec["config_files"][0]["values"]["returns"]
+    spec_file.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    rig = loader.load(root)
+    assert "returns" in _deploy_quietly(rig, tmp_path)
+    assert "returns" in tomllib.loads(config.read_text(encoding="utf-8"))
+    assert "pruned entry returns" in _deploy_quietly(rig, tmp_path, prune=True, target="tool-config")
+    assert tomllib.loads(config.read_text(encoding="utf-8")) == {"port": 8765, "root": "D:/Projects"}
+    tracked = lockfile.machine_files(lockfile.load(tmp_path), "pm")
+    assert tracked[config_path]["owned_keys"] == ["root"]
+    assert tracked[config_path]["target"] == "tool-config" and tracked[config_path]["lane"] == "content"
+    assert all(tracked[path] == entry for path, entry in codex.items())
+    assert "pruned entry" not in _deploy_quietly(rig, tmp_path, prune=True)
+    assert not loader.inbox_dir(rig, tmp_path).exists()
+
+
+def test_config_files_formats_destinations_and_retirement(tmp_path):
+    import json
+    import tomllib
+    from agentic import commands, lockfile
+
+    defaults = {"toml": "~/.tool-settings", "json": "D:/Explicit", "yaml": "D:/Fallback"}
+    parses = {"toml": tomllib.loads, "json": json.loads, "yaml": yaml.safe_load}
+    inputs = {"toml": '[paths]\ncache = "keep"\n', "json": '{"paths": {"cache": "keep"}}',
+              "yaml": "paths:\n  cache: keep\n"}
+    entries = [{"filename": f"{mode}.{fmt}", "format": fmt, "merge": mode == "merge",
+                "deploy_to_key": f"{fmt}_primary", "fallback_key": f"{fmt}_fallback",
+                "default": "~/.tool-settings", "values": {"paths": {"old": "retire", "root": "keep-live"}}}
+               for fmt in parses for mode in ("merge", "whole")]
+    root, target = _config_rig(entries, paths={"json_primary": "D:/Explicit",
+                                               "json_fallback": "D:/Wrong", "yaml_fallback": "D:/Fallback"})
+    files = {(mode, fmt): commands._dest(f"{dest}/{mode}.{fmt}", tmp_path)
+             for fmt, dest in defaults.items() for mode in ("merge", "whole")}
+    for fmt, original in inputs.items():
+        path = files["merge", fmt]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(original, encoding="utf-8")
+    user_file = files["merge", "toml"].with_name("user.txt")
+    user_file.write_text("user file", encoding="utf-8")
+    _deploy_quietly(loader.load(root), tmp_path)
+    for (mode, fmt), file in files.items():
+        values = parses[fmt](file.read_text(encoding="utf-8"))["paths"]
+        assert values["root"] == "keep-live" and values["old"] == "retire"
+        if mode == "merge":
+            assert values["cache"] == "keep"
+
+    spec = yaml.safe_load(target.read_text(encoding="utf-8"))
+    for entry in spec["config_files"]:
+        if entry["merge"]:
+            del entry["values"]["paths"]["old"]
+    target.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    rig = loader.load(root)
+    assert _deploy_quietly(rig, tmp_path).count("paths.old") >= 3
+    for fmt in parses:
+        assert "old" in parses[fmt](files["merge", fmt].read_text(encoding="utf-8"))["paths"]
+    assert _deploy_quietly(rig, tmp_path, prune=True).count("pruned entry paths.old") == 3
+
+    lock = lockfile.load(tmp_path)
+    legacy = lockfile.machine_files(lock, "pm")["D:/Explicit/whole.json"]
+    del legacy["target"], legacy["lane"]
+    lockfile.save(tmp_path, lock)
+    profile = root / "machines/pm.yaml"
+    machine = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    machine["targets"] = ["codex"]
+    profile.write_text(yaml.safe_dump(machine), encoding="utf-8")
+    rig = loader.load(root)
+    assert "whole.json" in _deploy_quietly(rig, tmp_path)
+    assert all(file.is_file() for file in files.values())
+    _deploy_quietly(rig, tmp_path, prune=True)
+    for fmt, parse in parses.items():
+        assert not files["whole", fmt].exists()
+        assert parse(files["merge", fmt].read_text(encoding="utf-8")) == {"paths": {"cache": "keep"}}
+    assert user_file.read_text(encoding="utf-8") == "user file"
+    assert not loader.inbox_dir(rig, tmp_path).exists()
+
+
+def test_target_scoped_prune_leaves_another_targets_toml_keys(tmp_path):
+    import tomllib
+    from agentic import commands
+
+    root, target = _config_rig(targets=("codex", "tool-config"))
+    _deploy_quietly(loader.load(root), tmp_path)
+    spec = yaml.safe_load(target.read_text(encoding="utf-8"))
+    del spec["config_files"][0]["values"]["returns"]
+    target.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    rig = loader.load(root)
+    config = commands._dest("~/.tool/settings.toml", tmp_path)
+    _deploy_quietly(rig, tmp_path, target="codex", prune=True)
+    _deploy_quietly(rig, tmp_path, target="tool-config", lane="connections", prune=True)
+    assert "returns" in tomllib.loads(config.read_text(encoding="utf-8"))
+    _deploy_quietly(rig, tmp_path, target="tool-config", lane="content", prune=True)
+    assert "returns" not in tomllib.loads(config.read_text(encoding="utf-8"))
+
+
+def test_default_root_entries_survive_target_removal(tmp_path):
+    from agentic import commands
+
+    root, _ = _config_rig([{"filename": "whole.json", "format": "json", "merge": False,
+                            "default": "~/.tool-default", "values": {"active": True}}])
+    _deploy_quietly(loader.load(root), tmp_path)
+    profile = root / "machines/pm.yaml"
+    machine = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    machine["targets"] = ["codex"]
+    profile.write_text(yaml.safe_dump(machine), encoding="utf-8")
+    rig = loader.load(root)
+    assert "~/.tool-default/whole.json" in _deploy_quietly(rig, tmp_path)
+    assert commands._dest("~/.tool-default/whole.json", tmp_path).is_file()
+    _deploy_quietly(rig, tmp_path, prune=True)
+    assert not commands._dest("~/.tool-default/whole.json", tmp_path).exists()
+
+
+def test_yaml_merge_creates_the_file_and_prunes_a_retired_key(tmp_path):
+    from agentic import commands
+
+    root, target = _config_rig([{"filename": "settings.yaml", "format": "yaml", "default": "~/.tool",
+                                 "values": {"paths": {"root": "{{projects_root}}", "retired": True}}}])
+    _deploy_quietly(loader.load(root), tmp_path)
+    config = commands._dest("~/.tool/settings.yaml", tmp_path)
+    assert yaml.safe_load(config.read_text(encoding="utf-8")) == {
+        "paths": {"root": "D:/Projects", "retired": True}}
+    spec = yaml.safe_load(target.read_text(encoding="utf-8"))
+    del spec["config_files"][0]["values"]["paths"]["retired"]
+    target.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    _deploy_quietly(loader.load(root), tmp_path, prune=True)
+    assert yaml.safe_load(config.read_text(encoding="utf-8")) == {"paths": {"root": "D:/Projects"}}
+
+
+def test_adopt_on_a_target_config_merge_points_to_the_target(tmp_path, monkeypatch):
+    import contextlib
+    import io
+    from agentic import commands
+
+    root, _ = _config_rig()
+    output = next(out for out in planner.plan_machine(loader.load(root), "pm") if out.kind == "toml_merge")
+    monkeypatch.setattr(commands, "_find_output", lambda reg, path: ("pm", output))
+    display = io.StringIO()
+    with contextlib.redirect_stdout(display):
+        assert commands.cmd_adopt(loader.load(root), str(tmp_path / "settings.toml")) == 1
+    assert "target 'tool-config'" in display.getvalue()
+    assert "target spec or machine profile" in display.getvalue()
+
+
 def test_classify_create_for_absent_path():
     o = planner.plan_machine(reg, "example-linux")[0]
     st = classify_output(reg, "example-linux", o, {"machines": {}})
@@ -1398,14 +1565,14 @@ def _set_store(tmp, store):
     return loader.load(tmp)
 
 
-def _deploy_quietly(r, root, force=False, **kw):
+def _deploy_quietly(r, root, force=False, dry_run=False, **kw):
     import contextlib
     import io
 
     from agentic.commands import cmd_deploy
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        rc = cmd_deploy(r, "pm", dry_run=False, force=force, root=root, **kw)
+        rc = cmd_deploy(r, "pm", dry_run=dry_run, force=force, root=root, **kw)
     assert rc == 0, out.getvalue()
     return out.getvalue()
 
