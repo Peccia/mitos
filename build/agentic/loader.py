@@ -907,6 +907,10 @@ def _validate_target_blocks(tname: str, spec: dict) -> None:
     if not isinstance(trees, dict):
         raise RegistryError(f"target {tname}: trees must be a mapping")
     blocks.update({f"trees.{name}": tree for name, tree in trees.items()})
+    configs = spec.get("config_files", [])
+    if not isinstance(configs, list):
+        raise RegistryError(f"target {tname}: config_files must be a list")
+    blocks.update({f"config_files[{index}]": entry for index, entry in enumerate(configs)})
     for name, block in blocks.items():
         if not isinstance(block, dict):
             raise RegistryError(f"target {tname}: {name} must be a mapping")
@@ -931,6 +935,20 @@ def _validate_target_blocks(tname: str, spec: dict) -> None:
         subdir = skills.get("project_subdir")
         if not isinstance(subdir, str) or not subdir.strip():
             raise RegistryError(f"target {tname}: skills.project_subdir must be set for project_surface")
+    for index, entry in enumerate(configs):
+        label = f"target {tname}: config_files[{index}]"
+        filename = entry.get("filename")
+        if (not isinstance(filename, str) or not filename.strip()
+                or filename in (".", "..") or any(char in filename for char in "/\\:")):
+            raise RegistryError(f"{label}.filename must be a filename")
+        if entry.get("format") not in ("toml", "json", "yaml"):
+            raise RegistryError(f"{label}.format must be toml, json or yaml")
+        if not isinstance(entry.get("merge", True), bool):
+            raise RegistryError(f"{label}.merge must be a boolean")
+        if not isinstance(entry.get("values"), dict) or not entry["values"]:
+            raise RegistryError(f"{label}.values must be a non-empty mapping")
+        if "drift_policy" in entry and entry["drift_policy"] not in ("protect", "harvest", "generated"):
+            raise RegistryError(f"{label}.drift_policy must be protect, harvest or generated")
 
 
 def _validate(reg: Registry) -> None:
@@ -1412,19 +1430,20 @@ def _validate(reg: Registry) -> None:
                 raise RegistryError(
                     f"machine {name}: agents lists agent(s) in BOTH "
                     f"include and exclude: {sorted(both)}")
-        # a target's project_roster: needs the machine path it lands in
+        # Rosters and structured files require a destination on every enabled machine.
         for t in m.get("targets", []):
-            pr = (reg.targets.get(t) or {}).get("project_roster")
-            if pr is None:
-                continue
+            spec = reg.targets.get(t) or {}
+            required = [("config_files." + block["filename"], block)
+                        for block in spec.get("config_files", [])]
+            if "project_roster" in spec:
+                required.insert(0, ("project_roster", spec["project_roster"]))
             from .planner import _block_root
-            if not _block_root(pr, m.get("paths") or {}):
-                key = pr.get("deploy_to_key")
-                fallback = pr.get("fallback_key")
-                raise RegistryError(
-                    f"machine {name}: target {t!r} project_roster has no destination in "
-                    f"machines/{name}.yaml: deploy_to_key paths.{key}, "
-                    f"fallback_key paths.{fallback}, default {pr.get('default')!r}")
+            for label, block in required:
+                if not _block_root(block, m.get("paths") or {}):
+                    raise RegistryError(
+                        f"machine {name}: target {t!r} {label} has no destination in "
+                        f"machines/{name}.yaml: deploy_to_key paths.{block.get('deploy_to_key')}, "
+                        f"fallback_key paths.{block.get('fallback_key')}, default {block.get('default')!r}")
         # An `example: true` template is never deployed (compile skips it, deploy refuses it),
         # so an overlay agent needing a skill the template's store omits must not fail it.
         if not m.get("example"):

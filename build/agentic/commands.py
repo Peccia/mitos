@@ -17,12 +17,14 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field, replace
+from io import StringIO
 from pathlib import Path, PurePosixPath
 
 import yaml
 from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
-from . import codex, loader, lockfile, planner, render, selfdoc, sshkey
+from . import loader, lockfile, planner, render, selfdoc, sshkey, tomlmerge
 from .io import (dump_json, expand, read_server_secrets, safe_rel, sha256, write_bytes,
                  write_text, write_text_atomic, zip_bytes, zip_bytes_multiple)
 from .loader import Registry
@@ -382,7 +384,7 @@ def classify_output(reg: Registry, machine: str, o: Output, lock: dict,
         tgt = _dest(o.target_file, root)
         if o.kind == "toml_merge":
             prior = lockfile.machine_files(lock, machine).get(o.deploy_path) or {}
-            error = codex.config_conflict(tgt, o.owned_keys, set(prior.get("owned_keys") or []))
+            error = tomlmerge.config_conflict(tgt, o.owned_keys, set(prior.get("owned_keys") or []))
             if error:
                 return Status(o, "conflict", error)
         return Status(o, "merge", "exists" if tgt.exists() else "target-missing")
@@ -843,7 +845,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     entry_orphans, stale = plan.entry_orphans, plan.stale_entries
     clones, skill_warnings = plan.clones, plan.skill_warnings
     secret_warnings = plan.secret_warnings
-    hard_blocked = [s for s in blocked if s.output.kind == "toml_merge"]
+    hard_blocked = [s for s in statuses if s.state == "conflict" and s.output.kind == "toml_merge"]
     counts: dict[str, int] = {}
     for s in statuses:
         counts[s.state] = counts.get(s.state, 0) + 1
@@ -895,7 +897,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             print(f"  [clone    ] {c.dest}{onto} — {here}")
 
     if hard_blocked:
-        print("\nrefusing to deploy: fix the Codex config or use a different server alias.")
+        print("\nrefusing to deploy: resolve the TOML configuration conflicts above.")
         if not dry_run:
             return result(1)
     elif blocked and not force:
@@ -916,7 +918,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     written = 0
     captured = 0
     pruned = 0
-    codex_failed = False
+    config_failed = False
     pruned_dirs = 0
     unlinked: list[str] = []
     pruned_entries: dict[str, tuple[set, set]] = {}     # path -> (keys, prefixes) removed
@@ -979,10 +981,10 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
                 print(f"  kept {path}: yaml merge entries are removed by hand")
                 continue
             if prior_entry.get("kind") == "toml_merge":
-                error = codex.prune_config(_dest(path, root), s_["keys"])
+                error = tomlmerge.prune_config(_dest(path, root), s_["keys"])
                 if error:
                     print(f"  warn: {path}: {error} — entries left in place")
-                    codex_failed = True
+                    config_failed = True
                     continue
             elif not _prune_merge_entries(path, s_["keys"], s_["prefixes"], list_keys, root):
                 continue
@@ -1024,24 +1026,26 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
         if o.kind in MERGE_KINDS:
             if o.kind == "toml_merge":
                 entry = prior.get(o.deploy_path) or {}
-                error = codex.merge_config(_dest(o.target_file, root), o.content, o.owned_keys,
-                                           set(entry.get("owned_keys") or []))
+                error = tomlmerge.merge_config(_dest(o.target_file, root), o.content, o.owned_keys,
+                                               set(entry.get("owned_keys") or []))
                 ok = error is None
                 if ok:
                     print(f"  merged {o.owned_keys} into {o.target_file}")
                 else:
                     print(f"  warn: {o.target_file}: {error} — left untouched")
-                    codex_failed = True
+                    config_failed = True
             elif o.kind == "yaml_merge":
                 ok = _apply_yaml_merge(o, root)
             else:
-                ok = _apply_json_merge(o, root, prior.get(o.deploy_path))
+                ok = _apply_json_merge(o, root, prior.get(o.deploy_path),
+                                       strict_parents=o.lane == "content")
             merge_outputs.setdefault(o.deploy_path, []).append(o)
             if ok:
                 written += 1
                 written_paths.append(o.deploy_path)
             else:
                 merge_failed.add(o.deploy_path)
+                config_failed |= o.lane == "content"
             continue
         payload = _payload(o)
         if o.kind == "zip":
@@ -1128,7 +1132,7 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
     tail += f"; {pull_skipped} pull(s) skipped" if pull_skipped else ""
     tail += f"; {clone_failed} clone/pull(s) failed (reported)" if clone_failed else ""
     print(f"\ndeployed {written} file(s); updated {lockfile.LOCK_NAME}{tail}")
-    return result(1 if codex_failed else 0)
+    return result(1 if config_failed else 0)
 
 
 def cmd_graph_strip_retired(reg: Registry, project: str | None = None,
@@ -1496,7 +1500,8 @@ def _find_output(reg: Registry, resolved: Path):
     return None
 
 
-def _apply_json_merge(o: Output, root: Path | None = None, prior: dict | None = None) -> bool:
+def _apply_json_merge(o: Output, root: Path | None = None, prior: dict | None = None,
+                      *, strict_parents: bool = False) -> bool:
     """Splice owned key paths into a tool-owned JSON file, preserving everything else.
 
     With `owned_prefixes` set and an owned LIST value, ownership narrows further: only
@@ -1516,7 +1521,11 @@ def _apply_json_merge(o: Output, root: Path | None = None, prior: dict | None = 
     tgt = _dest(o.target_file, root)
     new_doc = json.loads(o.content)
     if not tgt.exists():
-        write_text(tgt, o.content)
+        try:
+            write_text_atomic(tgt, o.content)
+        except OSError:
+            print(f"  warn: could not create {o.target_file}")
+            return False
         print(f"  created {o.target_file} (merge target was absent)")
         return True
     try:
@@ -1535,6 +1544,9 @@ def _apply_json_merge(o: Output, root: Path | None = None, prior: dict | None = 
             new_val = new_val[k]
         node = live
         for k in keys[:-1]:
+            if strict_parents and k in node and not isinstance(node[k], dict):
+                print(f"  warn: {o.target_file}: {dotted} has a parent that is not a mapping")
+                return False
             if not isinstance(node.get(k), dict):
                 node[k] = {}                # absent, null or a scalar: replace with a mapping
             node = node[k]
@@ -1561,37 +1573,41 @@ def _apply_json_merge(o: Output, root: Path | None = None, prior: dict | None = 
 
 
 def _apply_yaml_merge(o: Output, root: Path | None = None) -> bool:
-    """Splice owned key paths into a tool-owned YAML file, preserving everything else.
-
-    `owned_keys` entries may be dotted (e.g. `terminal.cwd`) to own a single LEAF inside
-    an otherwise tool/user-owned block, without touching its siblings — a bare key (e.g.
-    `mcp_servers`) still owns the whole value, same as before. A leaf string value
-    starting with `~` is expanded against this box's home dir before writing, matching
-    how deploy destinations themselves are resolved (`_dest`) — correct because a real
-    (non-sandboxed) merge only ever runs on the machine it targets (deploy is OS-guarded).
-    """
+    """Splice owned dotted keys into YAML while preserving user comments and fields."""
     tgt = _dest(o.target_file, root)
-    if not tgt.exists():
-        print(f"  skip merge: target file not present here -> {o.target_file}")
+    try:
+        original = tgt.read_text(encoding="utf-8") if tgt.exists() else ""
+        live = _ruamel.load(original)
+        if live is None:
+            live = {}
+        if not isinstance(live, dict):
+            raise ValueError("top level is not a mapping")
+        block = _ruamel.load(o.content)
+    except (OSError, ValueError, YAMLError):
+        print(f"  warn: {o.target_file} is unreadable or invalid YAML — left untouched")
         return False
-    block = _ruamel.load(o.content) or {}
-    with tgt.open("r", encoding="utf-8") as fh:
-        live = _ruamel.load(fh) or {}
+    changed = False
     for dotted in o.owned_keys:
         keys = dotted.split(".")
         new_val = block
-        try:
-            for k in keys:
-                new_val = new_val[k]
-        except (KeyError, TypeError):
-            continue  # this leaf wasn't in the rendered block — nothing to own yet
-        if isinstance(new_val, str) and new_val.startswith("~"):
-            new_val = str(expand(new_val))
+        for k in keys:
+            new_val = new_val[k]
         node = live
         for k in keys[:-1]:
             node = node.setdefault(k, {})
-        node[keys[-1]] = new_val
-    with tgt.open("w", encoding="utf-8") as fh:
-        _ruamel.dump(live, fh)
+            if not isinstance(node, dict):
+                print(f"  warn: {o.target_file}: {dotted} has a parent that is not a mapping")
+                return False
+        if keys[-1] not in node or node[keys[-1]] != new_val:
+            node[keys[-1]] = new_val
+            changed = True
+    if changed:
+        buffer = StringIO()
+        _ruamel.dump(live, buffer)
+        try:
+            write_text_atomic(tgt, buffer.getvalue())
+        except OSError:
+            print(f"  warn: could not update {o.target_file} — left untouched")
+            return False
     print(f"  merged {o.owned_keys} into {o.target_file}")
     return True

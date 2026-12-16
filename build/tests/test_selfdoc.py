@@ -86,6 +86,10 @@ def test_custom_target_doc_examples_compile():
         assert commands.cmd_compile(loader.load(root), dist, only_target=target) == 0
         files = json.loads((dist / "doc-machine/manifest.json").read_text(encoding="utf-8"))["files"]
         assert any(item["deploy_path"] == "D:/Projects/AGENTS.md" for item in files)
+        for entry in spec.get("config_files", []):
+            output = next(item for item in files if item["deploy_path"].endswith("/" + entry["filename"]))
+            assert output["kind"] == "toml_merge"
+            assert set(output["owned_keys"]) == {"root", "returns_root"}
 
 
 def test_codex_doc_describes_project_agents_md():

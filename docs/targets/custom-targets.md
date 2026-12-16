@@ -39,7 +39,39 @@ checkouts. Each declared file can set a `drift_policy` of `protect`, `harvest`, 
 | `mcp_config` | Surgically merges a server table into a tool-owned JSON or TOML file (`format: json` or `toml`). Set `render` to the builder name. If set, `filename` is appended to the resolved directory. Otherwise the destination is the file path. |
 | `permissions` | Surgically merges permission lists from `render` into `filename`. `owned` identifies the dotted list path and `owned_prefix` identifies entries Mitos manages, with `{entry}` filled by the server alias. |
 | `mcp` | Writes a whole JSON file at `filename` using `render` (`mcp_servers_json` by default). Use this block for files Mitos owns. |
+| `config_files` | Writes one or more structured settings files from machine values. See the example below. |
 
 When two targets produce the same project file with the same contents and provenance,
 Mitos plans one copy for both targets. Different contents at the same path cause a
 compile error. A context tree page takes precedence at its own location.
+
+## Structured configuration files
+
+Each `config_files` entry declares `filename`, `format` (`toml`, `json`, or `yaml`),
+and a nonempty `values` mapping. It uses the same `deploy_to_key`, `fallback_key`, and
+`default` destination rule as a roster. String values expand machine tokens such as
+`{{projects_root}}`. A token naming another block, such as `{{project_roster}}`, refers
+to that block's resolved destination. Undefined tokens fail compilation and name the
+affected file and setting.
+
+By default, `merge: true` owns only the declared leaf paths. For example, `paths.root`
+can change while `paths.cache` and a top-level `port` are preserved. Merges default to
+`drift_policy: protect` and are excluded from the inbox. Use `merge: false` for a file
+Mitos owns in full. Whole files default to `drift_policy: generated`.
+
+```yaml
+target: indexed-tool
+project_roster:
+  deploy_to_key: roster_root
+  fallback_key: projects_root
+config_files:
+  - filename: config.toml
+    format: toml
+    default: "~/.indexed-tool"
+    values:
+      root: "{{project_roster}}"
+      returns_root: "{{returns_root}}"
+```
+
+Set `paths.projects_root` on the machine. A dedicated `paths.roster_root` overrides
+where the roster lands. The generated `root` setting follows that same location.

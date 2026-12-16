@@ -2681,6 +2681,43 @@ def test_block_destination_uses_key_then_fallback_then_default():
         assert planner._block_root(block, {}) == "~/demo"
 
 
+def test_config_files_block_formats():
+    import json
+    import tomllib
+    from copy import deepcopy
+
+    import yaml
+
+    parsers = {"toml": tomllib.loads, "json": json.loads, "yaml": yaml.safe_load}
+    rig = _roster_rig({"demo": ("Demo", "demo")})
+    spec = deepcopy(rig.targets["roster-demo"])
+    spec["config_files"] = [{"filename": f"{merge}.{fmt}", "format": fmt, "merge": merge,
+                              "default": "~/.demo", "values": {
+                                  "paths": {"root": "{{project_roster}}"},
+                                  "extra": ["{{projects_root}}", "data"]}}
+                             for fmt in parsers for merge in (False, True)]
+    rig.targets["roster-demo"] = spec
+    outputs = [out for out in planner.plan_machine(rig, "example-windows")
+               if out.deploy_path.startswith("~/.demo/")]
+    assert len(outputs) == 6
+    for out in outputs:
+        mode, fmt = out.deploy_path.rsplit("/", 1)[1].split(".")
+        merge = mode == "True"
+        assert out.kind == (f"{fmt}_merge" if merge else fmt)
+        assert out.drift_policy == ("protect" if merge else "generated")
+        assert out.lane == "content" and not out.sources
+        assert out.owned_keys == (["paths.root", "extra"] if merge else [])
+        assert parsers[fmt](out.content) == {"paths": {"root": "D:/Projects"},
+                                            "extra": ["D:/Projects", "data"]}
+    spec["config_files"][0]["values"]["paths"]["root"] = "{{missing}}"
+    with conftest_raises(loader.RegistryError, match="config file False.toml: paths.root has unresolved token {{missing}}"):
+        planner.plan_machine(rig, "example-windows")
+    spec["config_files"][0]["values"]["paths"]["root"] = "{{project_roster}}"
+    spec["config_files"][-1]["filename"] = spec["config_files"][1]["filename"]
+    with conftest_raises(loader.RegistryError, match="config path collision"):
+        planner.plan_machine(rig, "example-windows")
+
+
 def _project_agents_sharing_rig():
     from copy import deepcopy
 

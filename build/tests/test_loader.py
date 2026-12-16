@@ -36,6 +36,29 @@ def test_roster_block_needs_a_resolvable_destination():
         assert source in str(error.value)
 
 
+def test_config_files_entries_are_validated():
+    import yaml
+    from conftest import raises
+
+    _, root = _temp_registry()
+    targets = root / "registry/local/targets"
+    targets.mkdir(parents=True, exist_ok=True)
+    (root / "machines/config-demo.yaml").write_text(
+        "name: config-demo\nos: windows\ntargets: [config-demo]\n", encoding="utf-8")
+    base = {"format": "toml", "filename": "settings.toml", "values": {"root": "~/Projects"},
+            "default": "~/tool"}
+    for patch, issue in (({"format": "ini"}, ".format"), ({"values": {}}, ".values"),
+                         ({"merge": "false"}, ".merge"), ({"filename": "../bad"}, ".filename"),
+                         ({"deploy_to_key": "missing"}, "has no destination")):
+        entry = {**base, **patch}
+        if issue == "has no destination":
+            entry.pop("default")
+        (targets / "config-demo.yaml").write_text(yaml.safe_dump(
+            {"target": "config-demo", "config_files": [entry]}), encoding="utf-8")
+        with raises(loader.RegistryError, match=issue):
+            loader.load(root)
+
+
 def test_core_registry_integrity():
     """Guard against man-in-the-middle tampering and unauthorized repo cloning.
 

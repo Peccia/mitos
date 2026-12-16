@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 
+import tomlkit
 import yaml
 
 from . import codex, render
@@ -119,16 +120,21 @@ def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) 
 
     seen: dict[str, Output] = {}
     seen_merge_keys: dict[str, list[tuple[str, str]]] = {}  # path -> [(owner, dotted_key)]
-    seen_toml_paths: set[str] = set()
+    seen_merges: dict[str, Output] = {}
     _MERGE_KINDS = ("yaml_merge", "json_merge", "toml_merge")
     for o in outputs:
         p = _output_path_key(o.deploy_path, is_win)
-        if ((o.kind == "toml_merge" or p in seen_toml_paths)
-                and (p in seen or p in seen_merge_keys)):
-            raise RegistryError(f"machine {machine_name}: TOML config path collision on '{o.deploy_path}'")
+        other = seen_merges.get(p) or seen.get(p)
+        if other:
+            kinds = {o.kind, other.kind}
+            if "toml_merge" in kinds:
+                raise RegistryError(f"machine {machine_name}: TOML config path collision on '{o.deploy_path}'")
+            if len(kinds) > 1 and kinds.intersection(_MERGE_KINDS) and (
+                    kinds.issubset(_MERGE_KINDS) or "content" in (o.lane, other.lane)):
+                raise RegistryError(f"machine {machine_name}: config path collision on '{o.deploy_path}' "
+                                    f"between targets '{o.target}' and '{other.target}'")
         if o.kind in _MERGE_KINDS:
-            if o.kind == "toml_merge":
-                seen_toml_paths.add(p)
+            seen_merges[p] = o
             owner = f"{o.target}:{o.kind}"
             prior = seen_merge_keys.setdefault(p, [])
             for other_owner, other_key in prior:
@@ -977,6 +983,8 @@ def _plan_target(reg, machine_name, spec, paths, servers) -> list[Output]:
             if block := spec.get(name):
                 if root := _block_root(block, paths):
                     outputs += handler(target, block, root, servers, machine.get("os", ""))
+    for entry in spec.get("config_files", []):
+        outputs.append(_plan_config_file(reg, spec, entry, paths, machine))
     return outputs
 
 
@@ -1245,7 +1253,7 @@ def _plan_mcp_config(target, block, root, servers, os_name) -> list[Output]:
         return []
     deploy_path = f"{root.rstrip('/')}/{block['filename']}" if block.get("filename") else root
     kind = "toml_merge" if is_toml else "json_merge"
-    content = codex.mcp_toml(entries) if is_toml else _json(document)
+    content = tomlkit.dumps(document) if is_toml else _json(document)
     return [Output(target, kind, deploy_path, f"{target}/{safe_rel(deploy_path)}", content,
                    block.get("drift_policy", "protect"), sources=["connections/servers.yaml"],
                    target_file=deploy_path, owned_keys=[f"{prefix}.{entry}" for entry in entries],
@@ -1268,6 +1276,59 @@ def _plan_mcp(target, block, root, servers, os_name) -> list[Output]:
     return [Output(target, "json", deploy_path, f"{target}/{safe_rel(deploy_path)}",
                    _json(render_fn(servers, os_name=os_name)), block.get("drift_policy", "protect"),
                    sources=["connections/servers.yaml"], lane="connections")]
+
+
+def _plan_config_file(reg, spec, entry, paths, machine) -> Output:
+    target, filename = spec["target"], entry["filename"]
+    label = f"target {target}: config file {filename}"
+    root = _block_root(entry, paths)
+    if not root:
+        raise RegistryError(f"{label}: no destination")
+    merge = entry.get("merge", True)
+    deploy_path = f"{root.rstrip('/')}/{filename}"
+    config_format = entry["format"]
+    policy = entry.get("drift_policy", "protect" if merge else "generated")
+    block_folders = {name: folder for name, block in spec.items() if isinstance(block, dict)
+                     and (folder := _block_root(block, paths))}
+    unresolved = re.compile(r"\{\{([^{}]+)\}\}")
+
+    def resolve(value, key: str):
+        if isinstance(value, str):
+            value = render.expand_placeholders(reg, value, paths, machine)
+            value = unresolved.sub(lambda match: block_folders.get(match[1], match[0]), value)
+            if match := unresolved.search(value):
+                raise RegistryError(f"{label}: {key} has unresolved token {match[0]}")
+        elif isinstance(value, dict):
+            result = {}
+            for name, child in value.items():
+                if not isinstance(name, str) or not name or (merge and "." in name):
+                    raise RegistryError(f"{label}: {key or 'values'} needs non-empty string keys"
+                                        + (" without dots for merge ownership" if merge else ""))
+                result[name] = resolve(child, f"{key}.{name}" if key else name)
+            return result
+        elif isinstance(value, list):
+            return [resolve(child, f"{key}[{index}]") for index, child in enumerate(value)]
+        return value
+
+    values = resolve(entry["values"], "")
+    try:
+        content = {"toml": tomlkit.dumps, "json": _json,
+                   "yaml": lambda data: yaml.safe_dump(data, sort_keys=False)}[config_format](values)
+    except (TypeError, ValueError, yaml.YAMLError, tomlkit.exceptions.TOMLKitError) as exc:
+        raise RegistryError(f"{label}: values cannot be serialized as {config_format}") from exc
+    return Output(target, f"{config_format}_merge" if merge else config_format,
+                  deploy_path, f"{target}/{safe_rel(deploy_path)}", content, policy,
+                  owned_keys=list(_leaf_keys(values)) if merge else [],
+                  target_file=deploy_path if merge else "")
+
+
+def _leaf_keys(values: dict, prefix: str = ""):
+    for key, value in values.items():
+        dotted = prefix + key
+        if isinstance(value, dict) and value:
+            yield from _leaf_keys(value, dotted + ".")
+        else:
+            yield dotted
 
 
 def _json(data: dict) -> str:

@@ -23,6 +23,71 @@ def test_idea_revision_targeting():
     win = [o.deploy_path.replace("\\", "/") for o in planner.plan_machine(rig, "example-windows")]
     assert any("idea-revision/SKILL.md" in p for p in win)     # antigravity skill folder
 
+def _config_rig(entries=None, *, targets=("tool-config",), paths=None):
+    from agentic import commands
+
+    _, root = _mcp_rig({}, "none", targets=("codex",))
+    spec_file = root / "registry/local/targets/tool-config.yaml"
+    spec_file.parent.mkdir(parents=True, exist_ok=True)
+    default_entries = [{"filename": "settings.toml", "format": "toml", "default": "~/.tool",
+                        "values": {"root": "{{project_roster}}", "returns": "{{returns_root}}"}}]
+    spec = {"target": "tool-config",
+            "project_roster": {"deploy_to_key": "roster_root", "fallback_key": "projects_root"},
+            "config_files": default_entries if entries is None else entries}
+    spec_file.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    (root / "machines/pm.yaml").write_text(yaml.safe_dump(
+        {"name": "pm", "os": commands._local_os(), "targets": list(targets),
+         "paths": {"projects_root": "D:/Projects", **(paths or {})}}), encoding="utf-8")
+    return root, spec_file
+
+
+def test_config_file_merge_keeps_user_keys_and_writes_no_inbox_candidate(tmp_path):
+    import tomllib
+    from agentic import commands
+
+    root, _ = _config_rig()
+    config = commands._dest("~/.tool/settings.toml", tmp_path)
+    config.parent.mkdir(parents=True)
+    config.write_text("# user settings\nport = 8765\n", encoding="utf-8")
+    assert commands.cmd_deploy(loader.load(root), "pm", False, False, root=tmp_path) == 0
+    assert tomllib.loads(config.read_text(encoding="utf-8")) == {
+        "port": 8765, "root": "D:/Projects", "returns": "D:/Projects/.mitos-returns"}
+    assert "# user settings" in config.read_text(encoding="utf-8")
+    assert not loader.inbox_dir(loader.load(root), tmp_path).exists()
+
+
+def test_projects_root_fallback_compiles_and_plans_roster_and_config(tmp_path):
+    import contextlib
+    import io
+
+    from agentic import commands
+
+    root, _ = _config_rig()
+    compiled = tmp_path / "compiled"
+    deployment = tmp_path / "deployment"
+    rig = loader.load(root)
+    assert commands.cmd_compile(rig, compiled, only_target="tool-config") == 0
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        assert commands.cmd_deploy(rig, "pm", True, False, root=deployment) == 0
+    assert "D:/Projects/AGENTS.md" in output.getvalue()
+    assert "~/.tool/settings.toml" in output.getvalue()
+    assert not deployment.exists()
+
+
+def test_toml_merge_refuses_a_key_set_outside_mitos(tmp_path):
+    from agentic import commands
+
+    root, _ = _config_rig()
+    config = commands._dest("~/.tool/settings.toml", tmp_path)
+    config.parent.mkdir(parents=True)
+    original = b'root = "keep this"\n'
+    config.write_bytes(original)
+    assert commands.cmd_deploy(loader.load(root), "pm", False, True, root=tmp_path) != 0
+    assert config.read_bytes() == original
+    assert not loader.inbox_dir(loader.load(root), tmp_path).exists()
+
+
 def test_classify_create_for_absent_path():
     o = planner.plan_machine(reg, "example-linux")[0]
     st = classify_output(reg, "example-linux", o, {"machines": {}})
