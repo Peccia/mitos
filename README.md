@@ -249,8 +249,8 @@ materializes.
 | `targets:` | What deploys |
 |---|---|
 | `claude-code` | Per-project `CLAUDE.md` + `AGENTS.md`, skills in `.claude/skills/`, and the machine's MCP servers in `~/.claude.json`. |
-| `codex` | Global and project skills, custom agents, and the machine's MCP servers in `~/.codex/config.toml`. See the [Codex target guide](docs/targets/codex.md). |
-| `antigravity` | MCP wiring and global or project-scoped skills. Covers Antigravity IDE and CLI. Antigravity reads the `AGENTS.md` that `claude-code` or `context-tree` deploys; this target writes none. |
+| `codex` | Per-project `AGENTS.md`, global and project skills, custom agents, and MCP servers in `~/.codex/config.toml`. See the [Codex target guide](docs/targets/codex.md). |
+| `antigravity` | MCP wiring and global or project-scoped skills for Antigravity IDE and CLI. Pair it with a target that declares `project_agents` to deploy `AGENTS.md` into each bound checkout. |
 | `claude-app` | Skill `.zip`s staged for upload to your claude.ai account, plus an `npx mcp-remote` bridge for each MCP server on Claude Desktop. |
 | `context-tree` | A project tree: `Projects/AGENTS.md` (the roster) plus one folder per project with its documents and repos, readable by any harness. |
 
@@ -324,14 +324,14 @@ The shipped `mitos` project (`registry/projects/mitos.yaml`) is Mitos itself and
 | **Skill resources** | A skill's supporting files — `registry/local/skills/<name>/examples/` (expected-output samples) and `.../scripts/` (executables Claude can run) — auto-discovered, deployed alongside `SKILL.md`, and bundled into claude.ai zips. Each file adopts/harvests back to its own path, never `SKILL.md`. |
 | **registry/local/** | Your gitignored overlay — the place for your own identity, context, skills, agents, prompts, projects, graph, machines, and server definitions, loaded on top of the public core. Field-by-field reference: [`registry/README.md`](registry/README.md). |
 | **connections/** | Core ships no server, only the example (`connections/servers.example.yaml`) that shows every setting; your own server definitions live in `registry/local/connections/servers.yaml`. Wiring, not content — it deploys on its own `--lane connections`. |
-| **target** | An adapter: how one tool consumes the registry — what to emit and where. Core ships adapters under `targets/`, and your own live at `registry/local/targets/<name>.yaml`. |
+| **target** | A declaration of the files a tool receives and where they deploy. Core declarations live under `targets/`. Add your own under `registry/local/targets/<name>.yaml`. [Custom targets](docs/targets/custom-targets.md). |
 | **machine** | A host profile: which targets land there, and the path keys telling each target where to write. `machines/` holds the shipped `example-*` templates; yours live at `registry/local/machines/<name>.yaml`. One machine can carry any mix of the coding harnesses. |
 | **drift policy** | Per-file rule for edits to deployed copies: `protect` (deploy blocks to prevent overwriting), `harvest` (captured into `inbox/` as a review proposal), or `generated` (regenerated each deploy from the graph). Full mechanics: [managing-state.md](docs/managing-state.md). |
 | **registry/local/inbox/** *(written `inbox/` in these docs)* | The human review queue. Proposals from self-improving tools land here as candidates; **only you** approve and merge them via the operator console. |
 | **Project tree** | The `context-tree` target's output, mounted at a machine's `context_root` or inside one project by its `context_tree:` — the roster `Projects/AGENTS.md` and one `Projects/<Name>/` node per project. Prose is `drift_policy: protect`, so edits you make in place reconcile back via `adopt`; the generated parts (roster, repo list, document index, `AGENTS_DETAILS.md`) are rebuilt from the project's knowledge graph on every deploy. |
 | **context_tree** | *(project mount, project-wide)* An optional field on a project manifest — `context_tree: <subdir>` — that mounts the project tree (`Projects/AGENTS.md`, the project roster, and one `<Name>/AGENTS.md` per project) at `<local_path>/<subdir>/Projects/` inside that one project's checkout. It lets a coding harness like Antigravity work against a single project with an editable context tree rather than a flat `AGENTS.md`. |
 | **context_root** | *(machine-wide)* A path key in your machine profile (`registry/local/machines/<name>.yaml`) where the `context-tree` target deploys the project tree at `<context_root>/Projects/` — the roster `AGENTS.md` plus one `<Name>/AGENTS.md` and `AGENTS_DETAILS.md` per project — and where project repos are cloned beside each node. |
-| **project checkouts** | Deployed files at each project's `local_path` directory. Every project folder on a **Claude Code** machine gets an `AGENTS.md` and a `CLAUDE.md` whose only line, `@AGENTS.md`, points to it. The `AGENTS.md` opens with the coding persona, then the project's `context.builder` prose, then the generated `## Navigation` roster and the document map from the knowledge graph (an empty map when it has none). The Mitos checkout itself holds its own tracked `AGENTS.md`, so it gets the pointer alone, and where the `context-tree` target already writes a folder's `AGENTS.md` it adds the pointer only. |
+| **project checkouts** | Targets that declare `project_agents`, including Codex and Claude Code, write `AGENTS.md` at each project's `local_path`. A full page contains coding identity, `context.builder` prose, generated Navigation, and the document map. The Mitos checkout keeps its tracked page and folders served by the context tree use their existing tree page. Claude Code adds the `CLAUDE.md` pointer. |
 
 **Harness roles.** Every target feeds one kind of agent, declared as `role:` in its spec: `assistant`
 for a personal-assistant harness (the context tree, claude.ai) and `coding` for a coding harness (Claude
@@ -399,8 +399,9 @@ the thing most worth understanding up front:
 Claude Code, Codex, and Antigravity offer both personal and project skill directories. The
 skill's `scope` selects the directory. The `claude-app` target uses account-wide skill staging.
 
-`scope: project` skills reach a project's checkout via that project manifest's `skills:` list —
-the skill must also list `claude-code`, `codex`, or `antigravity` in its own `targets:`.
+`scope: project` skills reach a project's checkout through the manifest's `skills:` list.
+The skill must list a compatible target with `project_surface: true`, such as `claude-code`,
+`codex`, `antigravity`, or a [custom target](docs/targets/custom-targets.md).
 Codex and Antigravity share the project `.agents/skills` directory. [Authoring capabilities](docs/authoring-capabilities.md#skill-scope-global-vs-project).
 
 **claude.ai is a menu, not a deploy target.** `deploy` stages one zip per compatible skill and a
@@ -417,6 +418,8 @@ it for you. Full field details: the `skills` row in the
 ## Personal context tree
 
 A personal context tree (`targets/context-tree.yaml`) compiles your identity, project rosters, and knowledge graph into a unified directory tree on your machine (specified by `paths.context_root`).
+
+Use [custom targets](docs/targets/custom-targets.md) to share selected context in other layouts.
 
 - **Unified navigation:** Harnesses like Claude Code or Antigravity can read a single roster `AGENTS.md` (`Projects/AGENTS.md`) that maps all active projects.
 - **Project nodes:** Each project gets a clean, generated `Projects/<Name>/AGENTS.md` containing its knowledge graph documents and repo roster.
@@ -528,6 +531,7 @@ reference:
 Explore our comprehensive guides to mastering Mitos:
 - 🧵 **[Documentation Map](docs/README.md)** — The central hub for all deep-dive guides.
 - 🔄 **[Managing State & Drift](docs/managing-state.md)** — Understanding deploy, adopt, harvest, and conflict resolution.
+- **[Custom targets](docs/targets/custom-targets.md)** — Declare the files to deploy for your tools and choose their destinations.
 - 💻 **[Operator Console](docs/operator-console.md)** — How to use the local `review` web UI to manage your registry.
 - 🧩 **[Console Components](docs/console-components.md)** — The shared components, design tokens and type roles behind the console's UI.
 - 🛠️ **[Target Setup Guides](docs/README.md)** — Detailed configuration for Claude Code, Codex, Claude Desktop, and Antigravity.

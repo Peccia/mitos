@@ -67,7 +67,7 @@ def test_codex_only_content_and_review():
     reg = loader.load(root)
     outputs = planner.plan_machine(reg, "pm")
     assert sorted(o.deploy_path.rsplit("/", 1)[1] for o in outputs) == [
-        "SKILL.md", "SKILL.md", "example.md", "example.sh", "release-reviewer.toml"]
+        "AGENTS.md", "SKILL.md", "SKILL.md", "example.md", "example.sh", "release-reviewer.toml"]
     assert any(o.deploy_path.endswith("/home/.agents/skills/global-notes/SKILL.md") for o in outputs)
     assert any(o.deploy_path.endswith("/example-project/.agents/skills/project-notes/SKILL.md")
                for o in outputs)
@@ -78,6 +78,7 @@ def test_codex_only_content_and_review():
         "developer_instructions": '## Goal\n\nCheck the changelog\n\nRead `C:\\Notes` and say "ready".',
     }
     assert commands.cmd_deploy(reg, "pm", False, False, target="codex") == 0
+    assert (checkout / "AGENTS.md").is_file()
     deployed = checkout / ".agents/skills/project-notes/SKILL.md"
     assert "targets:" not in deployed.read_text(encoding="utf-8")
     assert (deployed.parent / "references/example.md").read_text(encoding="utf-8") == "A supporting example.\n"
@@ -193,6 +194,7 @@ def test_codex_default_paths_and_unsupported_transport_gate():
     reg = loader.load(root)
     assert {o.deploy_path for o in planner.plan_machine(reg, "pm")} == {
         "~/.codex/agents/test-agent.toml", "~/.agents/skills/global-notes/SKILL.md",
+        (root / "home/Projects/example-project/AGENTS.md").as_posix(),
     }
     permissions = review.permissions_index(reg)
     reach = next(r for r in permissions["skill_reach"] if r["target"] == "codex" and r["skill"] == "legacy-notes")

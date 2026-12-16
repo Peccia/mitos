@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Codex deploys a protected `AGENTS.md` to each bound project and shares identical files with Claude Code. To reconcile a locally edited checkout page, preview deployment and use `./mitos adopt <path>` or `./mitos deploy --machine <name> --force` as appropriate.
+
+### Changed
+- Shipped and custom targets use the same declarative deployment blocks. Project-scoped skills follow each machine's curation and connection requirements.
+
 ## [0.5.1] - 2026-12-09
 
 ### Changed

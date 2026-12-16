@@ -88,6 +88,14 @@ def test_custom_target_doc_examples_compile():
         assert any(item["deploy_path"] == "D:/Projects/AGENTS.md" for item in files)
 
 
+def test_codex_doc_describes_project_agents_md():
+    guide = (REPO_ROOT / "docs/targets/codex.md").read_text(encoding="utf-8")
+    assert "## Project context (AGENTS.md)" in guide
+    assert "writes a protected `AGENTS.md` in each project's `local_path`" in guide
+    for path in ("README.md", "docs/README.md"):
+        assert "targets/custom-targets.md" in (REPO_ROOT / path).read_text(encoding="utf-8")
+
+
 def test_readme_project_manifest_example_compiles():
     """FR-15: a reader who follows only the README's Project manifest subsection writes a
     manifest that binds its context under `builder`, lists its folders by machine, holds no

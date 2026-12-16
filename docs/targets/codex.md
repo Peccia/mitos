@@ -1,8 +1,6 @@
 # Codex target
 
-The `codex` target deploys skills, custom agents, and MCP servers for local Codex clients.
-Codex reads any `AGENTS.md` already in the checkout through its usual instruction discovery.
-This target controls skills, custom agents, and MCP configuration.
+The `codex` target deploys project context, skills, custom agents, and MCP servers for local Codex clients.
 
 ## Set up a machine
 
@@ -25,6 +23,14 @@ the target from the Mitos checkout:
 
 Add `--root <sandbox-dir>` to rehearse a deploy into an isolated directory. The Operator
 Console also includes Codex when you preview or deploy an enabled machine.
+
+## Project context (AGENTS.md)
+
+The target writes a protected `AGENTS.md` in each project's `local_path` on this machine.
+It contains the coding persona, the project's builder prose, its generated Navigation,
+and its document map. Codex and Claude Code share one copy when both targets are enabled.
+The Mitos checkout uses its tracked `AGENTS.md`, and each folder served by the context tree
+uses that tree's page. Claude Code's `context_file` block supplies the optional `CLAUDE.md` pointer.
 
 ## Skills
 

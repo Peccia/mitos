@@ -2,6 +2,11 @@ target: codex
 role: coding
 project_surface: true
 
+project_agents:
+  filename: AGENTS.md
+  drift_policy: protect
+  sources: [identity/who-i-am.md, identity/who-i-am-coding.md, identity/security.md, identity/comms-style.md, identity/operating-rules.md]
+
 skills:
   include_target: codex
   mode: copy

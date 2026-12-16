@@ -2709,6 +2709,52 @@ def test_differing_project_files_from_two_targets_are_refused():
         planner.plan_machine(rig, "example-windows")
 
 
+def test_codex_only_machine_writes_project_agents_md():
+    from agentic.loader import Skill
+
+    rig, root = _mcp_rig({}, "none", targets=("codex",))
+    rig.projects["mitos"].setdefault("local_path", {})["pm"] = root.as_posix()
+    rig.projects["example-project"]["skills"] = ["project-notes"]
+    rig.skills["project-notes"] = Skill(
+        name="project-notes", rel="skills/project-notes/SKILL.md", body="Project notes",
+        frontmatter={"name": "project-notes", "scope": "project", "targets": ["codex"]})
+    paths = [out.deploy_path for out in planner.plan_machine(rig, "pm")]
+    checkout = (root / "home/Projects/example-project").as_posix()
+    assert paths.count(f"{checkout}/AGENTS.md") == 1
+    assert f"{checkout}/.agents/skills/project-notes/SKILL.md" in paths
+    assert f"{root.as_posix()}/AGENTS.md" not in paths
+    assert not any(path.endswith("/CLAUDE.md") for path in paths)
+
+
+def test_overlay_target_with_project_surface_gets_project_agents_and_skills():
+    from copy import deepcopy
+
+    from agentic.loader import Skill
+
+    rig, root = _mcp_rig({}, "none", targets=("codex",))
+    spec = deepcopy(rig.targets["codex"])
+    spec["target"] = spec["skills"]["include_target"] = "other-coder"
+    rig.targets["other-coder"] = spec
+    rig.machines["pm"]["targets"] = ["other-coder"]
+    rig.projects["example-project"]["skills"] = ["project-notes"]
+    rig.skills["project-notes"] = Skill(
+        name="project-notes", rel="skills/project-notes/SKILL.md", body="Project notes",
+        frontmatter={"name": "project-notes", "scope": "project", "targets": ["other-coder"]})
+    paths = [out.deploy_path for out in planner.plan_machine(rig, "pm")]
+    checkout = (root / "home/Projects/example-project").as_posix()
+    assert paths.count(f"{checkout}/AGENTS.md") == 1
+    assert f"{checkout}/.agents/skills/project-notes/SKILL.md" in paths
+    assert not any(path.endswith("/mitos/AGENTS.md") for path in paths)
+
+
+def test_project_agents_md_is_planned_once_and_shared():
+    rig, _ = _mcp_rig({}, "none", targets=("codex", "claude-code"))
+    outputs = [out for out in planner.plan_machine(rig, "pm") if out.deploy_path.endswith("/AGENTS.md")]
+    assert outputs
+    assert len(outputs) == len({out.deploy_path for out in outputs})
+    assert all(out.target == "claude-code" and out.shared_targets == ("codex",) for out in outputs)
+
+
 def test_bound_project_skill_follows_curation_and_connection_gates_on_every_target():
     from copy import deepcopy
 
