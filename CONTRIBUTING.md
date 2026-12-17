@@ -59,8 +59,8 @@ test runner has no verb, so run it with the interpreter path as shown below.
    build\.venv\Scripts\python.exe build/tests/test_compiler.py
    ```
 
-   Prefer pytest? Install the dev extra (`build/.venv/bin/python -m pip install pytest`) and run
-   `pytest build/tests/` — both run the same suite.
+   To use pytest, run `python -m pip install pytest` and `python -m pytest build/tests/` with
+   the virtualenv interpreter shown above.
 
 4. Initialize your personal overlay: `./mitos init`.
 

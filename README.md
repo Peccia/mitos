@@ -141,10 +141,13 @@ build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt
 
 > [!TIP]
 > **Staying up to date.** When you run `./mitos init` or `./mitos sync`, Mitos checks whether
-> your compiler (`build/`) is behind the official repo and prints a notice if so. Update with
-> `git pull origin main`. Your private overlay (`registry/local/`) is gitignored, so pulling never
-> touches your own data. To silence the check for `./mitos sync` on a machine, set
-> `compiler_sync: false` in that machine profile's `sync:` block.
+> your compiler (`build/`) is behind the official repo and prints a notice if so. On `main`,
+> update with `git pull --ff-only origin main`. If `build/requirements.txt` changed, refresh the
+> virtualenv with `build/.venv/bin/python -m pip install -r build/requirements.txt` on Linux/macOS
+> or `build/.venv/Scripts/python.exe -m pip install -r build/requirements.txt` on Windows.
+> Run the updated code from the checkout using `./mitos`. Your private overlay lives in the
+> gitignored `registry/local/` directory. To silence the check for `./mitos sync` on a machine,
+> set `compiler_sync: false` in that machine profile's `sync:` block.
 
 For indexing documents and setting up external document stores (any MCP server), see the **[Knowledge Graph & Connectors Guide](docs/connectors/README.md)**.
 
