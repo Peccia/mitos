@@ -52,15 +52,14 @@ def main(argv: list[str] | None = None) -> int:
                                "lockfile and inbox land in DIR too)")
     p_deploy.add_argument("--lane", choices=["content", "connections", "all"],
                           default="all",
-                          help="content = registry prose; connections = MCP wiring + "
+                          help="content = registry prose and target settings; connections = MCP wiring + "
                                "env (rotate a secret without touching content)")
     p_deploy.add_argument("--prune", action="store_true",
                           help="delete files this compiler previously deployed that "
                                "are no longer planned (deselected skills, retired "
                                "projects) and the empty folders they leave; drifted "
-                               "ones are captured to inbox/ first. MCP entries in a "
-                               "tool's own config file (a server removed from a "
-                               "machine's connections) are removed key by key: the "
+                               "ones are captured to inbox/ first. Retired owned keys in "
+                               "merged TOML, JSON and YAML configs are removed individually: the "
                                "file itself is never deleted or captured")
     p_deploy.add_argument("--target",
                           help="deploy only this adapter's outputs (e.g. claude-app); "

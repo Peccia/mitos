@@ -2,21 +2,33 @@ target: codex
 role: coding
 project_surface: true
 
+project_agents:
+  filename: AGENTS.md
+  drift_policy: protect
+  sources: [identity/who-i-am.md, identity/who-i-am-coding.md, identity/security.md, identity/comms-style.md, identity/operating-rules.md]
+
 skills:
   include_target: codex
   mode: copy
   deploy_to_key: codex_skills
   default: "~/.agents/skills"
   subdir: "{name}"
+  project_subdir: ".agents/skills/{name}"
+  frontmatter: minimal
   drift_policy: harvest
 
 agents:
+  deploy_to_key: codex_home
+  default: "~/.codex"
   subdir: agents
+  format: toml
   supports_skills: false
   drift_policy: protect
 
 mcp_config:
+  deploy_to_key: codex_home
+  default: "~/.codex"
   filename: config.toml
+  format: toml
+  render: codex_mcp_config
   drift_policy: protect
-
-default_home: "~/.codex"

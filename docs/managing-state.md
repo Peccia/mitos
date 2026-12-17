@@ -81,8 +81,8 @@ Each line of a `deploy`/`diff` plan is `[state]  <path> — <detail>  <flag>`. T
 | `drift` | File was edited in place; registry unchanged. | Depends on **policy** (below): capture+overwrite, or block. |
 | `conflict` | Either edited-in-place **and** registry-changed, **or** an untracked existing file that differs. | Depends on **policy**: capture+overwrite, or block. |
 | `resolved` | Live already matches the registry but the lock was stale (e.g. right after `adopt`). | Re-locks; **never** needs `--force`. |
-| `merge` | A tool-owned config file (Claude Code's `~/.claude.json`, Claude Desktop's `claude_desktop_config.json`, Antigravity's `mcp_config.json` and `config.json`). | Splices only Mitos-owned keys in; never a whole-file overwrite. |
-| `orphan` | Previously deployed by Mitos, no longer in the plan (a deselected skill, a retired project) — or, for a tool-owned config, an *entry* Mitos wrote into it that the plan no longer owns (a server removed from a machine's connections), listed as `<file> → <key>`. | Kept until you `--prune`; a whole file is deleted, a config entry is removed key by key and the file itself never is. |
+| `merge` | A TOML, JSON, or YAML config owned in part by Mitos. | Splices only the owned keys into the live file. |
+| `orphan` | A file or owned config entry missing from the current plan. Retired entries appear as `<file> → <key>`. | `--prune` deletes retired whole files and removes retired config keys from merged files. |
 | `clone` | A project repo to check out beside its project node. | Clones if absent; fast-forwards an existing clean checkout on its manifest branch; never resets, stashes, re-checks-out, or deletes one (a dirty/detached/diverged checkout is skipped and reported). |
 
 The two flags you'll see on `drift`/`conflict` lines:
@@ -120,9 +120,8 @@ when its deployed copy drifts:
 
 **Capture exemptions:** `env` files (the intake queue must never hold secrets — their canonical
 source is your `.local/` overlay), staged `.zip` skills (binary build artifacts), `generated` files
-(no partial to route to), and anything in a harness's MCP config (a file Mitos merges into, or
-wrote from `connections/`) are never snapshotted to `inbox/` — not on a normal deploy and not on
-`--prune`.
+(no partial to route to), MCP config from `connections/`, and every merged TOML, JSON, or YAML
+file are excluded from inbox capture during deploy and prune.
 
 **Skill supporting files.** A skill's `examples/`, `scripts/`, `references/`, `templates/` and
 `resources/` files deploy alongside
@@ -155,7 +154,7 @@ Line by line:
 
 - **`.claude.json`, `mcp_config.json`, `config.json` — merge.** Tool-owned; Mitos will splice only
   its own MCP entries in (`mcpServers.<entry>`, and the `mcp(<entry>/…)` tool grants) and leave the
-  rest of each config, and any server you added by hand, alone. (A merge never blocks.)
+  rest of each config, and any server you added under another key, alone.
 - **`example-skill/SKILL.md` — unchanged (untracked).** Those files already match what Mitos would
   deploy, so there's nothing to do; they'll just be recorded in the lock.
 - **`changelog/SKILL.md` — conflict, will capture+overwrite.** Differs, but its policy is `harvest`,
@@ -204,27 +203,25 @@ folder, and prints `pruned dir <path>/`. A folder that still holds files Mitos d
 example a repo checkout) is kept and reported as `kept dir <path>/ (holds files Mitos did not deploy)`;
 a folder holding anything else is never removed. Deletion is never a silent side effect.
 
-**7. Third-party configs (`merge`).** Claude Code's `~/.claude.json`, Claude Desktop's
-`claude_desktop_config.json` and Antigravity's `mcp_config.json` and `config.json` are never
-overwritten — Mitos owns only specific keys and splices them in, preserving everything else you have
-in those files. Ownership is a dotted path: for MCP wiring one `mcpServers.<entry>` per wired server
-(so a server you added by hand survives), and inside Antigravity's allow list only the `mcp(<entry>/…)`
-grants. An entry already sitting under a name Mitos wires is replaced — the registry wins.
-Several merge blocks may target the same file; compile refuses if their
-owned keys ever overlap. The merge is built in memory, skipped when it changes nothing, and written
-through a temp file and `os.replace`, never in place; a file that is not valid JSON is reported and
-left untouched (`warn: … is not valid JSON`), and the deploy carries on.
+**7. Configs shared with another tool (`merge`).** MCP wiring owns `mcpServers.<entry>` in
+JSON or `mcp_servers.<entry>` in Codex TOML. A custom `config_files` merge owns the dotted
+leaf paths in its `values` mapping. Antigravity owns only its `mcp(<entry>/…)` grants in
+the allow list. Mitos preserves settings outside these paths. A TOML merge refuses an
+existing unowned key at the same path and reports unreadable files without printing their contents.
+Mitos builds the merge in memory and writes it atomically when it changes. Edit MCP settings
+in `connections/servers.yaml` and structured target settings in the target spec or the
+machine profile. See [custom targets](targets/custom-targets.md#structured-configuration-files).
 
 **8. Merge entries are tracked by key, so a removed one is reported.** Every merge path gets a
-lock record of the entries it owns — `{kind, drift_policy, owned_keys, owned_prefixes, sources}`, no
-content and no hash. When a server leaves a machine's `document_store:`, its entries in
-`~/.claude.json`, Claude Desktop's config and Antigravity's `mcp_config.json`, and its
-`mcp(<entry>/…)` grants in Antigravity's `config.json`, stop being planned: the deploy lists each as
+lock record of the entries it owns. The record carries `kind`, `drift_policy`, `owned_keys`,
+`owned_prefixes`, `sources`, `target`, `lane`, and `shared_targets` for consumers of a shared output.
+When a server leaves `document_store` or a setting leaves a `config_files` block, the deploy lists it as
 `[orphan   ] <file> → <key>` (a grant prefix as `<prefix>*`) and **leaves it in place**, in the
 file and in the lock. `./mitos deploy --prune` then deletes exactly those dict keys and only the list
 elements with a stale prefix — never the file, never the allow list itself, and nothing is captured
 to `inbox/`. A server whose secret is missing is left unwired but its earlier entries are neither
-orphans nor dropped from the record.
+orphans nor dropped from the record. Retired files remain tracked in configured and default
+target roots and in registered project directories while those roots are known to the machine.
 
 A lock written by a release before entry tracking holds a whole-file entry (no keys) for a path
 such as `mcp_config.json`. While the path is still planned it is replaced by a key record on the next
@@ -270,10 +267,11 @@ record of it existed; the entry is replaced by the registry's definition.
   steps aside automatically as soon as you add your own projects under `registry/local/projects/`
   — so a configured fleet's roster and context tree never list the sample. Same spirit as the
   machine guard, but keyed off "you have overlay projects" rather than a per-deploy refusal.
-- **Lanes.** `--lane content` touches only prose; `--lane connections` touches only MCP wiring +
-  env files; default `all` does both. Orphans are always computed against the **full** plan, so a
-  lane/target-filtered deploy never falsely reports or deletes the other lane's files.
-- **`--target T`.** Restrict a deploy/diff to one adapter's outputs.
+- **Lanes.** `--lane content` covers registry prose and target settings. `--lane connections`
+  covers MCP wiring and env files. The default `all` covers both.
+- **`--target T`.** Restrict deploy or diff to the given target and its shared outputs.
+  Prune first computes orphans from the full machine plan, then applies the lane and target
+  filters to the lock record. Older records without scope fields retain their previous behavior.
 
 ## State across machines
 

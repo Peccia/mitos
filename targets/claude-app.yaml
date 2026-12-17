@@ -50,13 +50,13 @@ skills:
   include_target: claude-app        # ship skills whose `targets:` contains "claude-app"
   mode: zip                         # one deterministic <name>.zip per skill
   deploy_to_key: claude_skills_staging  # resolved per machine
-  frontmatter: claude-app           # Agent Skills standard: name + description
+  frontmatter: minimal              # Agent Skills standard: name + description
   drift_policy: protect
   # No include:/exclude: here, and none on a machine profile either — claude-app is a
   # manual (mode: zip) target: every compatible skill is staged and you choose at upload
   # time. `requires_server:` still gates what stages.
 
 mcp_config:
-  filename: claude_desktop_config.json
   deploy_to_key: claude_desktop_config
+  render: claude_desktop_mcp_config
   drift_policy: protect

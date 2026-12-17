@@ -61,7 +61,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |
 | `prompts/<name>.md` | Reusable prompts with `name`, `description`, `version` and `category` and no targets: used from the console's Prompt Library, never deployed | prompt name |
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
-| `targets/<name>.yaml` | Your own target adapters (planned by the generic planner) | — (add-only: reusing a core target's name is refused) |
+| `targets/<name>.yaml` | Your own [declarative targets](../docs/targets/custom-targets.md) | — (add-only: reusing a core target's name is refused) |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
 | `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
@@ -129,9 +129,9 @@ deploying machine's `paths:` in `machines/<name>.yaml`; `{{connection}}` and
   explain the skill mechanism with a real path (a skill is an instruction file to read,
   not a callable tool — models otherwise look for a tool named after the skill and
   declare it unavailable).
-- `{{returns_root}}` — where a coding harness writes what it produced, for the return
-  lane: `<context_root>/.local-memory/returns` on a machine with `context_root` (where a
-  planning harness installed there reads it), else `<projects_root>/.mitos-returns`.
+- `{{returns_root}}` — where a coding harness writes its return records. Mitos uses
+  `paths.returns_root` first, then `<context_root>/.local-memory/returns`, then
+  `<projects_root>/.mitos-returns`.
 - `{{returns_container}}` — the store folder return records are published into: the
   `returns_container` of the machine's document store in `connections/servers.yaml`.
 - `{{connection}}` — the machine's wired document store, named as the stable section label
@@ -188,7 +188,7 @@ context:                      # `builder` is the only label → a registry-relat
 | `document_store` | no | Binds the project to the MCP server that backs knowledge-graph init (`./mitos connect`). Must name a server in `connections/servers.yaml`, the literal `none`, or a **list** of server names (one connection section and one `connect` candidate per store). An unknown name is refused. |
 | `local_path` | no | Map of **machine name → checkout directory**. Each key must be a machine the loader knows. A *relative* value resolves under that machine's `projects_root`; a value starting `~`, `/`, or a drive letter (`D:/…`) is taken as-is. This is how one manifest stays correct on a C:\ box and a D:\ box at once. |
 | `exclude_folders` | no | List of folder **names or IDs** to skip during `./mitos connect` staging. Merged with any `exclude_folders` defined on the server in `connections/servers.yaml` (server entries first, then project entries, deduped). |
-| `skills` | no | Skills bound to this project's checkout (deployed to `<checkout>/.claude/skills/` or `.agents/skills/`). Each must exist and list `claude-code`, `codex`, or `antigravity` in its own `targets:`. |
+| `skills` | no | Skills bound to this project's checkout. Each must exist and list a compatible target with `project_surface: true`. Targets choose the directory with `skills.project_subdir`. |
 | `prompts` | retired | A manifest's `prompts:` list is retired: prompts never deploy. `compile` reports the list and ignores it (a list naming an unknown prompt compiles too); delete it. |
 | `context` | no | Map with the single label `builder` → a partial path (under `registry/…`). Any other label aborts compile, naming the project and the label. The path is the logical `registry/context/projects/<slug>.md`, even for a file in your overlay (`registry/local/context/projects/<slug>.md`), and must resolve to a real partial; a dangling reference aborts compile. The partial must be readable by the `context-tree` audience: its `audience:` lists `context-tree`, or it has none. This prose is what agents read for the project. |
 | `context_tree` | no | One subdirectory name. Mounts the whole project tree at `<local_path>/<subdir>/Projects/` inside this project's checkout, on machines without a `context_root`. Must not collide with a repo checkout basename. |
@@ -241,10 +241,13 @@ sync:                                   # optional — consumed only by `mitos s
 
 **Common `paths` keys** (only the ones a machine's `targets` need have to be present):
 
+Target blocks can declare a `fallback_key` such as `projects_root` and a literal `default`.
+Mitos uses them in that order when the primary machine path is unset. See [custom targets](../docs/targets/custom-targets.md).
+
 | Path key | Used by | Points at |
 |---|---|---|
 | `projects_root` | all | Base directory that relative project `local_path` entries resolve under. |
-| `context_root` | context-tree | Root of the Context tree (`Projects/AGENTS.md` roster + `Projects/<Name>/` project nodes). Applies to machines with `context-tree` in `targets`. Claude Code can deploy project instructions directly to each project's `local_path`. |
+| `context_root` | context-tree | Root of the context tree (`Projects/AGENTS.md` and `Projects/<Name>/` nodes). A target with `project_agents`, including Codex or Claude Code, can deploy instructions directly to each project's `local_path`. |
 | `antigravity_config` | antigravity | Antigravity config dir (`mcp_config.json` + `config.json`). |
 | `antigravity_skills` | antigravity | Antigravity's **global** skills dir (`~/.gemini/config/skills/`, per the official Antigravity 2.0 docs). Skills deploy as Agent Skills standard folders (`<name>/SKILL.md` + supporting files). `scope: global` (default) skills targeting `antigravity` deploy here; `scope: project` skills deploy to `<project>/.agents/skills/` (Antigravity's workspace-level location) instead — see [skill scope](../docs/authoring-capabilities.md#skill-scope-global-vs-project). |
 | `claude_code_skills` | claude-code | Claude Code's personal/user-level skill dir (`~/.claude/skills/`, [confirmed](https://code.claude.com/docs/en/skills)). `scope: global` (default) skills targeting `claude-code` deploy here; `scope: project` skills deploy only to the projects that bind them instead. |

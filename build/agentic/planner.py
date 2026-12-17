@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 
+import tomlkit
 import yaml
 
 from . import codex, render
@@ -58,13 +59,15 @@ class Output:
                                     # Takes precedence over zip_member/content in _payload.
     executable: bool = False        # text outputs deployed under a skill's scripts/:
                                     # deploy sets the executable bit on POSIX machines
-    shared_targets: tuple[str, ...] = ()  # other targets consuming the same physical skill file
+    shared_targets: tuple[str, ...] = ()  # other targets consuming the same physical file
     section_bodies: list = field(default_factory=list)  # multi-source text outputs:
                                     # (source, body) breakdown recorded in the lockfile
                                     # so adopt can route edits back without in-file markers
+    yields: bool = False            # a full project page yields to its context-tree page
+    project_file: bool = False      # can be shared with another target serving the project
 
     def includes_target(self, target: str | None) -> bool:
-        return target is None or target == self.target or target in self.shared_targets
+        return target is None or self.target == target or target in self.shared_targets
 
 
 def _visible_projects(reg: Registry) -> Registry:
@@ -99,23 +102,12 @@ def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) 
     # the MCP servers this machine wires, resolved once and shared by every harness planner
     servers, _gaps = wired_servers(reg, machine_name, secrets)
     outputs: list[Output] = []
-    for target in machine.get("targets", []):
-        spec = reg.targets[target]
-        if target == "context-tree":
-            outputs += _plan_context_tree(reg, machine_name, spec, paths)
-        elif target == "claude-code":
-            outputs += _plan_claude_code(reg, machine_name, spec, paths, servers)
-        elif target == "antigravity":
-            outputs += _plan_antigravity(reg, machine_name, spec, paths, servers)
-        elif target == "claude-app":
-            outputs += _plan_claude_app(reg, machine_name, spec, paths, servers)
-        elif target == "codex":
-            outputs += _plan_codex(reg, machine_name, spec, paths, servers)
-        else:
-            outputs += _plan_generic(reg, machine_name, spec, paths, servers)
-    outputs += _plan_agents_project_skills(reg, machine_name, paths)
+    for target in sorted(machine.get("targets", [])):
+        outputs += _plan_target(reg, machine_name, reg.targets[target], paths, servers)
     outputs += _plan_env(reg, machine_name, paths)
     outputs += _plan_context_tree_mounts(reg, machine_name)
+    is_win = machine.get("os") == "windows"
+    outputs = _share_project_files(outputs, machine_name, is_win)
 
     # Validate output path collisions (prevent two targets/rules from deploying to the
     # same file). YAML and JSON merges are exempt from the single-owner
@@ -128,17 +120,21 @@ def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) 
 
     seen: dict[str, Output] = {}
     seen_merge_keys: dict[str, list[tuple[str, str]]] = {}  # path -> [(owner, dotted_key)]
-    seen_toml_paths: set[str] = set()
-    is_win = machine.get("os") == "windows"
+    seen_merges: dict[str, Output] = {}
     _MERGE_KINDS = ("yaml_merge", "json_merge", "toml_merge")
     for o in outputs:
-        p = o.deploy_path.lower() if is_win else o.deploy_path
-        if ((o.kind == "toml_merge" or p in seen_toml_paths)
-                and (p in seen or p in seen_merge_keys)):
-            raise RegistryError(f"machine {machine_name}: Codex config path collision on '{o.deploy_path}'")
+        p = _output_path_key(o.deploy_path, is_win)
+        other = seen_merges.get(p) or seen.get(p)
+        if other:
+            kinds = {o.kind, other.kind}
+            if "toml_merge" in kinds:
+                raise RegistryError(f"machine {machine_name}: TOML config path collision on '{o.deploy_path}'")
+            if len(kinds) > 1 and kinds.intersection(_MERGE_KINDS) and (
+                    kinds.issubset(_MERGE_KINDS) or "content" in (o.lane, other.lane)):
+                raise RegistryError(f"machine {machine_name}: config path collision on '{o.deploy_path}' "
+                                    f"between targets '{o.target}' and '{other.target}'")
         if o.kind in _MERGE_KINDS:
-            if o.kind == "toml_merge":
-                seen_toml_paths.add(p)
+            seen_merges[p] = o
             owner = f"{o.target}:{o.kind}"
             prior = seen_merge_keys.setdefault(p, [])
             for other_owner, other_key in prior:
@@ -170,6 +166,44 @@ def plan_machine(reg: Registry, machine_name: str, secrets: dict | None = None) 
             f"({len(md_problems)} problem(s)):\n" + "\n".join(md_problems))
 
     return [_expand_output(reg, o, paths, machine) for o in outputs]
+
+
+def _output_path_key(path: str, is_win: bool) -> str:
+    path = path.replace("\\", "/") if is_win else path
+    return path.casefold() if is_win else path
+
+
+def _share_project_files(outputs: list[Output], machine_name: str, is_win: bool) -> list[Output]:
+    groups: dict[str, list[Output]] = {}
+    for output in outputs:
+        if output.project_file:
+            groups.setdefault(_output_path_key(output.deploy_path, is_win), []).append(output)
+    shared: dict[int, Output] = {}
+    removed: set[int] = set()
+    for group in groups.values():
+        if len(group) == 1:
+            continue
+        # The context tree page is authoritative at its own path.
+        if any(not output.yields for output in group):
+            removed.update(id(output) for output in group if output.yields)
+            group = [output for output in group if not output.yields]
+        first, *others = sorted(group, key=lambda output: output.target)
+        targets = {first.target}
+        for other in others:
+            if (other.target in targets or
+                    (first.kind, first.content, first.sources, first.section_bodies,
+                     first.drift_policy, first.executable) !=
+                    (other.kind, other.content, other.sources, other.section_bodies,
+                     other.drift_policy, other.executable)):
+                raise RegistryError(
+                    f"machine {machine_name}: output path collision on '{first.deploy_path}'. "
+                    f"A project file must be identical for every target that writes it: "
+                    f"'{first.target}' and '{other.target}'.")
+            targets.add(other.target)
+            removed.add(id(other))
+        if others:
+            shared[id(first)] = replace(first, shared_targets=tuple(o.target for o in others))
+    return [shared.get(id(o), o) for o in outputs if id(o) not in removed]
 
 
 # The reserved H2 sections, in the canonical order every tree-node file follows. SOUL and
@@ -248,69 +282,6 @@ def _expand_output(reg: Registry, o: Output, machine_paths: dict | None = None,
             return replace(o, zip_members={k: _x(v) for k, v in o.zip_members.items()})
         return replace(o, content=_x(o.content))
     return o
-
-
-# ── claude-app (claude.ai account surface — web + Desktop) ───────────────────────
-def _plan_claude_app(reg, machine_name, spec, paths, servers=None) -> list[Output]:
-    """The Claude consumer app — one account surface shared by claude.ai web and the
-    Desktop app. Skills and connectors set on the account appear in both. This target
-    emits two independent, opt-in-by-path-key kinds:
-
-      • SKILLS (content lane): claude.ai exposes no filesystem the compiler can reach,
-        so deploy STAGES ready-to-upload skill zips (<name>/SKILL.md inside) at
-        `claude_skills_staging`. Upload is MANUAL (Customize > Skills); a `pending` zip
-        after a registry edit is the re-upload reminder. Synced to web + Desktop.
-
-      • MCP (connections lane): the account Connectors UI accepts remote servers by
-        URL but only over https, so a LAN/HTTP server can't be added there. As a
-        Desktop-only workaround we splice an `npx mcp-remote` stdio bridge into
-        `claude_desktop_config.json` (when `claude_desktop_config` is set), one entry per
-        server the machine wires, owning just `mcpServers.<entry>` for each — Desktop's own
-        preferences and any server the user added by hand survive.
-
-    Each half is independent: a web-only machine sets `claude_skills_staging` only; a
-    Desktop machine sets both keys.
-    """
-    outputs: list[Output] = []
-    # — skills —
-    sk = spec.get("skills") or {}
-    staging = paths.get(sk.get("deploy_to_key", "claude_skills_staging"))
-    if sk and staging:
-        for skill in _selected_skills(reg, sk, reg.machines[machine_name]):
-            resources = render.compose_skill_resources(reg, skill)
-            body = skill.body
-            content = render.render_skill(skill, "claude-app", body=body)
-            deploy_path = f"{staging.rstrip('/')}/{skill.name}.zip"
-            # zip_members stays empty for the common case (no resources) so _payload
-            # falls back to the plain zip_member+content path — content alone remains
-            # the single source of truth there, exactly as before this feature.
-            zip_members = {}
-            if resources:
-                zip_members = {f"{skill.name}/SKILL.md": content}
-                zip_members.update({f"{skill.name}/{relpath}": res.text
-                                    for relpath, res in resources.items()})
-            outputs.append(Output(
-                target="claude-app", kind="zip", deploy_path=deploy_path,
-                dist_rel=f"claude-app/{safe_rel(deploy_path)}",
-                content=content,
-                drift_policy=sk.get("drift_policy", "protect"),
-                sources=[skill.rel] + [res.rel for res in resources.values()],
-                zip_member=f"{skill.name}/SKILL.md", zip_members=zip_members,
-            ))
-    # — Desktop MCP config (LAN/HTTP workaround) —
-    mc = spec.get("mcp_config") or {}
-    dest = paths.get(mc.get("deploy_to_key", "claude_desktop_config"))
-    if servers and mc and dest:
-        outputs.append(Output(
-            target="claude-app", kind="json_merge", deploy_path=dest,
-            dist_rel=f"claude-app/{safe_rel(dest)}",
-            content=_json(render.claude_desktop_mcp_config(
-                servers, os_name=reg.machines[machine_name].get("os", ""))),
-            owned_keys=_entry_keys(servers), target_file=dest,
-            drift_policy=mc.get("drift_policy", "protect"), lane="connections",
-            sources=["connections/servers.yaml"],
-        ))
-    return outputs
 
 
 # ── env overlays ─────────────────────────────────────────────────────────────
@@ -490,7 +461,7 @@ def _mixed_doc_output(target: str, deploy_path: str, regions: list[tuple[str, st
         target=target, kind="text", deploy_path=deploy_path,
         dist_rel=f"{target}/{safe_rel(deploy_path)}",
         content=render.plain_document(regions), drift_policy=drift_policy,
-        sources=[prose_src], section_bodies=regions)
+        sources=[prose_src], section_bodies=regions, project_file=True)
 
 
 def _split_prose_for_nav(prose: str) -> tuple[str, str, bool]:
@@ -804,11 +775,6 @@ def wired_servers(reg: Registry, machine_name: str,
     return servers, gaps
 
 
-def _entry_keys(servers: dict[str, dict]) -> list[str]:
-    """The dotted `mcpServers.<entry>` keys a merge owns for these servers."""
-    return [f"mcpServers.{server['entry']}" for server in servers.values()]
-
-
 def codex_connection_warnings(reg: Registry, machine_name: str) -> list[str]:
     if "codex" not in reg.machines[machine_name].get("targets", []):
         return []
@@ -852,7 +818,8 @@ def _plan_context_tree_mounts(reg: Registry, machine_name: str) -> list[Output]:
 _plan_agentic_tree_mounts = _plan_context_tree_mounts
 
 
-def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[Output]:
+def _emit_tree(reg, machine_name, tree, root, role: str | None = None,
+               target: str = "context-tree") -> list[Output]:
     """Render one project tree at `root` — `<mount>/Projects`, where the mount is a
     machine's tree-root path key or a project's `context_tree` folder inside its own
     checkout. Mount-point-agnostic: the output (the project roster `AGENTS.md` and one
@@ -862,7 +829,7 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
     """
     machine = reg.machines[machine_name]
     if role is None:
-        role = (reg.targets.get("context-tree") or {}).get("role")
+        role = (reg.targets.get(target) or {}).get("role")
     outputs: list[Output] = []
     policy = tree.get("drift_policy", "protect")
 
@@ -880,7 +847,7 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
                 roster.append(proj)
 
     for rel_file, srcs in tree["files"].items():
-        sections = _sections(reg, srcs, "context-tree", role)
+        sections = _sections(reg, srcs, target, role)
         deploy_path = f"{root.rstrip('/')}/{rel_file}"
         # For the root AGENTS.md, append the generated Project Roster as ONE <generated>
         # section — always reflects the active registry.
@@ -890,8 +857,8 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
                 combined_sections = list(sections) + [
                     (render.GENERATED_SECTION, roster_block.rstrip("\n"))]
                 outputs.append(Output(
-                    target="context-tree", kind="text", deploy_path=deploy_path,
-                    dist_rel=f"context-tree/{safe_rel(deploy_path)}",
+                    target=target, kind="text", deploy_path=deploy_path,
+                    dist_rel=f"{target}/{safe_rel(deploy_path)}",
                     content=render.plain_document(combined_sections),
                     drift_policy=policy,
                     sources=srcs,
@@ -899,8 +866,8 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
                 ))
                 continue
         outputs.append(Output(
-            target="context-tree", kind="text", deploy_path=deploy_path,
-            dist_rel=f"context-tree/{safe_rel(deploy_path)}",
+            target=target, kind="text", deploy_path=deploy_path,
+            dist_rel=f"{target}/{safe_rel(deploy_path)}",
             content=render.plain_document(sections), drift_policy=policy,
             sources=srcs, section_bodies=_multi(sections),
         ))
@@ -927,7 +894,7 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
             src_rel = _strip_reg(ctx[ctx_key])
             name = proj.get("name", slug)
             rel_file = f"{name}/AGENTS.md"
-            sections = _sections(reg, [src_rel], "context-tree", role)
+            sections = _sections(reg, [src_rel], target, role)
             if not sections:
                 continue
             deploy_path = f"{root.rstrip('/')}/{rel_file}"
@@ -942,26 +909,26 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
                 # prose interleaved with the generated nav roster + doc index
                 regions = _project_node_regions(proj, src_rel, prose_body, gen_body)
                 outputs.append(_mixed_doc_output(
-                    "context-tree", deploy_path, regions, src_rel, policy))
+                    target, deploy_path, regions, src_rel, policy))
             elif pg:
                 outputs.append(_mixed_doc_output(
-                    "context-tree", deploy_path,
+                    target, deploy_path,
                     [(src_rel, prose_body), (render.GENERATED_SECTION, gen_body)],
                     src_rel, policy))
             else:
                 outputs.append(Output(
-                    target="context-tree", kind="text", deploy_path=deploy_path,
-                    dist_rel=f"context-tree/{safe_rel(deploy_path)}",
+                    target=target, kind="text", deploy_path=deploy_path,
+                    dist_rel=f"{target}/{safe_rel(deploy_path)}",
                     content=render.plain_document(sections),
                     drift_policy=policy,
-                    sources=[src_rel], section_bodies=_multi(sections),
+                    sources=[src_rel], section_bodies=_multi(sections), project_file=True,
                 ))
             if pg:
                 details_path = (f"{root.rstrip('/')}/{name}/"
                                 f"{graphmod.DETAILS_FILENAME}")
                 outputs.append(Output(
-                    target="context-tree", kind="text", deploy_path=details_path,
-                    dist_rel=f"context-tree/{safe_rel(details_path)}",
+                    target=target, kind="text", deploy_path=details_path,
+                    dist_rel=f"{target}/{safe_rel(details_path)}",
                     content=_project_doc_block(
                         reg, proj, pg, graphmod.project_details_markdown, level=1),
                     drift_policy="generated", sources=[],
@@ -969,132 +936,6 @@ def _emit_tree(reg, machine_name, tree, root, role: str | None = None) -> list[O
     return outputs
 
 
-def _other_context_file_in_root(reg: Registry, machine_name: str, slug: str, root_norm: str) -> bool:
-    """Check if another target on this machine writes a context_file into the same root directory
-    (a `deploy_to_key` root, such as a planning harness's install folder). When true, identity
-    partials are dropped from context_tree project_agents at that root so persona is not
-    duplicated in multiple context files. A project folder's pointer CLAUDE.md carries no
-    persona, so it never counts.
-    """
-    machine = reg.machines.get(machine_name) or {}
-    paths = machine.get("paths") or {}
-    for tname in machine.get("targets", []):
-        if tname == "context-tree":
-            continue
-        tspec = reg.targets.get(tname) or {}
-        cf = tspec.get("context_file")
-        if not cf:
-            continue
-        deploy_to_key = cf.get("deploy_to_key")
-        if deploy_to_key:
-            target_root = paths.get(deploy_to_key)
-            if target_root:
-                target_root_norm = str(target_root).replace("\\", "/").rstrip("/")
-                if target_root_norm == root_norm or root_norm.startswith(target_root_norm + "/"):
-                    return True
-    return False
-
-
-def _plan_context_tree(reg, machine_name, spec, paths) -> list[Output]:
-    outputs: list[Output] = []
-    machine = reg.machines[machine_name]
-    for tree_name, tree in (spec.get("trees") or {}).items():
-        root_key = tree["root_key"]
-        if root_key in paths:
-            outputs += _emit_tree(reg, machine_name, tree,
-                                  f"{str(paths[root_key]).rstrip('/')}/{TREE_DIR}")
-
-    # per-project root AGENTS.md (builder context)
-    pa = spec.get("project_agents")
-    if pa:
-        reg_root = _reg_root_norm(reg)
-        tree_roots = [f"{str(paths[t['root_key']]).rstrip('/')}/{TREE_DIR}"
-                      for t in (spec.get("trees") or {}).values() if t["root_key"] in paths]
-        for slug, proj in reg.projects.items():
-            local = _local(reg, machine_name, proj)
-            ctx = proj.get("context") or {}
-            if not local or "builder" not in ctx:
-                continue
-            local = local.rstrip("/")
-            local_norm = local.replace("\\", "/").rstrip("/")
-            # The Mitos checkout keeps its own tracked AGENTS.md (compiled from mitos-repo.md),
-            # so the tree never plans one there — the same rule as _plan_claude_code.
-            if local_norm == reg_root:
-                continue
-            # A folder inside this machine's tree root gets its page from the tree (the tree
-            # node is keyed on `builder` too), so planning one here would collide with it.
-            if any(_roster_folder(local, r) != local_norm for r in tree_roots):
-                continue
-
-            pa_sources = list(pa["sources"])
-            if _other_context_file_in_root(reg, machine_name, slug, local_norm):
-                pa_sources = [s for s in pa_sources if not str(s).startswith("identity/")]
-
-            srcs = [(_strip_reg(ctx["builder"]) if s == "{project.context.builder}"
-                     else s) for s in pa_sources]
-            sections = _sections(reg, srcs, "context-tree", "coding")
-            deploy_path = f"{local}/{pa.get('filename', 'AGENTS.md')}"
-            policy = pa.get("drift_policy", "protect")
-            pg = reg.graphs.get(slug)
-            at_subdir = proj.get("context_tree")
-            if pg:
-                from . import graph as graphmod
-                prose_body = render.plain_document(sections).rstrip("\n")
-                gen_body = _project_doc_block(
-                    reg, proj, pg, graphmod.project_index_markdown, level=2,
-                    emit_heading=_connection_emit(proj, prose_body))
-                if at_subdir:
-                    gen_body = gen_body.rstrip("\n") + "\n\n" + render.context_tree_note_block(at_subdir)
-                combined_sections = list(sections) + [
-                    (render.GENERATED_SECTION, gen_body.rstrip("\n"))]
-                if (hosts_root_tree(machine) and _project_repo_entries(proj)
-                        and sections):
-                    b_src, b_body = sections[-1]
-                    regions = list(sections[:-1]) + _project_node_regions(
-                        proj, b_src, b_body.rstrip("\n"), gen_body)
-                    regions = [(s, b.rstrip("\n")) for s, b in regions if b.strip()]
-                    combined_sections = regions
-                outputs.append(Output(
-                    target="context-tree", kind="text", deploy_path=deploy_path,
-                    dist_rel=f"context-tree/{safe_rel(deploy_path)}",
-                    content=render.plain_document(combined_sections),
-                    drift_policy=policy, sources=srcs,
-                    section_bodies=combined_sections,
-                ))
-                details_path = f"{local}/{graphmod.DETAILS_FILENAME}"
-                outputs.append(Output(
-                    target="context-tree", kind="text", deploy_path=details_path,
-                    dist_rel=f"context-tree/{safe_rel(details_path)}",
-                    content=_project_doc_block(
-                        reg, proj, pg, graphmod.project_details_markdown, level=1),
-                    drift_policy="generated", sources=[],
-                ))
-                continue
-            if at_subdir:
-                note = render.context_tree_note_block(at_subdir)
-                combined_sections = list(sections) + [(render.GENERATED_SECTION, note.rstrip("\n"))]
-                outputs.append(Output(
-                    target="context-tree", kind="text", deploy_path=deploy_path,
-                    dist_rel=f"context-tree/{safe_rel(deploy_path)}",
-                    content=render.plain_document(combined_sections),
-                    drift_policy=policy, sources=srcs,
-                    section_bodies=combined_sections,
-                ))
-                continue
-            outputs.append(Output(
-                target="context-tree", kind="text", deploy_path=deploy_path,
-                dist_rel=f"context-tree/{safe_rel(deploy_path)}",
-                content=render.plain_document(sections),
-                drift_policy=policy, sources=srcs,
-                section_bodies=_multi(sections),
-            ))
-    return outputs
-
-
-_plan_agents_md = _plan_context_tree
-
-
-# ── generic target planner ──────────────────────────────────────────────────
 def _roster_folder(local: str, root: str) -> str:
     """A project folder as the `project_roster:` block names it: relative to `root` when it
     lies under it, otherwise absolute; forward slashes throughout. A drive-lettered path
@@ -1109,140 +950,185 @@ def _roster_folder(local: str, root: str) -> str:
     return folder
 
 
-def _plan_generic(reg: Registry, machine_name: str, spec: dict, paths: dict,
-                  servers: dict | None = None) -> list[Output]:
-    """Generic target planner covering context_file, skills (with subdir pattern
-    and frontmatter full|minimal), agents, and mcp (mcp_servers_json).
-    Used by overlay targets and any target without a dedicated planner function.
-    """
+def _block_root(block: dict, paths: dict) -> str | None:
+    value = (paths.get(block.get("deploy_to_key") or block.get("root_key"))
+             or paths.get(block.get("fallback_key")) or block.get("default"))
+    return value.replace("\\", "/") if value else None
+
+
+def _plan_target(reg, machine_name, spec, paths, servers) -> list[Output]:
     outputs: list[Output] = []
-    tname = spec.get("target", "generic")
-    machine = reg.machines.get(machine_name, {})
+    target = spec["target"]
+    machine = reg.machines[machine_name]
 
-    # 1. context_file
-    cf = spec.get("context_file")
-    if cf:
-        deploy_to_key = cf.get("deploy_to_key")
-        root_dir = paths.get(deploy_to_key) if deploy_to_key else None
-        if root_dir:
-            filename = cf.get("filename") or cf.get("name", "CONTEXT.md")
-            sources = cf.get("sources") or []
-            sections = _sections(reg, sources, tname, spec.get("role")) if sources else []
-            content = render.plain_document(sections) if sections else ""
-            deploy_path = f"{root_dir.rstrip('/')}/{filename}"
-            outputs.append(Output(
-                target=tname, kind="text", deploy_path=deploy_path,
-                dist_rel=f"{tname}/{safe_rel(deploy_path)}",
-                content=content,
-                drift_policy=cf.get("drift_policy", "protect"), sources=sources,
-                section_bodies=_multi(sections) if sections else {},
-            ))
-
-    # 1b. project_roster — a generated roster naming the real folders of every project
-    # that has a folder on this machine (the same filter _plan_claude_code deploys
-    # AGENTS.md by), so a downstream tool finds each project from one deployed file.
-    pr = spec.get("project_roster")
-    if pr:
-        root_dir = paths.get(pr.get("deploy_to_key"))
-        if root_dir:
-            folders: dict[str, str] = {}
-            for slug, proj in reg.projects.items():
-                local = _local(reg, machine_name, proj)
-                if local:
-                    folders[slug] = _roster_folder(local, root_dir)
-            ordered = [reg.projects[s] for s in sorted(folders, key=lambda s: folders[s])]
-            if ordered:
-                body = render.project_roster_block(ordered, folders)
-                content = "# " + pr.get("title", "Projects") + "\n\n" + body
-                deploy_path = f"{root_dir.rstrip('/')}/{pr.get('filename', 'AGENTS.md')}"
-                outputs.append(Output(
-                    target=tname, kind="text", deploy_path=deploy_path,
-                    dist_rel=f"{tname}/{safe_rel(deploy_path)}",
-                    content=content, drift_policy=pr.get("drift_policy", "generated"),
-                    sources=[]))
-
-    # 2. skills
-    sk = spec.get("skills")
-    if sk:
-        deploy_to_key = sk.get("deploy_to_key")
-        root_dir = paths.get(deploy_to_key) if deploy_to_key else None
-        if root_dir:
-            sk_spec = dict(sk)
-            if "include_target" not in sk_spec:
-                sk_spec["include_target"] = tname
-            fm_style = sk.get("frontmatter", "full")
-            policy = sk.get("drift_policy", "harvest")
-            for skill in _selected_skills(reg, sk_spec, machine):
-                sub = sk["subdir"].format(category=skill.category, name=skill.name)
-                base_dir = f"{root_dir.rstrip('/')}/{sub}"
-                body = skill.body
-                resources = render.compose_skill_resources(reg, skill)
-                deploy_path = f"{base_dir}/SKILL.md"
-                outputs.append(Output(
-                    target=tname, kind="text", deploy_path=deploy_path,
-                    dist_rel=f"{tname}/{safe_rel(deploy_path)}",
-                    content=render.render_skill(skill, tname, body=body, frontmatter=fm_style),
-                    drift_policy=policy, sources=[skill.rel],
-                ))
-                outputs += _skill_resource_outputs(skill, resources, tname, base_dir, policy)
-
-    # 3. agents
-    ag = spec.get("agents")
-    if ag:
-        deploy_to_key = ag.get("deploy_to_key")
-        root_dir = paths.get(deploy_to_key) if deploy_to_key else None
-        if root_dir:
-            subdir = ag.get("subdir")
-            agent_dir = f"{root_dir.rstrip('/')}/{subdir}" if subdir else root_dir.rstrip('/')
-            policy = ag.get("drift_policy", "harvest")
-            supports_skills = ag.get("supports_skills", True)
-            has_goal = ag.get("has_goal", False if tname == "claude-code" else True)
-            for agent_name in selected_agents(reg, machine, target=tname):
-                agent = reg.agents[agent_name]
-                deploy_path = f"{agent_dir}/{agent.name}.md"
-                try:
-                    agent_rel = agent.source.relative_to(reg.root).as_posix()
-                except (ValueError, AttributeError):
-                    agent_rel = str(agent.source)
-                outputs.append(Output(
-                    target=tname, kind="text", deploy_path=deploy_path,
-                    dist_rel=f"{tname}/{safe_rel(deploy_path)}",
-                    content=render.render_agent(agent, target=tname,
-                                                supports_skills=supports_skills, has_goal=has_goal),
-                    drift_policy=policy, sources=[agent_rel],
-                ))
-
-    # 4. mcp
-    mcp = spec.get("mcp")
-    if mcp:
-        deploy_to_key = mcp.get("deploy_to_key")
-        root_dir = paths.get(deploy_to_key) if deploy_to_key else None
-        if root_dir and servers:
-            deploy_path = f"{root_dir.rstrip('/')}/{mcp['filename']}"
-            render_fn_name = mcp.get("render", "mcp_servers_json")
-            render_fn = getattr(render, render_fn_name, render.mcp_servers_json)
-            outputs.append(Output(
-                target=tname, kind="json", deploy_path=deploy_path,
-                dist_rel=f"{tname}/{safe_rel(deploy_path)}",
-                content=_json(render_fn(servers)),
-                drift_policy=mcp.get("drift_policy", "protect"), lane="connections",
-                sources=["connections/servers.yaml"],
-            ))
-
+    if context := spec.get("context_file"):
+        outputs += _plan_context_file(reg, machine_name, target, spec.get("role"), context, paths)
+    for tree in (spec.get("trees") or {}).values():
+        if root := _block_root(tree, paths):
+            outputs += _emit_tree(reg, machine_name, tree, f"{root.rstrip('/')}/{TREE_DIR}",
+                                  target=target)
+    if project_agents := spec.get("project_agents"):
+        outputs += _plan_project_agents(reg, machine_name, spec, project_agents, paths)
+    if roster := spec.get("project_roster"):
+        if root := _block_root(roster, paths):
+            outputs += _plan_project_roster(reg, machine_name, target, roster, root)
+    if skills := spec.get("skills"):
+        outputs += _plan_skills(reg, machine_name, spec, skills, paths)
+    if agents := spec.get("agents"):
+        if root := _block_root(agents, paths):
+            outputs += _plan_agents(reg, target, agents, root, machine)
+    if servers:
+        for name, handler in (("mcp_config", _plan_mcp_config),
+                              ("permissions", _plan_permissions), ("mcp", _plan_mcp)):
+            if block := spec.get(name):
+                if root := _block_root(block, paths):
+                    outputs += handler(target, block, root, servers, machine.get("os", ""))
+    for entry in spec.get("config_files", []):
+        outputs.append(_plan_config_file(reg, spec, entry, paths, machine))
     return outputs
 
 
-# ── claude-code ──────────────────────────────────────────────────────────────
-def _claude_code_agents_md(reg, proj: dict, spec: dict, agents_path: str) -> "Output":
-    """A project folder's AGENTS.md on a Claude Code machine: the identity partials the
-    target's `project_agents.sources` lists (resolved under the `coding` role, so no personal
-    facts), then the project's builder prose (resolved under the `context-tree` audience, so
-    shared context partials need no claude-code audience), then the generated navigation roster
-    and the document map of the project's graph — an empty graph when it has none. Recorded
-    per section, so each identity partial and the prose adopt back to their own file."""
+def _plan_context_file(reg, machine_name, target, role, block, paths) -> list[Output]:
+    filename = block.get("filename") or block.get("name", "CONTEXT.md")
+    policy = block.get("drift_policy", "protect")
+    if block.get("scope") == "project":
+        suppressed = _suppressed_examples(reg)
+        outputs = []
+        for slug, project in sorted(reg.projects.items()):
+            local = _local(reg, machine_name, project)
+            if not local or slug in suppressed:
+                continue
+            deploy_path = f"{local.rstrip('/')}/{filename}"
+            outputs.append(Output(target, "text", deploy_path, f"{target}/{safe_rel(deploy_path)}",
+                                  render.stub_document("@" + block["pointer"]), policy))
+        return outputs
+    root = _block_root(block, paths)
+    if not root:
+        return []
+    sources = block.get("sources") or []
+    sections = _sections(reg, sources, target, role)
+    deploy_path = f"{root.rstrip('/')}/{filename}"
+    return [Output(target, "text", deploy_path, f"{target}/{safe_rel(deploy_path)}",
+                   render.plain_document(sections) if sections else "", policy,
+                   sources=sources, section_bodies=_multi(sections))]
+
+
+def _other_context_file_in_root(reg, machine_name, root_norm) -> bool:
+    machine = reg.machines[machine_name]
+    paths = machine.get("paths", {})
+    for target in machine.get("targets", []):
+        block = reg.targets[target].get("context_file") or {}
+        if block.get("scope") != "project" and (root := _block_root(block, paths)):
+            root = root.rstrip("/")
+            if root_norm == root or root_norm.startswith(root + "/"):
+                return True
+    return False
+
+
+def _plan_project_agents(reg, machine_name, spec, pa, paths) -> list[Output]:
+    target = spec["target"]
+    machine = reg.machines[machine_name]
+    reg_root = _reg_root_norm(reg)
+    is_index = pa.get("documents") == "index"
+    suppressed = _suppressed_examples(reg) if not is_index else set()
+    tree_roots = [f"{root.rstrip('/')}/{TREE_DIR}"
+                  for tree in (spec.get("trees") or {}).values()
+                  if (root := _block_root(tree, paths))]
+    outputs = []
+    for slug, proj in sorted(reg.projects.items()):
+        local = _local(reg, machine_name, proj)
+        if not local or slug in suppressed:
+            continue
+        local = local.rstrip("/")
+        local_norm = local.replace("\\", "/")
+        if local_norm == reg_root:
+            continue
+        deploy_path = f"{local}/{pa.get('filename', 'AGENTS.md')}"
+        if not is_index:
+            outputs.append(_full_project_agents(reg, proj, target, pa, deploy_path))
+            continue
+        ctx = proj.get("context") or {}
+        if "builder" not in ctx or any(_roster_folder(local, root) != local_norm
+                                       for root in tree_roots):
+            continue
+        outputs += _index_project_agents(reg, machine_name, machine, proj, target, pa,
+                                         deploy_path, local_norm)
+    return outputs
+
+
+def _index_project_agents(reg, machine_name, machine, proj, target, pa,
+                          deploy_path, local_norm) -> list[Output]:
+    outputs: list[Output] = []
+    slug = proj["slug"]
+    ctx = proj["context"]
+    local = deploy_path.rsplit("/", 1)[0]
+    pa_sources = list(pa["sources"])
+    if _other_context_file_in_root(reg, machine_name, local_norm):
+        pa_sources = [s for s in pa_sources if not str(s).startswith("identity/")]
+
+    srcs = [(_strip_reg(ctx["builder"]) if s == "{project.context.builder}"
+             else s) for s in pa_sources]
+    sections = _sections(reg, srcs, target, "coding")
+    policy = pa.get("drift_policy", "protect")
+    pg = reg.graphs.get(slug)
+    at_subdir = proj.get("context_tree")
+    if pg:
+        from . import graph as graphmod
+        prose_body = render.plain_document(sections).rstrip("\n")
+        gen_body = _project_doc_block(
+            reg, proj, pg, graphmod.project_index_markdown, level=2,
+            emit_heading=_connection_emit(proj, prose_body))
+        if at_subdir:
+            gen_body = gen_body.rstrip("\n") + "\n\n" + render.context_tree_note_block(at_subdir)
+        combined_sections = list(sections) + [
+            (render.GENERATED_SECTION, gen_body.rstrip("\n"))]
+        if (hosts_root_tree(machine) and _project_repo_entries(proj)
+                and sections):
+            b_src, b_body = sections[-1]
+            regions = list(sections[:-1]) + _project_node_regions(
+                proj, b_src, b_body.rstrip("\n"), gen_body)
+            regions = [(s, b.rstrip("\n")) for s, b in regions if b.strip()]
+            combined_sections = regions
+        outputs.append(Output(
+            target=target, kind="text", deploy_path=deploy_path, project_file=True,
+            dist_rel=f"{target}/{safe_rel(deploy_path)}",
+            content=render.plain_document(combined_sections),
+            drift_policy=policy, sources=srcs,
+            section_bodies=combined_sections,
+        ))
+        details_path = f"{local}/{graphmod.DETAILS_FILENAME}"
+        outputs.append(Output(
+            target=target, kind="text", deploy_path=details_path,
+            dist_rel=f"{target}/{safe_rel(details_path)}",
+            content=_project_doc_block(
+                reg, proj, pg, graphmod.project_details_markdown, level=1),
+            drift_policy="generated", sources=[], project_file=True,
+        ))
+        return outputs
+    if at_subdir:
+        note = render.context_tree_note_block(at_subdir)
+        combined_sections = list(sections) + [(render.GENERATED_SECTION, note.rstrip("\n"))]
+        outputs.append(Output(
+            target=target, kind="text", deploy_path=deploy_path, project_file=True,
+            dist_rel=f"{target}/{safe_rel(deploy_path)}",
+            content=render.plain_document(combined_sections),
+            drift_policy=policy, sources=srcs,
+            section_bodies=combined_sections,
+        ))
+        return outputs
+    outputs.append(Output(
+        target=target, kind="text", deploy_path=deploy_path, project_file=True,
+        dist_rel=f"{target}/{safe_rel(deploy_path)}",
+        content=render.plain_document(sections),
+        drift_policy=policy, sources=srcs,
+        section_bodies=_multi(sections),
+    ))
+    return outputs
+
+
+def _full_project_agents(reg, proj, target, pa, agents_path) -> Output:
     from . import graph as graphmod
-    pa = spec.get("project_agents") or {}
-    identity = _sections(reg, list(pa.get("sources") or []), "claude-code", "coding")
+    identity = _sections(reg, list(pa.get("sources") or []), target, "coding")
     prose_src, prose = _project_prose(reg, proj, "context-tree")
     pg = reg.graphs.get(proj["slug"]) or graphmod.ProjectGraph(
         slug=proj["slug"], name=proj.get("name") or proj["slug"], description="",
@@ -1262,292 +1148,187 @@ def _claude_code_agents_md(reg, proj: dict, spec: dict, agents_path: str) -> "Ou
                 if body.strip()]
     sources = [rel for rel, _ in identity] + ([prose_src] if prose_src else [])
     return Output(
-        target="claude-code", kind="text", deploy_path=agents_path,
-        dist_rel=f"claude-code/{safe_rel(agents_path)}",
+        target=target, kind="text", deploy_path=agents_path, yields=True, project_file=True,
+        dist_rel=f"{target}/{safe_rel(agents_path)}",
         content=render.plain_document(regions),
         drift_policy=pa.get("drift_policy", "protect"),
         sources=sources, section_bodies=regions)
 
 
-def _plan_claude_code(reg, machine_name, spec, paths, servers=None) -> list[Output]:
-    outputs: list[Output] = []
-    machine = reg.machines[machine_name]
-    cf = spec["context_file"]
-    reg_root = _reg_root_norm(reg)
-    suppressed = _suppressed_examples(reg)
-    is_win = machine.get("os") == "windows"
 
-    def _norm(path: str) -> str:
-        path = path.replace("\\", "/")
-        return path.casefold() if is_win else path
-
-    # AGENTS.md paths this machine's context tree already plans: claude-code writes only the
-    # pointer beside such a file, so one folder never gets two AGENTS.md outputs.
-    tree_agents: set[str] = set()
-    if "context-tree" in machine.get("targets", []):
-        tree_agents = {_norm(o.deploy_path) for o in _plan_context_tree(
-            reg, machine_name, reg.targets["context-tree"], paths)}
-
-    # Every project folder on this machine gets an AGENTS.md (the coding persona, the project's
-    # builder prose and the generated navigation and document map) and a CLAUDE.md whose only
-    # line points to it. The Mitos checkout itself holds its own tracked AGENTS.md, so it gets
-    # the pointer alone.
-    for slug, proj in reg.projects.items():
-        local = _local(reg, machine_name, proj)
-        if not local or slug in suppressed:
-            continue
-        local = local.rstrip("/")
-        local_norm = local.replace("\\", "/").rstrip("/")
-        agents_path = f"{local}/AGENTS.md"
-        if local_norm != reg_root and _norm(agents_path) not in tree_agents:
-            outputs.append(_claude_code_agents_md(reg, proj, spec, agents_path))
-        claude_path = f"{local}/{cf['filename']}"
-        outputs.append(Output(
-            target="claude-code", kind="text",
-            deploy_path=claude_path,
-            dist_rel=f"claude-code/{safe_rel(claude_path)}",
-            content=render.stub_document("@AGENTS.md"),
-            drift_policy=cf.get("drift_policy", "protect"), sources=[],
-        ))
-    # scope: global (default) skills targeting claude-code deploy once to the personal
-    # skills directory (claude_code_skills, ~/.claude/skills/) — available in every
-    # project on this machine, no per-project binding needed. Mirrors antigravity's
-    # antigravity_skills global surface (_plan_antigravity).
-    sk = spec.get("skills") or {}
-    global_skills_dir = paths.get(sk.get("deploy_to_key", "claude_code_skills"))
-    if global_skills_dir and sk:
-        for skill in _selected_skills(reg, sk, reg.machines[machine_name]):
-            if skill.scope == "project":
-                continue
-            base_dir = f"{global_skills_dir.rstrip('/')}/{skill.name}"
-            policy = sk.get("drift_policy", "harvest")
-            body = skill.body
-            resources = render.compose_skill_resources(reg, skill)
-            deploy_path = f"{base_dir}/SKILL.md"
-            outputs.append(Output(
-                target="claude-code", kind="text", deploy_path=deploy_path,
-                dist_rel=f"claude-code/{safe_rel(deploy_path)}",
-                content=render.render_skill(skill, "claude-code", body=body),
-                drift_policy=policy, sources=[skill.rel],
-            ))
-            outputs += _skill_resource_outputs(skill, resources, "claude-code",
-                                               base_dir, policy)
-    # per-project skills (the per-project binding design): each project's manifest names
-    # the skills it uses; they deploy to that project's checkout. A skill is reused across
-    # projects by naming it in each manifest, never copied. Only scope: project skills are
-    # read here — a scope: global skill already deploys everywhere above, so a stray
-    # manifest listing for it is simply inert. Prompts never deploy: they are used from the
-    # console's Prompts view only.
-    sk_subdir = sk.get("subdir", ".claude/skills/{name}")
-    for slug, proj in reg.projects.items():
-        local = _local(reg, machine_name, proj)
-        if not local:
-            continue
-        local = local.rstrip("/")
-        bound_skills = set(proj.get("skills") or [])
-        for skill in reg.skills.values():
-            if ("claude-code" not in skill.targets or skill.name not in bound_skills
-                    or skill.scope != "project"):
-                continue
-            base_dir = f"{local}/{sk_subdir.format(name=skill.name)}"
-            policy = sk.get("drift_policy", "harvest")
-            body = skill.body
-            resources = render.compose_skill_resources(reg, skill)
-            deploy_path = f"{base_dir}/SKILL.md"
-            outputs.append(Output(
-                target="claude-code", kind="text", deploy_path=deploy_path,
-                dist_rel=f"claude-code/{safe_rel(deploy_path)}",
-                content=render.render_skill(skill, "claude-code", body=body),
-                drift_policy=policy, sources=[skill.rel],
-            ))
-            outputs += _skill_resource_outputs(skill, resources, "claude-code",
-                                               base_dir, policy)
-    # MCP servers — wired ONCE for the whole machine into Claude Code's user-scope config
-    # (~/.claude.json, `mcpServers`), so every project opened on this machine lists them and
-    # no checkout gains an .mcp.json. A merge owning only `mcpServers.<entry>` per server:
-    # the file also holds Claude Code's own state and any server the user added by hand.
-    # No tool pre-approval — Claude Code asks the first time each tool is used.
-    mc = spec.get("mcp_config") or {}
-    if servers and mc:
-        dest = paths.get(mc.get("deploy_to_key", "claude_code_config")) or mc.get("default")
-        if dest:
-            outputs.append(Output(
-                target="claude-code", kind="json_merge", deploy_path=dest,
-                dist_rel=f"claude-code/{safe_rel(dest)}",
-                content=_json(render.claude_code_mcp_config(servers)),
-                owned_keys=_entry_keys(servers), target_file=dest,
-                drift_policy=mc.get("drift_policy", "protect"), lane="connections",
-                sources=["connections/servers.yaml"],
-            ))
-    # agents — global scope only: ~/.claude/agents/<name>.md
-    ag = spec.get("agents")
-    global_agents_dir = paths.get(ag.get("deploy_to_key", "claude_code_agents")) if ag else None
-    if global_agents_dir and ag:
-        policy = ag.get("drift_policy", "harvest")
-        supports_skills = ag.get("supports_skills", True)
-        for agent_name in selected_agents(reg, machine, target="claude-code"):
-            agent = reg.agents[agent_name]
-            deploy_path = f"{global_agents_dir.rstrip('/')}/{agent.name}.md"
-            try:
-                agent_rel = agent.source.relative_to(reg.root).as_posix()
-            except (ValueError, AttributeError):
-                agent_rel = str(agent.source)
-            outputs.append(Output(
-                target="claude-code", kind="text", deploy_path=deploy_path,
-                dist_rel=f"claude-code/{safe_rel(deploy_path)}",
-                content=render.render_agent(agent, target="claude-code",
-                                            supports_skills=supports_skills, has_goal=False),
-                drift_policy=policy, sources=[agent_rel],
-            ))
-    return outputs
-
-
-# ── antigravity ────────────────────────────────────────────────────────────────
-def _plan_antigravity(reg, machine_name, spec, paths, servers=None) -> list[Output]:
-    outputs: list[Output] = []
-    cfg_dir = paths.get("antigravity_config")
-    if cfg_dir and servers:
-        # mcp_config.json and config.json are the TOOL's files — surgical merges (invariant
-        # #7), not whole-file writes: Mitos owns only `mcpServers.<entry>` per wired server
-        # and, inside the allow list, only the `mcp(<entry>/…)` grants; a server or a
-        # `command(...)` grant the user added by hand is never touched.
-        mc = spec["mcp_config"]
-        deploy_path = f"{cfg_dir.rstrip('/')}/{mc['filename']}"
-        outputs.append(Output(
-            target="antigravity", kind="json_merge", deploy_path=deploy_path,
-            dist_rel=f"antigravity/{safe_rel(deploy_path)}",
-            content=_json(render.antigravity_mcp_config(servers)),
-            drift_policy=mc.get("drift_policy", "protect"), lane="connections",
-            sources=["connections/servers.yaml"],
-            owned_keys=_entry_keys(servers), target_file=deploy_path,
-        ))
-        perm = spec["permissions"]
-        deploy_path = f"{cfg_dir.rstrip('/')}/{perm['filename']}"
-        outputs.append(Output(
-            target="antigravity", kind="json_merge", deploy_path=deploy_path,
-            dist_rel=f"antigravity/{safe_rel(deploy_path)}",
-            content=_json(render.antigravity_permission_grants(servers)),
-            drift_policy=perm.get("drift_policy", "protect"), lane="connections",
-            sources=["connections/servers.yaml"],
-            owned_keys=["userSettings.globalPermissionGrants.allow"],
-            owned_prefixes=[f"mcp({s['entry']}/" for s in servers.values()],
-            target_file=deploy_path,
-        ))
-    # Skills — Antigravity follows the directory-based Agent Skills standard, so this
-    # mirrors _plan_claude_code exactly: <dir>/<name>/SKILL.md with the skill's own
-    # body plus supporting-file outputs. Project scope is planned with Codex below
-    # because both clients discover the same workspace skill files.
-    sk = spec.get("skills") or {}
-    skills_dir = paths.get(sk.get("deploy_to_key", "antigravity_skills"))
-    if skills_dir and sk:
-        policy = sk.get("drift_policy", "harvest")
-        for skill in _selected_skills(reg, sk, reg.machines[machine_name]):
-            if skill.scope == "project":
-                continue
-            base_dir = f"{skills_dir.rstrip('/')}/{sk['subdir'].format(name=skill.name)}"
-            body = skill.body
-            resources = render.compose_skill_resources(reg, skill)
-            deploy_path = f"{base_dir}/SKILL.md"
-            outputs.append(Output(
-                target="antigravity", kind="text", deploy_path=deploy_path,
-                dist_rel=f"antigravity/{safe_rel(deploy_path)}",
-                content=render.render_skill(skill, "antigravity", body=body),
-                drift_policy=policy, sources=[skill.rel],
-            ))
-            outputs += _skill_resource_outputs(skill, resources, "antigravity",
-                                               base_dir, policy)
-    return outputs
-
-
-def _agents_skill_outputs(reg, skill, target: str, base_dir: str,
-                          policy: str, shared_targets: tuple[str, ...] = ()) -> list[Output]:
-    deploy_path = f"{base_dir}/SKILL.md"
-    files = [Output(target=target, kind="text", deploy_path=deploy_path,
-                    dist_rel=f"{target}/{safe_rel(deploy_path)}",
-                    content=render.render_skill(skill, frontmatter="minimal"),
-                    drift_policy=policy, sources=[skill.rel])]
-    files += _skill_resource_outputs(skill, render.compose_skill_resources(reg, skill),
-                                     target, base_dir, policy)
-    for output in files:
-        output.shared_targets = shared_targets
-    return files
-
-
-def _plan_agents_project_skills(reg, machine_name: str, paths: dict) -> list[Output]:
-    """Codex and Antigravity discover the same workspace directory. Plan one copy."""
-    machine = reg.machines[machine_name]
-    targets = machine.get("targets", [])
-    codex_sk = reg.targets["codex"]["skills"] if "codex" in targets else {}
-    antigravity_sk = reg.targets["antigravity"].get("skills", {}) if "antigravity" in targets else {}
-    if not paths.get(antigravity_sk.get("deploy_to_key", "antigravity_skills")):
-        antigravity_sk = {}
-    if not codex_sk and not antigravity_sk:
+def _plan_project_roster(reg, machine_name, target, block, root) -> list[Output]:
+    folders = {slug: _roster_folder(local, root) for slug, project in reg.projects.items()
+               if (local := _local(reg, machine_name, project))}
+    ordered = [reg.projects[slug] for slug in sorted(folders, key=lambda slug: (folders[slug], slug))]
+    if not ordered:
         return []
-    codex_names = ({skill.name for skill in _selected_skills(reg, codex_sk, machine)}
-                   if codex_sk else set())
-    outputs = []
-    for project in reg.projects.values():
-        local = _local(reg, machine_name, project)
-        if not local:
-            continue
-        for name in dict.fromkeys(project.get("skills") or []):
-            skill = reg.skills[name]
-            if skill.scope != "project":
-                continue
-            # Preserve Antigravity's existing project binding behavior.
-            antigravity_selected = bool(antigravity_sk and "antigravity" in skill.targets)
-            codex_selected = name in codex_names
-            if not codex_selected and not antigravity_selected:
-                continue
-            target = "codex" if codex_selected else "antigravity"
-            spec = codex_sk if codex_selected else antigravity_sk
-            shared = ("antigravity",) if codex_selected and antigravity_selected else ()
-            base_dir = f"{local.rstrip('/')}/.agents/skills/{spec['subdir'].format(name=name)}"
-            outputs += _agents_skill_outputs(reg, skill, target, base_dir,
-                                             spec.get("drift_policy", "harvest"), shared)
-    return outputs
+    deploy_path = f"{root.rstrip('/')}/{block.get('filename', 'AGENTS.md')}"
+    content = "# " + block.get("title", "Projects") + "\n\n" + render.project_roster_block(ordered, folders)
+    return [Output(target, "text", deploy_path, f"{target}/{safe_rel(deploy_path)}",
+                   content, block.get("drift_policy", "generated"))]
 
 
-def codex_roots(spec: dict, paths: dict) -> tuple[str, str]:
-    sk = spec["skills"]
-    home = paths.get("codex_home") or spec["default_home"]
-    skills = paths.get(sk["deploy_to_key"]) or sk["default"]
-    return home.replace("\\", "/").rstrip("/"), skills.replace("\\", "/").rstrip("/")
-
-
-def _plan_codex(reg, machine_name: str, spec: dict, paths: dict, servers: dict) -> list[Output]:
+def _plan_skills(reg, machine_name, spec, block, paths) -> list[Output]:
+    target = spec["target"]
     machine = reg.machines[machine_name]
-    home, skills_dir = codex_roots(spec, paths)
-    sk = spec["skills"]
+    selected = {skill.name: skill for skill in _selected_skills(
+        reg, {"include_target": target, **block}, machine)}
+    surface = spec.get("project_surface")
     outputs = []
-    for skill in _selected_skills(reg, sk, machine):
-        if skill.scope == "global":
-            base_dir = f"{skills_dir}/{sk['subdir'].format(name=skill.name)}"
-            outputs += _agents_skill_outputs(reg, skill, "codex", base_dir, sk["drift_policy"])
-
-    ag = spec["agents"]
-    for name in selected_agents(reg, machine, target="codex"):
-        agent = reg.agents[name]
-        path = f"{home}/{ag['subdir']}/{name}.toml"
-        instructions = f"## Goal\n\n{agent.goal}\n\n{agent.body}" if agent.goal else agent.body
-        description = render.expand_placeholders(reg, agent.description, paths, machine)
-        instructions = render.expand_placeholders(reg, instructions, paths, machine)
-        outputs.append(Output(target="codex", kind="codex_agent", deploy_path=path,
-                              dist_rel=f"codex/{safe_rel(path)}", sources=[agent.rel],
-                              content=codex.agent_toml(name, description, instructions),
-                              drift_policy=ag["drift_policy"]))
-
-    entries = codex.mcp_servers(servers)
-    if entries:
-        config = spec["mcp_config"]
-        path = f"{home}/{config['filename']}"
-        outputs.append(Output(target="codex", kind="toml_merge", deploy_path=path,
-                              dist_rel=f"codex/{safe_rel(path)}", target_file=path,
-                              content=codex.mcp_toml(entries),
-                              owned_keys=[f"mcp_servers.{alias}" for alias in entries],
-                              drift_policy=config["drift_policy"], lane="connections",
-                              sources=["connections/servers.yaml"]))
+    if root := _block_root(block, paths):
+        for skill in sorted(selected.values(), key=lambda skill: skill.name):
+            if surface and skill.scope == "project":
+                continue
+            subdir = block.get("subdir", "{name}").format(category=skill.category, name=skill.name)
+            outputs += _emit_skill(reg, target, block, skill, f"{root.rstrip('/')}/{subdir}")
+    if surface:
+        pattern = block["project_subdir"]
+        for project in reg.projects.values():
+            local = _local(reg, machine_name, project)
+            if not local:
+                continue
+            for name in dict.fromkeys(project.get("skills") or []):
+                skill = selected.get(name)
+                if skill and skill.scope == "project":
+                    subdir = pattern.format(category=skill.category, name=name)
+                    outputs += _emit_skill(reg, target, block, skill,
+                                           f"{local.rstrip('/')}/{subdir}", project_file=True)
     return outputs
+
+
+def _emit_skill(reg, target, block, skill, base_dir, *, project_file=False) -> list[Output]:
+    policy = block.get("drift_policy", "harvest")
+    content = render.render_skill(skill, target, frontmatter=block.get("frontmatter", "full"))
+    resources = render.compose_skill_resources(reg, skill)
+    if block.get("mode") == "zip":
+        deploy_path = f"{base_dir}.zip"
+        member = f"{skill.name}/SKILL.md"
+        members = {member: content, **{f"{skill.name}/{rel}": res.text
+                                       for rel, res in resources.items()}} if resources else {}
+        return [Output(target, "zip", deploy_path, f"{target}/{safe_rel(deploy_path)}", content,
+                       policy, sources=[skill.rel] + [res.rel for res in resources.values()],
+                       zip_member=member, zip_members=members, project_file=project_file)]
+    deploy_path = f"{base_dir}/SKILL.md"
+    outputs = [Output(target, "text", deploy_path, f"{target}/{safe_rel(deploy_path)}",
+                      content, policy, sources=[skill.rel])]
+    outputs += _skill_resource_outputs(skill, resources, target, base_dir, policy)
+    for output in outputs:
+        output.project_file = project_file
+    return outputs
+
+
+def _plan_agents(reg, target, block, root, machine) -> list[Output]:
+    subdir = block.get("subdir")
+    directory = f"{root.rstrip('/')}/{subdir}" if subdir else root.rstrip("/")
+    agent_format = block.get("format", "markdown")
+    default_policy = "protect" if agent_format == "toml" else "harvest"
+    policy = block.get("drift_policy", default_policy)
+    outputs = []
+    for name in selected_agents(reg, machine, target=target):
+        agent = reg.agents[name]
+        if agent_format == "toml":
+            instructions = f"## Goal\n\n{agent.goal}\n\n{agent.body}" if agent.goal else agent.body
+            paths = machine.get("paths", {})
+            description = render.expand_placeholders(reg, agent.description, paths, machine)
+            instructions = render.expand_placeholders(reg, instructions, paths, machine)
+            content = codex.agent_toml(name, description, instructions)
+            kind, suffix = "codex_agent", "toml"
+        else:
+            content = render.render_agent(agent, target=target,
+                                          supports_skills=block.get("supports_skills", True),
+                                          has_goal=block.get("has_goal", True))
+            kind, suffix = "text", "md"
+        deploy_path = f"{directory}/{agent.name}.{suffix}"
+        outputs.append(Output(target, kind, deploy_path, f"{target}/{safe_rel(deploy_path)}",
+                              content, policy, sources=[agent.rel]))
+    return outputs
+
+
+def _plan_mcp_config(target, block, root, servers, os_name) -> list[Output]:
+    is_toml = block.get("format") == "toml"
+    render_fn = getattr(render, block.get("render", "mcp_servers_json"))
+    document = render_fn(servers, os_name=os_name)
+    prefix, entries = next(iter(document.items()), ("", {}))
+    if not entries:
+        return []
+    deploy_path = f"{root.rstrip('/')}/{block['filename']}" if block.get("filename") else root
+    kind = "toml_merge" if is_toml else "json_merge"
+    content = tomlkit.dumps(document) if is_toml else _json(document)
+    return [Output(target, kind, deploy_path, f"{target}/{safe_rel(deploy_path)}", content,
+                   block.get("drift_policy", "protect"), sources=["connections/servers.yaml"],
+                   target_file=deploy_path, owned_keys=[f"{prefix}.{entry}" for entry in entries],
+                   lane="connections")]
+
+
+def _plan_permissions(target, block, root, servers, os_name) -> list[Output]:
+    deploy_path = f"{root.rstrip('/')}/{block['filename']}"
+    content = _json(getattr(render, block["render"])(servers, os_name=os_name))
+    prefixes = [block["owned_prefix"].format(entry=server["entry"]) for server in servers.values()]
+    return [Output(target, "json_merge", deploy_path, f"{target}/{safe_rel(deploy_path)}", content,
+                   block.get("drift_policy", "protect"), sources=["connections/servers.yaml"],
+                   target_file=deploy_path, owned_keys=[block["owned"]], owned_prefixes=prefixes,
+                   lane="connections")]
+
+
+def _plan_mcp(target, block, root, servers, os_name) -> list[Output]:
+    deploy_path = f"{root.rstrip('/')}/{block['filename']}"
+    render_fn = getattr(render, block.get("render", "mcp_servers_json"), render.mcp_servers_json)
+    return [Output(target, "json", deploy_path, f"{target}/{safe_rel(deploy_path)}",
+                   _json(render_fn(servers, os_name=os_name)), block.get("drift_policy", "protect"),
+                   sources=["connections/servers.yaml"], lane="connections")]
+
+
+def _plan_config_file(reg, spec, entry, paths, machine) -> Output:
+    target, filename = spec["target"], entry["filename"]
+    label = f"target {target}: config file {filename}"
+    root = _block_root(entry, paths)
+    if not root:
+        raise RegistryError(f"{label}: no destination")
+    merge = entry.get("merge", True)
+    deploy_path = f"{root.rstrip('/')}/{filename}"
+    config_format = entry["format"]
+    policy = entry.get("drift_policy", "protect" if merge else "generated")
+    block_folders = {name: folder for name, block in spec.items() if isinstance(block, dict)
+                     and (folder := _block_root(block, paths))}
+    unresolved = re.compile(r"\{\{([^{}]+)\}\}")
+
+    def resolve(value, key: str):
+        if isinstance(value, str):
+            value = render.expand_placeholders(reg, value, paths, machine)
+            value = unresolved.sub(lambda match: block_folders.get(match[1], match[0]), value)
+            if match := unresolved.search(value):
+                raise RegistryError(f"{label}: {key} has unresolved token {match[0]}")
+        elif isinstance(value, dict):
+            result = {}
+            for name, child in value.items():
+                if not isinstance(name, str) or not name or (merge and "." in name):
+                    raise RegistryError(f"{label}: {key or 'values'} needs non-empty string keys"
+                                        + (" without dots for merge ownership" if merge else ""))
+                result[name] = resolve(child, f"{key}.{name}" if key else name)
+            return result
+        elif isinstance(value, list):
+            return [resolve(child, f"{key}[{index}]") for index, child in enumerate(value)]
+        return value
+
+    values = resolve(entry["values"], "")
+    try:
+        content = {"toml": tomlkit.dumps, "json": _json,
+                   "yaml": lambda data: yaml.safe_dump(data, sort_keys=False)}[config_format](values)
+    except (TypeError, ValueError, yaml.YAMLError, tomlkit.exceptions.TOMLKitError) as exc:
+        raise RegistryError(f"{label}: values cannot be serialized as {config_format}") from exc
+    return Output(target, f"{config_format}_merge" if merge else config_format,
+                  deploy_path, f"{target}/{safe_rel(deploy_path)}", content, policy,
+                  owned_keys=list(_leaf_keys(values)) if merge else [],
+                  target_file=deploy_path if merge else "")
+
+
+def _leaf_keys(values: dict, prefix: str = ""):
+    for key, value in values.items():
+        dotted = prefix + key
+        if isinstance(value, dict) and value:
+            yield from _leaf_keys(value, dotted + ".")
+        else:
+            yield dotted
 
 
 def _json(data: dict) -> str:

@@ -2,9 +2,9 @@
 
 `python build/tests/test_compiler.py` runs the whole compiler suite: it discovers every
 sibling `test_*.py` module, runs each `test_*` function, and reports pass/fail with a final
-count (exit 1 on any failure). pytest also works (`pip install -e .[dev]` then
-`pytest build/tests/`) via [tool.pytest.ini_options], but it is optional — this runner keeps
-the suite runnable from a bare `requirements.txt` install.
+count (exit 1 on any failure). To use pytest, run `python -m pip install pytest` and
+`python -m pytest build/tests/` with the same virtualenv interpreter. The stdlib runner
+only needs `build/requirements.txt`.
 """
 from __future__ import annotations
 

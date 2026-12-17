@@ -12,6 +12,7 @@ import re
 
 import yaml
 
+from . import codex
 from .io import parse_env
 from .loader import Agent, Registry, Skill, SkillResource, document_stores
 
@@ -651,7 +652,7 @@ def _is_command_server(server: dict) -> bool:
     return bool(server.get("command"))
 
 
-def mcp_servers_json(servers: dict) -> dict:
+def mcp_servers_json(servers: dict, os_name: str = "") -> dict:
     """The whole mcp.json format: one entry per wired store, keyed by SERVER KEY (never the
     harness entry name — a harness that reads this file finds a server by its name), each carrying its address (a
     `url`, or a `command`/`args`), its transport and the flat tool list. Never `headers` or
@@ -672,7 +673,7 @@ def mcp_servers_json(servers: dict) -> dict:
     return {"mcpServers": out}
 
 
-def claude_code_mcp_config(servers: dict) -> dict:
+def claude_code_mcp_config(servers: dict, os_name: str = "") -> dict:
     """Claude Code's user-scope `mcpServers` shape (what `claude mcp add-json --scope user`
     writes into ~/.claude.json), one entry per wired server under its harness entry name
     (`server["entry"]`). A URL server is `type: http` (`sse` for an SSE server) with its
@@ -696,7 +697,7 @@ def claude_code_mcp_config(servers: dict) -> dict:
     return {"mcpServers": out}
 
 
-def antigravity_mcp_config(servers: dict) -> dict:
+def antigravity_mcp_config(servers: dict, os_name: str = "") -> dict:
     """Antigravity's mcp_config.json: one entry per wired server under its harness entry
     name — `url` and `serverUrl` (both, as the file has always carried) plus `headers` for a
     URL server, `command`/`args`/`env` for a command server."""
@@ -716,7 +717,7 @@ def antigravity_mcp_config(servers: dict) -> dict:
     return {"mcpServers": out}
 
 
-def claude_desktop_mcp_config(servers: dict, *, os_name: str) -> dict:
+def claude_desktop_mcp_config(servers: dict, os_name: str = "") -> dict:
     """Claude Desktop's claude_desktop_config.json only launches **stdio** child
     processes — it does not consume a remote `url`/`type` entry, and Anthropic's
     Connectors UI rejects non-https URLs, so a LAN server can't be added there either.
@@ -770,7 +771,11 @@ def claude_desktop_mcp_config(servers: dict, *, os_name: str) -> dict:
     return {"mcpServers": out}
 
 
-def antigravity_permission_grants(servers: dict) -> dict:
+def codex_mcp_config(servers: dict, os_name: str = "") -> dict:
+    return {"mcp_servers": codex.mcp_servers(servers)}
+
+
+def antigravity_permission_grants(servers: dict, os_name: str = "") -> dict:
     """One `allow` list of `mcp(<entry>/<tool>)` grants across every wired server, in server
     order. Only these entries are Mitos's: the merge owns them by prefix and keeps any other
     grant the user holds."""

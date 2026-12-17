@@ -56,6 +56,50 @@ def test_cli_shims_agree_with_each_other():
     assert _interactive_verbs("mitos") == _interactive_verbs("mitos.cmd")
 
 
+def test_custom_target_doc_examples_compile():
+    import json
+
+    import yaml
+    from conftest import _temp_registry
+    from agentic import commands, loader
+
+    pages = (REPO_ROOT / "docs/targets/custom-targets.md", REPO_ROOT / "docs/context-tree.md")
+    samples = [yaml.safe_load(block) for page in pages
+               for block in re.findall(r"```yaml\n(.*?)```", page.read_text(encoding="utf-8"), re.S)]
+    targets = [target for target in samples if "target" in target or "project_roster" in target]
+    assert len(targets) >= 2
+    for spec in targets:
+        _, root = _temp_registry()
+        target = spec.setdefault("target", "doc-target")
+        overlay = root / "registry/local/targets"
+        overlay.mkdir(parents=True, exist_ok=True)
+        (overlay / f"{target}.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
+        (root / "machines/doc-machine.yaml").write_text(
+            f"name: doc-machine\nos: windows\ntargets: [{target}]\n"
+            "paths: {projects_root: 'D:/Projects'}\n", encoding="utf-8")
+        projects = root / "registry/local/projects"
+        projects.mkdir(parents=True, exist_ok=True)
+        (projects / "doc-project.yaml").write_text(
+            "slug: doc-project\nname: Doc Project\nlocal_path: {doc-machine: doc-project}\n",
+            encoding="utf-8")
+        dist = root / "dist"
+        assert commands.cmd_compile(loader.load(root), dist, only_target=target) == 0
+        files = json.loads((dist / "doc-machine/manifest.json").read_text(encoding="utf-8"))["files"]
+        assert any(item["deploy_path"] == "D:/Projects/AGENTS.md" for item in files)
+        for entry in spec.get("config_files", []):
+            output = next(item for item in files if item["deploy_path"].endswith("/" + entry["filename"]))
+            assert output["kind"] == "toml_merge"
+            assert set(output["owned_keys"]) == {"root", "returns_root"}
+
+
+def test_codex_doc_describes_project_agents_md():
+    guide = (REPO_ROOT / "docs/targets/codex.md").read_text(encoding="utf-8")
+    assert "## Project context (AGENTS.md)" in guide
+    assert "writes a protected `AGENTS.md` in each project's `local_path`" in guide
+    for path in ("README.md", "docs/README.md"):
+        assert "targets/custom-targets.md" in (REPO_ROOT / path).read_text(encoding="utf-8")
+
+
 def test_readme_project_manifest_example_compiles():
     """FR-15: a reader who follows only the README's Project manifest subsection writes a
     manifest that binds its context under `builder`, lists its folders by machine, holds no

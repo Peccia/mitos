@@ -42,6 +42,7 @@ trees:
 # except a folder that lies inside this machine's tree root: tree 1 above already writes
 # that project's page, so planning one here would collide.
 project_agents:
+  documents: index
   drift_policy: protect
   # filename at the project's local_path root:
   filename: AGENTS.md

@@ -94,15 +94,16 @@ The Mitos Context Tree is completely open and vendor-neutral:
 
 ## Project roster target block
 
-A target of your own, `registry/local/targets/<name>.yaml`, can carry a `project_roster:` block. It deploys one generated file that names the real folder of every project that has a `local_path` on that machine: the same projects the `claude-code` target writes a project `AGENTS.md` into. A downstream tool can then find every checkout from that one file.
+A [custom target](targets/custom-targets.md) can declare a `project_roster` block. It deploys one generated file that names every project with a `local_path` on that machine. A downstream tool can find each checkout from this file.
 
 ```yaml
 project_roster:
-  deploy_to_key: sdlc_root      # the machine `paths:` key the file lands in (required)
+  deploy_to_key: roster_root    # optional dedicated folder from machine paths
+  fallback_key: projects_root   # use the base projects folder when roster_root is unset
   filename: AGENTS.md           # default
   title: Projects               # the H1; default "Projects"
   drift_policy: generated       # protect | harvest | generated; default generated
 ```
 
-Each line reads `` - `<folder>/` (<slug>) — <description> ``. A folder under the `deploy_to_key` root is written relative to it (a folder name with a space is kept as is); a folder elsewhere is written absolute. A machine deploying the target must set `paths.<deploy_to_key>`. The context tree's own roster names each project folder beside its root file (`` - `<Name>/` ``).
+Each line reads `` - `<folder>/` (<slug>) — <description> ``. A folder under the resolved roster root is written relative to it. A folder elsewhere is written as an absolute path. The machine may set `paths.roster_root`, use `paths.projects_root` as shown, or rely on a literal `default` declared in the block. The context tree's own roster names each project folder beside its root file (`` - `<Name>/` ``).
 

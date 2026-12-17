@@ -2662,6 +2662,193 @@ def _roster_out(rig):
                 if o.target == "roster-demo")
 
 
+def test_block_destination_uses_key_then_fallback_then_default():
+    from copy import deepcopy
+
+    rig = _full_windows_rig()
+    rig.targets["roster-demo"] = deepcopy(_ROSTER_SPEC)
+    blocks = [spec[name] for spec in rig.targets.values() for name in
+              ("skills", "agents", "mcp_config", "mcp", "permissions", "project_roster")
+              if name in spec]
+    blocks += list(rig.targets["context-tree"]["trees"].values())
+    blocks.append({"deploy_to_key": "context_root"})
+    for original in blocks:
+        block = {**original, "fallback_key": "projects_root", "default": "~/demo"}
+        key = block.get("deploy_to_key") or block["root_key"]
+        assert planner._block_root(block, {key: "D:/Primary", "projects_root": "D:/Projects"}) == "D:/Primary"
+        if key != "projects_root":
+            assert planner._block_root(block, {"projects_root": "D:/Projects"}) == "D:/Projects"
+        assert planner._block_root(block, {}) == "~/demo"
+
+
+def test_config_files_block_formats():
+    import json
+    import tomllib
+    from copy import deepcopy
+
+    import yaml
+
+    parsers = {"toml": tomllib.loads, "json": json.loads, "yaml": yaml.safe_load}
+    rig = _roster_rig({"demo": ("Demo", "demo")})
+    spec = deepcopy(rig.targets["roster-demo"])
+    spec["config_files"] = [{"filename": f"{merge}.{fmt}", "format": fmt, "merge": merge,
+                              "default": "~/.demo", "values": {
+                                  "paths": {"root": "{{project_roster}}"},
+                                  "extra": ["{{projects_root}}", "data"]}}
+                             for fmt in parsers for merge in (False, True)]
+    rig.targets["roster-demo"] = spec
+    outputs = [out for out in planner.plan_machine(rig, "example-windows")
+               if out.deploy_path.startswith("~/.demo/")]
+    assert len(outputs) == 6
+    for out in outputs:
+        mode, fmt = out.deploy_path.rsplit("/", 1)[1].split(".")
+        merge = mode == "True"
+        assert out.kind == (f"{fmt}_merge" if merge else fmt)
+        assert out.drift_policy == ("protect" if merge else "generated")
+        assert out.lane == "content" and not out.sources
+        assert out.owned_keys == (["paths.root", "extra"] if merge else [])
+        assert parsers[fmt](out.content) == {"paths": {"root": "D:/Projects"},
+                                            "extra": ["D:/Projects", "data"]}
+    spec["config_files"][0]["values"]["paths"]["root"] = "{{missing}}"
+    with conftest_raises(loader.RegistryError, match="config file False.toml: paths.root has unresolved token {{missing}}"):
+        planner.plan_machine(rig, "example-windows")
+    spec["config_files"][0]["values"]["paths"]["root"] = "{{project_roster}}"
+    spec["config_files"][-1]["filename"] = spec["config_files"][1]["filename"]
+    with conftest_raises(loader.RegistryError, match="config path collision"):
+        planner.plan_machine(rig, "example-windows")
+
+
+def _project_agents_sharing_rig():
+    from copy import deepcopy
+
+    rig = deepcopy(reg)
+    spec = rig.targets["claude-code"]
+    rig.targets["other-coder"] = {"target": "other-coder", "role": "coding",
+                                  "project_agents": deepcopy(spec["project_agents"])}
+    rig.machines["example-windows"]["targets"] = ["other-coder", "claude-code"]
+    return rig
+
+
+def test_identical_project_files_from_two_targets_are_planned_once():
+    rig = _project_agents_sharing_rig()
+    outputs = planner.plan_machine(rig, "example-windows")
+    project_pages = [out for out in outputs if out.deploy_path.endswith("/AGENTS.md")]
+    assert project_pages
+    assert len(project_pages) == len({out.deploy_path for out in project_pages})
+    assert all(out.target == "claude-code" and out.shared_targets == ("other-coder",)
+               for out in project_pages)
+
+
+def test_differing_project_files_from_two_targets_are_refused():
+    rig = _project_agents_sharing_rig()
+    rig.targets["other-coder"]["project_agents"]["sources"] = []
+    with conftest_raises(loader.RegistryError, match="'claude-code' and 'other-coder'"):
+        planner.plan_machine(rig, "example-windows")
+
+
+def test_codex_only_machine_writes_project_agents_md():
+    from agentic.loader import Skill
+
+    rig, root = _mcp_rig({}, "none", targets=("codex",))
+    rig.projects["mitos"].setdefault("local_path", {})["pm"] = root.as_posix()
+    rig.projects["example-project"]["skills"] = ["project-notes"]
+    rig.skills["project-notes"] = Skill(
+        name="project-notes", rel="skills/project-notes/SKILL.md", body="Project notes",
+        frontmatter={"name": "project-notes", "scope": "project", "targets": ["codex"]})
+    paths = [out.deploy_path for out in planner.plan_machine(rig, "pm")]
+    checkout = (root / "home/Projects/example-project").as_posix()
+    assert paths.count(f"{checkout}/AGENTS.md") == 1
+    assert f"{checkout}/.agents/skills/project-notes/SKILL.md" in paths
+    assert f"{root.as_posix()}/AGENTS.md" not in paths
+    assert not any(path.endswith("/CLAUDE.md") for path in paths)
+
+
+def test_overlay_target_with_project_surface_gets_project_agents_and_skills():
+    from copy import deepcopy
+
+    from agentic.loader import Skill
+
+    rig, root = _mcp_rig({}, "none", targets=("codex",))
+    spec = deepcopy(rig.targets["codex"])
+    spec["target"] = spec["skills"]["include_target"] = "other-coder"
+    rig.targets["other-coder"] = spec
+    rig.machines["pm"]["targets"] = ["other-coder"]
+    rig.projects["example-project"]["skills"] = ["project-notes"]
+    rig.skills["project-notes"] = Skill(
+        name="project-notes", rel="skills/project-notes/SKILL.md", body="Project notes",
+        frontmatter={"name": "project-notes", "scope": "project", "targets": ["other-coder"]})
+    paths = [out.deploy_path for out in planner.plan_machine(rig, "pm")]
+    checkout = (root / "home/Projects/example-project").as_posix()
+    assert paths.count(f"{checkout}/AGENTS.md") == 1
+    assert f"{checkout}/.agents/skills/project-notes/SKILL.md" in paths
+    assert not any(path.endswith("/mitos/AGENTS.md") for path in paths)
+
+
+def test_project_agents_md_is_planned_once_and_shared():
+    rig, _ = _mcp_rig({}, "none", targets=("codex", "claude-code"))
+    outputs = [out for out in planner.plan_machine(rig, "pm") if out.deploy_path.endswith("/AGENTS.md")]
+    assert outputs
+    assert len(outputs) == len({out.deploy_path for out in outputs})
+    assert all(out.target == "claude-code" and out.shared_targets == ("codex",) for out in outputs)
+
+
+def test_bound_project_skill_follows_curation_and_connection_gates_on_every_target():
+    from copy import deepcopy
+
+    from agentic.loader import Skill
+
+    rig = deepcopy(reg)
+    names = ["claude-code", "antigravity", "codex"]
+    machine = rig.machines["example-windows"]
+    machine["targets"] = names
+    rig.projects["example-project"]["skills"] = ["gated-test-skill"]
+    rig.skills["gated-test-skill"] = Skill(
+        name="gated-test-skill", rel="skills/gated-test-skill/SKILL.md", body="Skill body",
+        frontmatter={"name": "gated-test-skill", "scope": "project", "targets": names})
+    plan = lambda: planner.plan_machine(rig, "example-windows")
+    assert any("gated-test-skill" in out.deploy_path for out in plan())
+    machine["skills"] = {name: {"exclude": ["gated-test-skill"]} for name in names}
+    assert all("gated-test-skill" not in out.deploy_path for out in plan())
+    machine.pop("skills")
+    rig.skills["gated-test-skill"].frontmatter["requires_server"] = "gws"
+    machine.pop("document_store", None)
+    assert all("gated-test-skill" not in out.deploy_path for out in plan())
+
+
+def test_renamed_copy_of_a_shipped_target_plans_the_same_files():
+    from copy import deepcopy
+
+    rig = deepcopy(reg)
+    machine = rig.machines["example-windows"]
+    machine["targets"] = ["claude-code"]
+    machine.pop("skills", None)
+    before = planner.plan_machine(rig, "example-windows")
+    spec = deepcopy(rig.targets["claude-code"])
+    spec["target"] = "renamed-tool"
+    rig.targets["renamed-tool"] = spec
+    machine["targets"] = ["renamed-tool"]
+    assert {(out.deploy_path, out.content) for out in before} == {
+        (out.deploy_path, out.content) for out in planner.plan_machine(rig, "example-windows")}
+
+
+def test_planning_ignores_target_and_registry_order():
+    from copy import deepcopy
+
+    from agentic.commands import _payload
+
+    rig = deepcopy(_full_windows_rig())
+    rig.targets["roster-demo"] = deepcopy(_ROSTER_SPEC)
+    rig.machines["example-windows"]["targets"] = [
+        "claude-code", "codex", "antigravity", "context-tree", "claude-app", "roster-demo"]
+    rig.machines["example-windows"]["paths"]["demo_root"] = "D:/Roster"
+    before = planner.plan_machine(rig, "example-windows")
+    rig.machines["example-windows"]["targets"].reverse()
+    rig.targets = dict(reversed(rig.targets.items()))
+    rig.projects = dict(reversed(rig.projects.items()))
+    assert {(out.deploy_path, _payload(out)) for out in before} == {
+        (out.deploy_path, _payload(out)) for out in planner.plan_machine(rig, "example-windows")}
+
+
 def test_project_roster_target_renders_relative_and_absolute_paths():
     """FR-5: the block names each project's real folder — relative to the root when under
     it (a folder with a space intact), absolute when outside — and omits a project with

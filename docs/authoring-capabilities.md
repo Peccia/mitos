@@ -45,7 +45,8 @@ To draft a changelog, follow these steps...
 
 ### Skill scope: global vs. project
 
-`claude-code`, `codex`, and `antigravity` offer two deploy surfaces per skill — a shared/personal
+`claude-code`, `codex`, `antigravity` and [custom targets](targets/custom-targets.md) with
+`project_surface: true` offer two deploy surfaces per skill — a shared/personal
 directory available everywhere, and a per-project directory bound through the project
 manifest. The `scope:` frontmatter key picks which one:
 
@@ -111,7 +112,7 @@ Bind a `scope: project` skill to each checkout that should receive it:
    This deploys to `<project-root>/.claude/skills/changelog/SKILL.md` (if the skill targets
    `claude-code`) and/or `<project-root>/.agents/skills/changelog/SKILL.md` (if it targets
    `codex` or `antigravity`). Those two targets share one copy when both select the skill.
-2. The skill's `SKILL.md` must list `claude-code`, `codex`, or `antigravity` in its `targets:`.
+2. The skill's `SKILL.md` must list a compatible target with `project_surface: true` in its `targets:`.
 
 ---
 
