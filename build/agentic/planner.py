@@ -763,6 +763,8 @@ def wired_servers(reg: Registry, machine_name: str,
         server = dict(source)
         if server.get("url"):
             server["url"] = (server.get("urls") or {}).get(machine_name, server["url"])
+        if "ca_cert" in server:
+            server["ca_cert"] = (reg.root / server["ca_cert"]).resolve().as_posix()
         server["entry"] = server.get("alias") or key
         if secrets is not None:
             server, missing = render.resolve_server_secrets(server, secrets.get(key) or {})
@@ -978,7 +980,7 @@ def _plan_target(reg, machine_name, spec, paths, servers) -> list[Output]:
         if root := _block_root(agents, paths):
             outputs += _plan_agents(reg, target, agents, root, machine)
     if servers:
-        for name, handler in (("mcp_config", _plan_mcp_config),
+        for name, handler in (("mcp_config", _plan_mcp_config), ("ca_config", _plan_mcp_config),
                               ("permissions", _plan_permissions), ("mcp", _plan_mcp)):
             if block := spec.get(name):
                 if root := _block_root(block, paths):

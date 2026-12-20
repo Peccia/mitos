@@ -66,6 +66,11 @@ mcp_config:
   render: claude_code_mcp_config
   drift_policy: protect
 
+ca_config:
+  default: "~/.claude/settings.json"
+  render: claude_code_ca_env
+  drift_policy: protect
+
 # Agents — Markdown subagents authored in registry/agents/ (and registry/local/agents/)
 # opting into claude-code. Deployed to claude_code_agents (~/.claude/agents/<name>.md).
 agents:

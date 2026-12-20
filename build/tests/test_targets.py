@@ -63,6 +63,70 @@ def _wired(server: dict, entry: str, key: str = "srv") -> dict:
     return {key: {**server, "entry": entry}}
 
 
+_CA_SERVER = {"url": "https://fixture.test/mcp", "ca_cert": "registry/local/connections/fixture.pem",
+              "headers": {"Authorization": "Bearer ${FIXTURE_TOKEN}"}}
+
+
+def test_wired_servers_resolve_a_relative_ca_cert():
+    rig, root = _mcp_rig({"fixture": {"url": _CA_SERVER["url"]}}, "fixture")
+    rig.servers["servers"]["fixture"].update(_CA_SERVER)
+    wired, _ = planner.wired_servers(rig, "pm")
+    assert wired["fixture"]["ca_cert"] == (root / _CA_SERVER["ca_cert"]).resolve().as_posix()
+    assert rig.servers["servers"]["fixture"]["ca_cert"] == _CA_SERVER["ca_cert"]
+
+
+def test_claude_app_desktop_render_adds_the_connection_ca():
+    servers = _wired(_CA_SERVER, "fixture")
+    servers["other"] = {"entry": "other", "url": "https://other.test/mcp"}
+    entries = render.claude_desktop_mcp_config(servers, os_name="windows")["mcpServers"]
+    assert entries["fixture"]["env"] == {"NODE_EXTRA_CA_CERTS": _CA_SERVER["ca_cert"],
+                                          "MCP_HEADER_AUTHORIZATION": "Bearer ${FIXTURE_TOKEN}"}
+    assert "env" not in entries["other"]
+
+
+def test_mcp_servers_json_carries_ca_cert_and_no_secret():
+    entries = render.mcp_servers_json(_wired({**_CA_SERVER, "env": {"OTHER": "secret"}}, "fixture"))
+    entry = entries["mcpServers"]["srv"]
+    assert entry["ca_cert"] == _CA_SERVER["ca_cert"]
+    assert {"headers", "env"}.isdisjoint(entry)
+
+
+def test_claude_code_plans_one_ca_settings_merge():
+    import json
+
+    targets = ("claude-code",)
+    urls = {key: {"url": "https://fixture.test/mcp"} for key in ("first", "second")}
+    rig, root = _mcp_rig(urls, list(urls), targets=targets)
+
+    def settings():
+        return [out for out in planner.plan_machine(rig, "pm") if out.deploy_path == "~/.claude/settings.json"]
+
+    assert settings() == []
+    definitions = rig.servers["servers"]
+    definitions["first"]["ca_cert"] = _CA_SERVER["ca_cert"]
+    output, = settings()
+    assert output.kind == "json_merge" and output.lane == "connections"
+    assert output.owned_keys == ["env.NODE_EXTRA_CA_CERTS"]
+    cert = (root / _CA_SERVER["ca_cert"]).resolve().as_posix()
+    assert json.loads(output.content) == {"env": {"NODE_EXTRA_CA_CERTS": cert}}
+
+    definitions["second"]["ca_cert"] = _CA_SERVER["ca_cert"]
+    assert len(settings()) == 1
+    definitions["second"]["ca_cert"] = "registry/local/connections/other.pem"
+    with conftest_raises(loader.RegistryError) as error:
+        settings()
+    assert "'first'" in str(error.value) and "'second'" in str(error.value)
+
+
+def test_no_target_disables_certificate_checks_for_a_ca_server():
+    servers = _wired(_CA_SERVER, "fixture")
+    for renderer in (render.claude_code_mcp_config, render.claude_code_ca_env,
+                     render.claude_desktop_mcp_config, render.antigravity_mcp_config,
+                     render.codex_mcp_config, render.mcp_servers_json):
+        content = str(renderer(servers, os_name="windows")).lower()
+        assert not any(flag in content for flag in ("--allow-http", "node_tls_reject_unauthorized", "insecure"))
+
+
 def test_antigravity_grants_normalized():
     grants = render.antigravity_permission_grants(
         _wired(reg.servers["servers"]["gws"], "gws-mcp-local", "gws"))

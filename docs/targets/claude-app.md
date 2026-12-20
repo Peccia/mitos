@@ -130,6 +130,9 @@ The variable is `MCP_HEADER_` plus the header name upper-cased with every charac
 
 **Merge, not overwrite:** Claude Desktop keeps its own preferences (theme, layout, account state) and any server you added by hand in this *same* file, so a whole-file or whole-key write would erase them. The target uses `kind: json_merge` owning `mcpServers.<entry>` for each wired server (`owned_keys: [mcpServers.example-server, …]`) — the same mechanism as Antigravity's two files — splicing the Mitos entries in and leaving every other key, and every server entry Mitos did not write, untouched. If an entry already sits under a name Mitos wires, the registry wins and the deploy replaces it.
 
+For an HTTPS server with `ca_cert`, the bridge entry's `env` also sets `NODE_EXTRA_CA_CERTS`
+to the resolved certificate path. Restart Desktop after changing the trust configuration.
+
 ## Skills
 
 Skills are staged as `.zip` files at the machine's `claude_skills_staging` path (one

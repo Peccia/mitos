@@ -14,7 +14,7 @@ import yaml
 
 from . import codex
 from .io import parse_env
-from .loader import Agent, Registry, Skill, SkillResource, document_stores
+from .loader import Agent, Registry, RegistryError, Skill, SkillResource, document_stores
 
 # how many lines plain_document inserts between sections ("\n\n" -> one blank line)
 _SEP_LINES = 1
@@ -655,9 +655,9 @@ def _is_command_server(server: dict) -> bool:
 def mcp_servers_json(servers: dict, os_name: str = "") -> dict:
     """The whole mcp.json format: one entry per wired store, keyed by SERVER KEY (never the
     harness entry name — a harness that reads this file finds a server by its name), each carrying its address (a
-    `url`, or a `command`/`args`), its transport and the flat tool list. Never `headers` or
-    `env`: this file is a whole-file output whose drift is captured to the inbox, so it holds
-    no secret. See planner.wired_servers for the server map this consumes."""
+    `url`, or a `command`/`args`), its transport, the flat tool list and the optional `ca_cert`
+    path. `headers` and `env` stay out of this whole-file output. See planner.wired_servers for
+    the server map this consumes."""
     out: dict = {}
     for key, server in servers.items():
         if _is_command_server(server):
@@ -668,6 +668,8 @@ def mcp_servers_json(servers: dict, os_name: str = "") -> dict:
         else:
             entry = {"url": server["url"],
                      "transport": server.get("transport", "streamable-http")}
+            if "ca_cert" in server:
+                entry["ca_cert"] = server["ca_cert"]
         entry["tools"] = flat_tools(server)
         out[key] = entry
     return {"mcpServers": out}
@@ -717,6 +719,16 @@ def antigravity_mcp_config(servers: dict, os_name: str = "") -> dict:
     return {"mcpServers": out}
 
 
+def claude_code_ca_env(servers: dict, os_name: str = "") -> dict:
+    """Claude Code exposes one process-wide CA file through its user settings."""
+    paths = {server["ca_cert"]: key for key, server in servers.items() if "ca_cert" in server}
+    if len(paths) > 1:
+        names = ", ".join(repr(key) for key in sorted(paths.values()))
+        raise RegistryError(f"Claude Code: servers {names} configure different ca_cert files. "
+                            "Use one shared CA bundle.")
+    return {"env": {"NODE_EXTRA_CA_CERTS": next(iter(paths))} if paths else {}}
+
+
 def claude_desktop_mcp_config(servers: dict, os_name: str = "") -> dict:
     """Claude Desktop's claude_desktop_config.json only launches **stdio** child
     processes — it does not consume a remote `url`/`type` entry, and Anthropic's
@@ -760,6 +772,8 @@ def claude_desktop_mcp_config(servers: dict, os_name: str = "") -> dict:
                 var = bridge_env_name(header)
                 bridge += ["--header", f"{header}:${{{var}}}"]
                 env[var] = value
+            if "ca_cert" in server:
+                env["NODE_EXTRA_CA_CERTS"] = server["ca_cert"]
             npx_args = ["-y", *bridge]
             if os_name == "windows":
                 entry = {"command": "cmd", "args": ["/c", "npx", *npx_args]}

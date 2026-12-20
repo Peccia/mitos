@@ -71,6 +71,12 @@ somewhere else.
 - Run `./mitos deploy --lane connections` to touch only this wiring. A server that leaves the machine's
   `document_store:` stays in the file until you prune it (see `docs/managing-state.md`).
 
+If a wired HTTPS server sets `ca_cert`, the connections lane merges `env.NODE_EXTRA_CA_CERTS`
+into `~/.claude/settings.json`. This trust setting applies process-wide. Give servers on the
+same machine one shared PEM bundle if they use multiple CAs. Restart Claude Code after changing
+the setting. When the last server using it is unwired, `./mitos deploy --machine <name> --prune`
+removes the managed key.
+
 ## Prompts — not deployed
 
 Mitos never deploys a prompt to Claude Code: a prompt has no targets and is used from the

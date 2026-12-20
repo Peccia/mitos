@@ -88,5 +88,7 @@ the same alias, choose another `alias` in Mitos. `${NAME}` values come from the 
 local secret file at deploy time. Treat the deployed Codex config as sensitive when it contains
 resolved credentials. Removing a server from `document_store:` reports its managed entry as
 an orphan. Use the same connection deploy command with `--prune` to remove that entry.
-See the [Mitos server setup guide](../connectors/custom-servers.md) and
+Configure private CA trust through Codex's process environment when a server uses `ca_cert`.
+
+See the [custom server setup guide](../connectors/custom-servers.md) and
 [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).

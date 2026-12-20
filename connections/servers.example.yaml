@@ -34,6 +34,7 @@ servers:
     #   EXAMPLE_API_KEY: "${EXAMPLE_API_KEY}"
 
     urls: {}                            # per-machine addresses, e.g. {my-laptop: http://192.168.1.20:9100/mcp}
+    # ca_cert: registry/local/connections/example-ca.pem  # HTTPS only; PEM certificates only
     # alias: example-entry              # the entry name in the harness config,
     #                                   # and the prefix its tools carry there; default: the key
     # headers:                          # request headers sent to a URL server; leave this out for a

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -902,7 +902,7 @@ def _lists_identity_sources(node: Any) -> bool:
 def _validate_target_blocks(tname: str, spec: dict) -> None:
     blocks = {name: spec[name] for name in
               ("context_file", "project_agents", "project_roster", "skills", "agents",
-               "mcp_config", "permissions", "mcp") if name in spec}
+               "mcp_config", "ca_config", "permissions", "mcp") if name in spec}
     trees = spec.get("trees", {})
     if not isinstance(trees, dict):
         raise RegistryError(f"target {tname}: trees must be a mapping")
@@ -920,6 +920,7 @@ def _validate_target_blocks(tname: str, spec: dict) -> None:
     for name, key, choices in (("agents", "format", ("markdown", "toml")),
                                ("context_file", "scope", ("project",)),
                                ("mcp_config", "format", ("json", "toml")),
+                               ("ca_config", "format", ("json", "toml")),
                                ("project_agents", "documents", ("full", "index"))):
         block = blocks.get(name, {})
         if key in block and block[key] not in choices:
@@ -949,6 +950,46 @@ def _validate_target_blocks(tname: str, spec: dict) -> None:
             raise RegistryError(f"{label}.values must be a non-empty mapping")
         if "drift_policy" in entry and entry["drift_policy"] not in ("protect", "harvest", "generated"):
             raise RegistryError(f"{label}.drift_policy must be protect, harvest or generated")
+
+
+_CERTIFICATE_PEM = re.compile(
+    r"-----BEGIN CERTIFICATE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END CERTIFICATE-----"
+)
+
+
+def _validate_server_ca(root: Path, name: str, server: dict) -> None:
+    import ssl
+
+    value = server["ca_cert"]
+    label = f"servers.{name}: ca_cert"
+    if not isinstance(value, str) or not value.strip():
+        raise RegistryError(f"{label} must be a non-empty file path")
+    label += f" {value!r}"
+    urls = server.get("urls") or {}
+    if (not isinstance(urls, dict) or not all(isinstance(url, str) and url.startswith("https://")
+                                               for url in (server.get("url"), *urls.values()))):
+        raise RegistryError(f"{label} requires HTTPS for the server URL and every override")
+    try:
+        root = root.resolve()
+        certificate = (root / value).resolve()
+        inside_overlay = certificate.is_relative_to(root / "registry" / "local")
+    except (OSError, RuntimeError, ValueError):
+        inside_overlay = False
+    if PureWindowsPath(value).anchor or not inside_overlay:
+        raise RegistryError(f"{label} must be a relative path under registry/local/")
+    try:
+        pem = certificate.read_text(encoding="ascii")
+    except (OSError, ValueError):
+        raise RegistryError(f"{label} must name a readable PEM certificate file") from None
+    blocks = _CERTIFICATE_PEM.findall(pem)
+    if not blocks or _CERTIFICATE_PEM.sub("", pem).strip():
+        raise RegistryError(f"{label} must contain only PEM CERTIFICATE blocks")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        for block in blocks:
+            context.load_verify_locations(cadata=block)
+    except ssl.SSLError:
+        raise RegistryError(f"{label} must contain valid PEM certificates") from None
 
 
 def _validate(reg: Registry) -> None:
@@ -1519,6 +1560,8 @@ def _validate(reg: Registry) -> None:
                 f"'command' (a server started from a local command)")
         if server.get("command") and not isinstance(server["command"], str):
             raise RegistryError(f"servers.{name}: command must be a string")
+        if "ca_cert" in server:
+            _validate_server_ca(reg.root, name, server)
         args = server.get("args")
         if args is not None and (not isinstance(args, list)
                                  or not all(isinstance(a, str) for a in args)):

@@ -34,6 +34,8 @@ Claude Code consumes), so Mitos treats it like the other harnesses — one skill
 
 ---
 
+For a server that uses `ca_cert`, configure private CA trust through the tool or system trust store.
+
 ## ⚙️ Configuration & machine setup
 
 To deploy assets for Antigravity on a coding workstation, list the `antigravity` target (and optionally `context-tree` if deploying context trees) in your machine profile, and define the paths where Antigravity reads them.

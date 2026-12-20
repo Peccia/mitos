@@ -216,6 +216,74 @@ def test_per_machine_server_url():
     mcp_json = next(o for o in rig_plan if o.deploy_path.endswith("mcp.json"))
     assert "http://localhost:8000/mcp" in mcp_json.content
 
+    treg.servers["servers"]["gws"]["urls"] = {"rig": "https://alternate.test/mcp"}
+    assert planner.wired_servers(treg, "rig")[0]["gws"]["url"] == "https://alternate.test/mcp"
+    assert planner.wired_servers(treg, "example-windows")[0]["gws"]["url"] == "http://localhost:8000/mcp"
+
+
+def test_server_ca_cert_validation():
+    import yaml
+    from conftest import raises
+
+    _, root = _temp_registry()
+    connection = root / "registry/local/connections"
+    connection.mkdir(parents=True, exist_ok=True)
+    cert = connection / "fixture-ca.pem"
+    valid = """-----BEGIN CERTIFICATE-----
+MIIBjDCCATGgAwIBAgIUPNM7qrl2EWwfu6PAI5p+j7rQ0BQwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPRml4dHVyZSBUZXN0IENBMCAXDTI2MTIyMDE0MTQ0OVoYDzIx
+MjYxMTI2MTQxNDQ5WjAaMRgwFgYDVQQDDA9GaXh0dXJlIFRlc3QgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASr6JfQABXOsBGZy2fLfN0wy2g49rT7bU6HxDWY
+lUVr0Z4DKHqouHug5YbJdGM+GgCabs/5r9d/M7cOxleOIy8bo1MwUTAdBgNVHQ4E
+FgQUwa20kHZRZFGH9p2OXrBKvKR/1tYwHwYDVR0jBBgwFoAUwa20kHZRZFGH9p2O
+XrBKvKR/1tYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA/d9S
+L8fvEd95g8mqPMdxZr7S+E+1JgaJYJey1TKv6/0CIQDzfdvy+4vYVIX42nz0RvKA
+QojPzWm22JtCIerZuLDFNA==
+-----END CERTIFICATE-----
+"""
+    relative = cert.relative_to(root).as_posix()
+    server = {"url": "https://fixture.test/mcp", "ca_cert": relative}
+    declaration = connection / "servers.yaml"
+
+    def load(spec):
+        declaration.write_text(yaml.safe_dump({"servers": {"fixture": spec}}), encoding="utf-8")
+        return loader.load(root)
+
+    cert.write_text(valid + "\n" + valid, encoding="ascii")
+    assert load(server).servers["servers"]["fixture"]["ca_cert"] == relative
+
+    outside = root / "fixture-ca.pem"
+    outside.write_text(valid, encoding="ascii")
+    for spec, reason in (
+        ({"command": "fixture", "ca_cert": relative}, "requires HTTPS"),
+        ({**server, "ca_cert": 1}, "non-empty file path"),
+        ({**server, "ca_cert": " "}, "non-empty file path"),
+        ({**server, "ca_cert": "registry/local/missing.pem"}, "readable PEM"),
+        ({**server, "ca_cert": str(cert)}, "relative path"),
+        ({**server, "ca_cert": "C:/fixture-ca.pem"}, "relative path"),
+        ({**server, "ca_cert": "fixture-ca.pem"}, "relative path"),
+        ({**server, "ca_cert": "registry/local/../../fixture-ca.pem"}, "relative path"),
+        ({**server, "url": "http://fixture.test/mcp"}, "requires HTTPS"),
+        ({**server, "urls": {"rig": "http://alternate.test/mcp"}}, "requires HTTPS"),
+    ):
+        with raises(loader.RegistryError) as error:
+            load(spec)
+        message = str(error.value)
+        assert "servers.fixture: ca_cert" in message and reason in message
+        if isinstance(spec["ca_cert"], str) and spec["ca_cert"].strip():
+            assert repr(spec["ca_cert"]) in message
+
+    for contents in ("private-content-marker",
+                     valid + "-----BEGIN PRIVATE KEY-----\nprivate-content-marker\n-----END PRIVATE KEY-----",
+                     "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----"):
+        cert.write_text(contents, encoding="ascii")
+        with raises(loader.RegistryError) as error:
+            load(server)
+        message = str(error.value)
+        assert "servers.fixture: ca_cert" in message and relative in message
+        assert "private-content-marker" not in message and "YWJj" not in message
+
+
 def test_retired_user_keys_warn_naming_the_line():
     """user.yaml key 'default_deliverables' was retired in M6.
     If present, loader emits a warning naming the file and the line number to delete.

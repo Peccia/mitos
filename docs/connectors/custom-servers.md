@@ -27,6 +27,8 @@ servers:
 ```
 
 ### Key Fields:
+
+- `ca_cert` points to a PEM certificate bundle under `registry/local/`, relative to the Mitos checkout. Use it with HTTPS in `url` and every per-machine `urls` override. Supported targets receive the resolved path. Keep the CA's private key on the server.
 - `transport`: `streamable-http` (default), `http`, or `sse` for a `url:` server. For a local subprocess server, set `command:` (plus optional `args:` and `env:`) instead of `url:`.
 - `url` / `urls`: The default endpoint, plus a map of per-machine overrides (e.g. if one host reaches the server over your LAN).
 - `env_template` / `env_local`: The tracked variable template and the gitignored file holding real secrets (merged at deploy time — secrets never enter git).

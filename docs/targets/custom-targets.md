@@ -37,8 +37,9 @@ checkouts. Each declared file can set a `drift_policy` of `protect`, `harvest`, 
 | `skills` | Copies skill folders (`mode: copy`) or stages archives (`mode: zip`). `subdir` can use `{name}` and `{category}`. `frontmatter` selects `full`, `minimal`, or a named metadata format. `include_target` selects compatible skills and defaults to this target. A `project_surface` with skills requires a `project_subdir` relative to the checkout, such as `.agents/skills/{name}`. |
 | `agents` | Writes subagents under the resolved destination and optional `subdir`. Choose `format: markdown` (default) or `toml`. For Markdown, `supports_skills` and `has_goal` control the emitted skills and goal. |
 | `mcp_config` | Surgically merges a server table into a tool-owned JSON or TOML file (`format: json` or `toml`). Set `render` to the builder name. If set, `filename` is appended to the resolved directory. Otherwise the destination is the file path. |
+| `ca_config` | Uses the same merge format on the connections lane. Set `render` to a CA settings renderer such as `claude_code_ca_env`. |
 | `permissions` | Surgically merges permission lists from `render` into `filename`. `owned` identifies the dotted list path and `owned_prefix` identifies entries Mitos manages, with `{entry}` filled by the server alias. |
-| `mcp` | Writes a whole JSON file at `filename` using `render` (`mcp_servers_json` by default). Use this block for files Mitos owns. |
+| `mcp` | Writes a whole JSON file at `filename` using `render` (`mcp_servers_json` by default). A harness `mcp.json` carries each connection's resolved `ca_cert` path when set. Use this block for files Mitos owns. |
 | `config_files` | Writes one or more structured settings files from machine values. See the example below. |
 
 When two targets produce the same project file with the same contents and provenance,
