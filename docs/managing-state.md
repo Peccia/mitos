@@ -120,8 +120,8 @@ when its deployed copy drifts:
 
 **Capture exemptions:** `env` files (the intake queue must never hold secrets — their canonical
 source is your `.local/` overlay), staged `.zip` skills (binary build artifacts), `generated` files
-(no partial to route to), MCP config from `connections/`, and every merged TOML, JSON, or YAML
-file are excluded from inbox capture during deploy and prune.
+(no partial to route to), every output on the connections lane, and every merged TOML, JSON,
+or YAML file are excluded from inbox capture during deploy and prune.
 
 **Skill supporting files.** A skill's `examples/`, `scripts/`, `references/`, `templates/` and
 `resources/` files deploy alongside

@@ -593,7 +593,8 @@ def _project_prose(reg: Registry, proj: dict, audience: str) -> tuple[str | None
     return None, ""
 
 
-def _selected_skills(reg: Registry, sk_spec: dict, machine: dict | None = None) -> list:
+def _selected_skills(reg: Registry, sk_spec: dict, machine: dict | None = None,
+                     wired: set[str] | None = None) -> list:
     """Skills a target receives, for ONE machine. Two layers compose:
     - push: the skill's `targets:` frontmatter declares which tools it is FOR;
     - pull: the machine profile's optional `skills: {<target>: {include:/exclude:}}`
@@ -603,7 +604,8 @@ def _selected_skills(reg: Registry, sk_spec: dict, machine: dict | None = None) 
 
     On top of those two, a third, non-curatable gate: a skill declaring
     `requires_server:` is dropped unless this machine declares that server in its
-    `document_store:`. A skill that is nothing but instructions for one MCP server's
+    `document_store:`. A deploy narrows the gate to the servers it actually wires after
+    resolving credentials. A skill that is nothing but instructions for one MCP server's
     tools is noise — or worse, a dangling instruction — on a box where that server was
     never wired, and a brand-new coding-harness user should not have to hand-write an
     `exclude:` list to keep the maintainer's workspace skills off their machine.
@@ -621,6 +623,8 @@ def _selected_skills(reg: Registry, sk_spec: dict, machine: dict | None = None) 
     manual = is_manual_skill_target({"skills": sk_spec})
     curation = {} if manual else (((machine or {}).get("skills") or {}).get(tgt) or {})
     stores = skill_stores(reg, machine or {}, tgt)
+    if wired is not None:
+        stores &= wired
     return [s for s in reg.skills.values()
             if skill_gate(s, tgt, manual, curation, stores) is None]
 
@@ -635,9 +639,9 @@ def skill_stores(reg: Registry, machine: dict, target: str) -> set[str]:
 
 def skill_gate(skill, target: str, manual: bool, curation: dict, stores: set) -> str | None:
     """Whether ONE skill reaches ONE target on ONE machine: None when it does, otherwise the
-    reason it does not. This is the single gate `_selected_skills` filters on (deploy) and the
-    console's Permissions view prints (`review.permissions_index`), so the view can never say
-    something the deploy does not do. The checks run in the order the docstring above lists
+    reason it does not. `_selected_skills` also narrows `stores` to the wired set on deploy.
+    The console's Permissions view (`review.permissions_index`) previews the declared stores.
+    The checks run in the order the docstring above lists
     them: targeted, then the non-curatable connection gate, then the machine's curation.
     `curation` is the machine's `skills: {<target>: {...}}` block, already `{}` for a manual
     target (`manual` is accepted so a caller states it; it is never consulted twice)."""
@@ -975,7 +979,7 @@ def _plan_target(reg, machine_name, spec, paths, servers) -> list[Output]:
         if root := _block_root(roster, paths):
             outputs += _plan_project_roster(reg, machine_name, target, roster, root)
     if skills := spec.get("skills"):
-        outputs += _plan_skills(reg, machine_name, spec, skills, paths)
+        outputs += _plan_skills(reg, machine_name, spec, skills, paths, servers)
     if agents := spec.get("agents"):
         if root := _block_root(agents, paths):
             outputs += _plan_agents(reg, target, agents, root, machine)
@@ -1170,11 +1174,12 @@ def _plan_project_roster(reg, machine_name, target, block, root) -> list[Output]
                    content, block.get("drift_policy", "generated"))]
 
 
-def _plan_skills(reg, machine_name, spec, block, paths) -> list[Output]:
+def _plan_skills(reg, machine_name, spec, block, paths, servers=None) -> list[Output]:
     target = spec["target"]
     machine = reg.machines[machine_name]
+    wired = set(servers) if servers is not None else None
     selected = {skill.name: skill for skill in _selected_skills(
-        reg, {"include_target": target, **block}, machine)}
+        reg, {"include_target": target, **block}, machine, wired=wired)}
     surface = spec.get("project_surface")
     outputs = []
     if root := _block_root(block, paths):

@@ -87,7 +87,8 @@ requires_server: my-server  # a server key from your registry/local/connections/
 
 It then deploys **only** to machines that declare that server in their profile's
 `document_store:` — the same field that decides which connection sections a node may
-name. A machine that omits `document_store:` (as every shipped
+name. Deploy withholds the guide when a missing secret leaves its server unwired.
+A machine that omits `document_store:` (as every shipped
 `machines/example-*.yaml` use-case template does) receives no connection-bound skill at
 all, and `deploy` says so:
 

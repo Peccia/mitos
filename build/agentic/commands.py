@@ -115,6 +115,12 @@ def _live_hash(o: Output, dest: Path) -> str:
 MERGE_KINDS = ("yaml_merge", "json_merge", "toml_merge")
 
 
+def _captures_drift(output: Output) -> bool:
+    # Merge and connection files can hold machine-local credentials.
+    return (output.kind not in ("env", "zip", *MERGE_KINDS)
+            and output.lane != "connections" and output.drift_policy != "generated")
+
+
 def _merge_scope(outputs: list[Output]) -> tuple[dict[str, set], dict[str, set]]:
     """What the merge outputs in `outputs` own, per deploy path: (keys, prefixes). A path with
     owned prefixes owns its keys as LISTS those prefixes live in (an allow list), not as
@@ -901,8 +907,10 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
         if s.state in ("drift", "conflict"):
             if s in hard_blocked or (s in blocked and not force):
                 flag = "  <-- protected, blocked"
-            else:
+            elif _captures_drift(s.output):
                 flag = "  <-- will capture to inbox/, then overwrite"
+            else:
+                flag = "  <-- will overwrite"
         print(f"  [{s.state:9}] {s.output.deploy_path}{(' — ' + s.detail) if s.detail else ''}{flag}")
     if orphans or entry_orphans:
         note = ("files will be deleted (drifted ones captured to inbox/ first); merge entries "
@@ -962,8 +970,8 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             dest = _dest(p, root)
             entry = prior.get(p) or {}
             sources = entry.get("sources") or []
-            from_connections = any(str(s_).replace("\\", "/").startswith("connections/")
-                                   for s_ in sources)
+            from_connections = entry.get("lane") == "connections" or any(
+                str(source).replace("\\", "/").startswith("connections/") for source in sources)
             if dest.exists() and entry.get("kind") is None and from_connections:
                 # an MCP config an earlier release wrote whole: its lock entry has no keys, so
                 # it cannot be pruned entry by entry and the file may hold the user's own
@@ -1047,14 +1055,9 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
             if prev:
                 files_record[o.deploy_path] = prev
             continue
-        if (s.state in ("drift", "conflict") and o.kind not in ("env", "zip")
-                and o.drift_policy != "generated"):
+        if s.state in ("drift", "conflict") and _captures_drift(o):
             # about to overwrite an in-place edit (harvest policy, or protect + --force):
             # snapshot it into inbox/ first — the proposal must survive the deploy.
-            # Exempt: env files (inbox/ is tracked in git and must never hold secrets;
-            # their canonical local source is the .local/ overlay), staged zips (binary
-            # build artifacts), and "generated" graph-tree files (no registry partial to
-            # route an edit back to — they are regenerated from registry/graph/).
             folder = _capture_to_inbox(reg, machine, s, lock, root)
             captured += 1
             captured_paths.append(folder.relative_to(lock_base).as_posix())

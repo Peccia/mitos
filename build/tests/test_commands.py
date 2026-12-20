@@ -1565,7 +1565,7 @@ def _set_store(tmp, store):
     return loader.load(tmp)
 
 
-def _deploy_quietly(r, root, force=False, dry_run=False, **kw):
+def _deploy_quietly(r, root, force=False, dry_run=False, *, expected=0, **kw):
     import contextlib
     import io
 
@@ -1573,7 +1573,7 @@ def _deploy_quietly(r, root, force=False, dry_run=False, **kw):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = cmd_deploy(r, "pm", dry_run=dry_run, force=force, root=root, **kw)
-    assert rc == 0, out.getvalue()
+    assert rc == expected, out.getvalue()
     return out.getvalue()
 
 
@@ -1727,8 +1727,8 @@ _SECRET_RIG = dict(targets=("claude-code", "antigravity", "claude-app", "overlay
 def test_secret_values_reach_harness_configs_but_never_dist_or_inbox():
     """FR-19, FR-20, CON-6 (T-8): a deploy writes a server's secret header and a command server's
     secret env value from `.local/` into the harness configs, while the compiled output, the
-    lockfile, the agent mcp.json and everything under the inbox — a drifted-file capture and a
-    prune included — hold neither value."""
+    lockfile and agent mcp.json hold neither value. Deploy leaves the inbox empty when it
+    replaces a drifted connection file or prunes a connection entry."""
     import contextlib
     import io
     import json
@@ -1776,18 +1776,17 @@ def test_secret_values_reach_harness_configs_but_never_dist_or_inbox():
     assert not [s for s in secrets if s in mcp_text]
     assert not [s for s in secrets if s in (root / ".deploy-lock.json").read_text(encoding="utf-8")]
 
-    # a hand-edited agent mcp.json drifts: --force captures it to the inbox, with no value in it
+    # A tool can add credentials to a live connection file after deploy.
     mcp_file = root / safe_rel(f"{home}/ContextTree/mcp.json")
-    mcp_file.write_text(mcp_text.replace('"mcpServers"', '"edited": 1, "mcpServers"'), encoding="utf-8")
-    _deploy_quietly(r, root, force=True)
-    # and a prune after the URL server leaves: still nothing valued under the inbox
+    edited = json.loads(mcp_text)
+    edited["mcpServers"]["url-s"]["headers"] = {"Authorization": "Bearer hand-entered-fixture-token"}
+    mcp_file.write_text(json.dumps(edited), encoding="utf-8")
+    changed = _deploy_quietly(r, root, force=True)
+    assert "will overwrite" in changed and "will capture to inbox" not in changed
+    assert json.loads(mcp_file.read_text(encoding="utf-8")) == json.loads(mcp_text)
     r2 = _set_store(tmp, ["cmd-s"])
     _deploy_quietly(r2, root, prune=True)
-    inbox = _loader.inbox_dir(r2, root)
-    files = [f for f in inbox.rglob("*") if f.is_file()] if inbox.exists() else []
-    assert files, "the drifted mcp.json should have been captured"
-    for f in files:
-        assert not [s for s in secrets if s in f.read_bytes().decode("utf-8", "ignore")], f
+    assert not _loader.inbox_dir(r2, root).exists()
     assert "url-s" not in live(f"{home}/.claude.json")
     assert "Authorization" not in json.dumps(live(f"{home}/Claude/claude_desktop_config.json"))
 
@@ -1843,6 +1842,83 @@ def test_missing_secret_names_server_and_leaves_it_unwired():
         assert "url-miss" in wired(path), f"{path}: a held entry is never pruned"
     # the agent mcp.json is a whole file regenerated from what is wired: it simply lacks the server
     assert "url-miss" not in wired(f"{home}/ContextTree/mcp.json")
+
+
+def test_connection_bound_skill_follows_the_wired_server(tmp_path, monkeypatch):
+    import socket
+
+    from agentic.commands import cmd_compile
+
+    def unexpected_connection(*args, **kwargs):
+        raise AssertionError("compile or deploy attempted to contact the fixture server")
+
+    monkeypatch.setattr(socket.socket, "connect", unexpected_connection)
+    servers = {"fixture": {"url": "http://127.0.0.1:1/mcp",
+                           "headers": {"Authorization": "Bearer ${FIXTURE_TOKEN}"}}}
+    paths = {"claude_code_skills": "~/.claude/skills", "claude_skills_staging": "~/ClaudeSkills",
+             "claude_code_agents": "~/.claude/agents", "claude_desktop_config": "~/Claude/config.json",
+             "claude_code_config": "~/.claude.json"}
+    _, root = _mcp_rig(servers, "fixture", targets=("claude-code", "claude-app"),
+                       checkouts=(), extra_paths=paths)
+    skill = root / "registry/local/skills/fixture-guide/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: fixture-guide\ndescription: Operate the fixture server.\n"
+                     "targets: [claude-code, claude-app]\nrequires_server: fixture\n---\n"
+                     "# Fixture guide\n", encoding="utf-8")
+    rig = loader.load(root)
+    dist = tmp_path / "compiled"
+    assert cmd_compile(rig, dist) == 0
+    assert any(dist.rglob("fixture-guide/SKILL.md")) and any(dist.rglob("fixture-guide.zip"))
+
+    deployment = tmp_path / "deployment"
+    keyless = _deploy_quietly(rig, deployment, dry_run=True)
+    assert "fixture-guide" not in keyless
+    assert "needs secret 'FIXTURE_TOKEN', missing from .local/fixture.env" in keyless
+    _deploy_quietly(rig, deployment)
+    assert not list(deployment.rglob("fixture-guide*"))
+
+    local = root / ".local"
+    local.mkdir()
+    (local / "fixture.env").write_text("FIXTURE_TOKEN=local-fixture-value\n", encoding="utf-8")
+    keyed = _deploy_quietly(rig, deployment, dry_run=True)
+    assert "fixture-guide/SKILL.md" in keyed and "fixture-guide.zip" in keyed
+    _deploy_quietly(rig, deployment)
+    assert any(deployment.rglob("fixture-guide/SKILL.md")) and any(deployment.rglob("fixture-guide.zip"))
+
+
+def test_forced_connection_conflict_is_never_captured(tmp_path):
+    servers = {"fixture": {"url": "https://fixture.test/mcp",
+                           "headers": {"Authorization": "Bearer ${FIXTURE_TOKEN}"}}}
+    rig, root = _mcp_rig(servers, "fixture", targets=("codex",))
+    local = root / ".local"
+    local.mkdir()
+    (local / "fixture.env").write_text("FIXTURE_TOKEN=local-fixture-value\n", encoding="utf-8")
+    config = tmp_path / ".codex/config.toml"
+    config.parent.mkdir()
+    original = '[mcp_servers.fixture]\nurl = "https://other.test/mcp"\n'
+    original += 'http_headers = {Authorization = "Bearer hand-entered-fixture-token"}\n'
+    config.write_text(original, encoding="utf-8")
+
+    output = _deploy_quietly(rig, tmp_path, force=True, expected=1)
+    assert "conflict" in output and "refusing to deploy" in output
+    assert config.read_text(encoding="utf-8") == original
+    assert not _inbox(tmp_path).exists()
+    assert "local-fixture-value" not in output and "hand-entered-fixture-token" not in output
+
+
+def test_forced_merge_conflict_in_a_content_config_is_never_captured(tmp_path):
+    root, _ = _config_rig()
+    rig = loader.load(root)
+    config = tmp_path / ".tool/settings.toml"
+    config.parent.mkdir()
+    original = 'root = "custom"\noperator_token = "hand-entered-fixture-token"\n'
+    config.write_text(original, encoding="utf-8")
+
+    output = _deploy_quietly(rig, tmp_path, force=True, expected=1)
+    assert "conflict" in output and "refusing to deploy" in output
+    assert config.read_text(encoding="utf-8") == original
+    assert not _inbox(tmp_path).exists()
+    assert "hand-entered-fixture-token" not in output
 
 
 def test_sync_status_json_stdout_is_one_object_under_a_compiler_notice(monkeypatch):

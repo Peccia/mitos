@@ -1088,6 +1088,26 @@ def test_mcp_empty_listing_is_not_an_error():
         pass
 
 
+def test_connector_for_store_never_reads_secrets_without_graph_enum(monkeypatch):
+    from conftest import _mcp_rig, raises
+    from agentic import io
+    from agentic.connectors import connector_for_store
+    from agentic.connectors.base import ConnectorError
+    from agentic.connectors import mcp
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("an enumeration-free server must stay offline")
+
+    monkeypatch.setattr(io, "read_server_secrets", unexpected)
+    monkeypatch.setattr(mcp, "MCPConnector", unexpected)
+    servers = {"fixture": {"url": "https://fixture.test/mcp",
+                           "headers": {"Authorization": "Bearer ${FIXTURE_TOKEN}"}}}
+    rig, root = _mcp_rig(servers, "fixture")
+    with raises(ConnectorError) as error:
+        connector_for_store(rig, "fixture", root=root)
+    assert "fixture" in str(error.value) and "has no graph_enum mapping" in str(error.value)
+
+
 def test_connector_for_store_resolves_override_url_from_active_machine():
     """connector_for_store resolves a server's URL override based on the active machine's git config."""
     from agentic.connectors import connector_for_store
