@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- HTTPS connections can declare a private-overlay CA bundle. Claude Code and the Claude Desktop bridge receive its trust path, and custom harnesses can read it from `mcp.json`.
+- HTTPS connections can declare a private-overlay CA bundle. Claude Code and custom targets can merge its path into a JSON or TOML setting through `ca_config`. The Claude Desktop bridge receives the path through its environment, and custom harnesses can read it from `mcp.json`.
 
 ## [0.6.0] - 2026-12-16
 

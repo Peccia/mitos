@@ -59,6 +59,29 @@ def test_config_files_entries_are_validated():
             loader.load(root)
 
 
+def test_ca_config_requires_a_declarative_key_and_destination():
+    import yaml
+    from conftest import raises
+
+    _, root = _temp_registry()
+    spec = root / "registry/local/targets/ca-demo.yaml"
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    base = {"key": "tls.ca_file", "default": "~/.client/settings.json"}
+    for block, issue in (
+        ({"default": base["default"]}, "ca_config.key"),
+        ({**base, "key": ["tls", "ca_file"]}, "ca_config.key"),
+        ({**base, "key": "tls..ca_file"}, "ca_config.key"),
+        ({"key": base["key"]}, "ca_config.deploy_to_key"),
+        ({**base, "render": "old_renderer"}, "Replace 'render' with 'key'"),
+        ({**base, "filename": "../settings.json"}, "ca_config.filename"),
+        ({**base, "format": "ini"}, "ca_config.format"),
+        ({**base, "drift_policy": "unknown"}, "ca_config.drift_policy"),
+    ):
+        spec.write_text(yaml.safe_dump({"target": "ca-demo", "ca_config": block}), encoding="utf-8")
+        with raises(loader.RegistryError, match=issue):
+            loader.load(root)
+
+
 def test_core_registry_integrity():
     """Guard against man-in-the-middle tampering and unauthorized repo cloning.
 
@@ -223,24 +246,13 @@ def test_per_machine_server_url():
 
 def test_server_ca_cert_validation():
     import yaml
-    from conftest import raises
+    from conftest import TEST_CA_PEM, raises
 
     _, root = _temp_registry()
     connection = root / "registry/local/connections"
     connection.mkdir(parents=True, exist_ok=True)
     cert = connection / "fixture-ca.pem"
-    valid = """-----BEGIN CERTIFICATE-----
-MIIBjDCCATGgAwIBAgIUPNM7qrl2EWwfu6PAI5p+j7rQ0BQwCgYIKoZIzj0EAwIw
-GjEYMBYGA1UEAwwPRml4dHVyZSBUZXN0IENBMCAXDTI2MTIyMDE0MTQ0OVoYDzIx
-MjYxMTI2MTQxNDQ5WjAaMRgwFgYDVQQDDA9GaXh0dXJlIFRlc3QgQ0EwWTATBgcq
-hkjOPQIBBggqhkjOPQMBBwNCAASr6JfQABXOsBGZy2fLfN0wy2g49rT7bU6HxDWY
-lUVr0Z4DKHqouHug5YbJdGM+GgCabs/5r9d/M7cOxleOIy8bo1MwUTAdBgNVHQ4E
-FgQUwa20kHZRZFGH9p2OXrBKvKR/1tYwHwYDVR0jBBgwFoAUwa20kHZRZFGH9p2O
-XrBKvKR/1tYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA/d9S
-L8fvEd95g8mqPMdxZr7S+E+1JgaJYJey1TKv6/0CIQDzfdvy+4vYVIX42nz0RvKA
-QojPzWm22JtCIerZuLDFNA==
------END CERTIFICATE-----
-"""
+    valid = TEST_CA_PEM
     relative = cert.relative_to(root).as_posix()
     server = {"url": "https://fixture.test/mcp", "ca_cert": relative}
     declaration = connection / "servers.yaml"

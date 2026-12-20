@@ -58,9 +58,10 @@ def test_cli_shims_agree_with_each_other():
 
 def test_custom_target_doc_examples_compile():
     import json
+    import tomllib
 
     import yaml
-    from conftest import _temp_registry
+    from conftest import TEST_CA_PEM, _temp_registry
     from agentic import commands, loader
 
     pages = (REPO_ROOT / "docs/targets/custom-targets.md", REPO_ROOT / "docs/context-tree.md")
@@ -74,9 +75,20 @@ def test_custom_target_doc_examples_compile():
         overlay = root / "registry/local/targets"
         overlay.mkdir(parents=True, exist_ok=True)
         (overlay / f"{target}.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
+        machine = {"name": "doc-machine", "os": "windows", "targets": [target],
+                   "paths": {"projects_root": "D:/Projects"}}
+        ca_config = spec.get("ca_config")
+        if ca_config:
+            connection = next(sample for sample in samples if "servers" in sample)
+            name, = connection["servers"]
+            cert = root / connection["servers"][name]["ca_cert"]
+            cert.parent.mkdir(parents=True, exist_ok=True)
+            cert.write_text(TEST_CA_PEM, encoding="ascii")
+            (root / "registry/local/connections/servers.yaml").write_text(
+                yaml.safe_dump(connection), encoding="utf-8")
+            machine["document_store"] = name
         (root / "machines/doc-machine.yaml").write_text(
-            f"name: doc-machine\nos: windows\ntargets: [{target}]\n"
-            "paths: {projects_root: 'D:/Projects'}\n", encoding="utf-8")
+            yaml.safe_dump(machine), encoding="utf-8")
         projects = root / "registry/local/projects"
         projects.mkdir(parents=True, exist_ok=True)
         (projects / "doc-project.yaml").write_text(
@@ -85,7 +97,16 @@ def test_custom_target_doc_examples_compile():
         dist = root / "dist"
         assert commands.cmd_compile(loader.load(root), dist, only_target=target) == 0
         files = json.loads((dist / "doc-machine/manifest.json").read_text(encoding="utf-8"))["files"]
-        assert any(item["deploy_path"] == "D:/Projects/AGENTS.md" for item in files)
+        if "project_roster" in spec:
+            assert any(item["deploy_path"] == "D:/Projects/AGENTS.md" for item in files)
+        if ca_config:
+            key = ca_config["key"]
+            output, = (item for item in files if item["owned_keys"] == [key])
+            assert output["deploy_path"] == ca_config["default"] and output["kind"] == "toml_merge"
+            value = tomllib.loads((dist / "doc-machine" / output["dist_rel"]).read_text(encoding="utf-8"))
+            for part in key.split("."):
+                value = value[part]
+            assert value == cert.resolve().as_posix()
         for entry in spec.get("config_files", []):
             output = next(item for item in files if item["deploy_path"].endswith("/" + entry["filename"]))
             assert output["kind"] == "toml_merge"

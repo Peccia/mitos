@@ -205,7 +205,8 @@ a folder holding anything else is never removed. Deletion is never a silent side
 
 **7. Configs shared with another tool (`merge`).** MCP wiring owns `mcpServers.<entry>` in
 JSON or `mcp_servers.<entry>` in Codex TOML. A custom `config_files` merge owns the dotted
-leaf paths in its `values` mapping. Antigravity owns only its `mcp(<entry>/…)` grants in
+leaf paths in its `values` mapping. A `ca_config` merge owns its declared `key` and requires
+each existing parent setting to be an object or table. Antigravity owns only its `mcp(<entry>/…)` grants in
 the allow list. Mitos preserves settings outside these paths. A TOML merge refuses an
 existing unowned key at the same path and reports unreadable files without printing their contents.
 Mitos builds the merge in memory and writes it atomically when it changes. Edit MCP settings
@@ -215,7 +216,8 @@ machine profile. See [custom targets](targets/custom-targets.md#structured-confi
 **8. Merge entries are tracked by key, so a removed one is reported.** Every merge path gets a
 lock record of the entries it owns. The record carries `kind`, `drift_policy`, `owned_keys`,
 `owned_prefixes`, `sources`, `target`, `lane`, and `shared_targets` for consumers of a shared output.
-When a server leaves `document_store` or a setting leaves a `config_files` block, the deploy lists it as
+When a server leaves `document_store`, a CA setting is retired, or a setting leaves a `config_files` block,
+the deploy lists the retired keys as
 `[orphan   ] <file> → <key>` (a grant prefix as `<prefix>*`) and **leaves it in place**, in the
 file and in the lock. `./mitos deploy --prune` then deletes exactly those dict keys and only the list
 elements with a stale prefix — never the file, never the allow list itself, and nothing is captured

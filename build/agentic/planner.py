@@ -65,6 +65,7 @@ class Output:
                                     # so adopt can route edits back without in-file markers
     yields: bool = False            # a full project page yields to its context-tree page
     project_file: bool = False      # can be shared with another target serving the project
+    strict_parents: bool = False    # JSON merge refuses to replace a non-object parent
 
     def includes_target(self, target: str | None) -> bool:
         return target is None or self.target == target or target in self.shared_targets
@@ -984,11 +985,13 @@ def _plan_target(reg, machine_name, spec, paths, servers) -> list[Output]:
         if root := _block_root(agents, paths):
             outputs += _plan_agents(reg, target, agents, root, machine)
     if servers:
-        for name, handler in (("mcp_config", _plan_mcp_config), ("ca_config", _plan_mcp_config),
+        for name, handler in (("mcp_config", _plan_mcp_config),
                               ("permissions", _plan_permissions), ("mcp", _plan_mcp)):
             if block := spec.get(name):
                 if root := _block_root(block, paths):
                     outputs += handler(target, block, root, servers, machine.get("os", ""))
+        if ca_config := spec.get("ca_config"):
+            outputs += _plan_ca_config(target, ca_config, paths, servers)
     for entry in spec.get("config_files", []):
         outputs.append(_plan_config_file(reg, spec, entry, paths, machine))
     return outputs
@@ -1252,19 +1255,44 @@ def _plan_agents(reg, target, block, root, machine) -> list[Output]:
 
 
 def _plan_mcp_config(target, block, root, servers, os_name) -> list[Output]:
-    is_toml = block.get("format") == "toml"
     render_fn = getattr(render, block.get("render", "mcp_servers_json"))
     document = render_fn(servers, os_name=os_name)
     prefix, entries = next(iter(document.items()), ("", {}))
     if not entries:
         return []
+    return [_connection_config_merge(target, block, root, document, [f"{prefix}.{entry}" for entry in entries])]
+
+
+def _plan_ca_config(target, block, paths, servers) -> list[Output]:
+    certificates = {name: server["ca_cert"] for name, server in servers.items() if "ca_cert" in server}
+    if not certificates:
+        return []
+    label = f"target {target}: ca_config"
+    root = _block_root(block, paths)
+    if not root:
+        raise RegistryError(f"{label} has no destination")
+    bundles = set(certificates.values())
+    if len(bundles) > 1:
+        names = ", ".join(repr(name) for name in sorted(certificates))
+        raise RegistryError(f"{label}: servers {names} configure different ca_cert files. "
+                            "Use one shared CA bundle.")
+
+    key = block["key"]
+    document = next(iter(bundles))
+    for part in reversed(key.split(".")):
+        document = {part: document}
+    return [_connection_config_merge(target, block, root, document, [key], strict_parents=True)]
+
+
+def _connection_config_merge(target, block, root, document, owned_keys, *, strict_parents=False) -> Output:
+    is_toml = block.get("format") == "toml"
     deploy_path = f"{root.rstrip('/')}/{block['filename']}" if block.get("filename") else root
     kind = "toml_merge" if is_toml else "json_merge"
     content = tomlkit.dumps(document) if is_toml else _json(document)
-    return [Output(target, kind, deploy_path, f"{target}/{safe_rel(deploy_path)}", content,
-                   block.get("drift_policy", "protect"), sources=["connections/servers.yaml"],
-                   target_file=deploy_path, owned_keys=[f"{prefix}.{entry}" for entry in entries],
-                   lane="connections")]
+    return Output(target, kind, deploy_path, f"{target}/{safe_rel(deploy_path)}", content,
+                  block.get("drift_policy", "protect"), sources=["connections/servers.yaml"],
+                  target_file=deploy_path, owned_keys=owned_keys, lane="connections",
+                  strict_parents=strict_parents)
 
 
 def _plan_permissions(target, block, root, servers, os_name) -> list[Output]:

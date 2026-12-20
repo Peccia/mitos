@@ -56,6 +56,81 @@ def test_config_file_merge_keeps_user_keys_and_writes_no_inbox_candidate(tmp_pat
     assert not loader.inbox_dir(loader.load(root), tmp_path).exists()
 
 
+def test_custom_ca_config_compiles_deploys_and_prunes_only_its_key(tmp_path):
+    import json
+    import tomllib
+    from conftest import TEST_CA_PEM
+    from agentic import commands
+
+    fixture = {"url": "https://fixture.test/mcp", "headers": {"Authorization": "Bearer ${FIXTURE_TOKEN}"}}
+    _, root = _mcp_rig({"fixture": fixture}, "fixture", targets=(), checkouts=(),
+                       extra_paths={"client_settings_dir": "~/machine-client"})
+    overlay = root / "registry/local"
+    cert = overlay / "connections/fixture-ca.pem"
+    cert.write_text(TEST_CA_PEM, encoding="ascii")
+    servers = overlay / "connections/servers.yaml"
+    servers.write_text(yaml.safe_dump({"servers": {"fixture": {
+        **fixture, "ca_cert": cert.relative_to(root).as_posix()}}}), encoding="utf-8")
+
+    toml_target = {"default": "~/.my-client", "deploy_to_key": "client_settings_dir", "filename": "settings.toml",
+                   "format": "toml", "key": "tls.ca_file"}
+    json_target = {"default": "~/.json-client/settings.json", "key": "tls.trust.bundle"}
+    targets = overlay / "targets"
+    targets.mkdir(parents=True, exist_ok=True)
+    for name, ca_config in (("toml-client", toml_target), ("json-client", json_target)):
+        (targets / f"{name}.yaml").write_text(
+            yaml.safe_dump({"target": name, "ca_config": ca_config}), encoding="utf-8")
+    profile = root / "machines/pm.yaml"
+    machine = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    machine["targets"] = ["toml-client", "json-client"]
+    profile.write_text(yaml.safe_dump(machine), encoding="utf-8")
+    rig = loader.load(root)
+
+    cert_path = cert.resolve().as_posix()
+    cases = {
+        "~/machine-client/settings.toml": (tomllib.loads, '[tls]\nverify = true\n',
+                                           {"tls": {"ca_file": cert_path}},
+                                           {"tls": {"verify": True, "ca_file": cert_path}}),
+        "~/.json-client/settings.json": (json.loads, '{"tls":{"trust":{"verify":true}}}',
+                                         {"tls": {"trust": {"bundle": cert_path}}},
+                                         {"tls": {"trust": {"verify": True, "bundle": cert_path}}}),
+    }
+    dist = tmp_path / "dist"
+    deployed = tmp_path / "live"
+    assert commands.cmd_compile(rig, dist) == 0
+    for output in planner.plan_machine(rig, "pm"):
+        parse, original, compiled, _ = cases[output.deploy_path]
+        assert output.lane == "connections"
+        assert parse((dist / "pm" / output.dist_rel).read_text(encoding="utf-8")) == compiled
+        path = commands._dest(output.deploy_path, deployed)
+        path.parent.mkdir(parents=True)
+        path.write_text(original, encoding="utf-8")
+
+    preview = commands.compute_deploy_plan(rig, "pm", root=deployed, lane="connections")
+    assert not preview.outputs
+    assert any("FIXTURE_TOKEN" in warning for warning in preview.secret_warnings)
+    local = root / ".local"
+    local.mkdir()
+    (local / "fixture.env").write_text("FIXTURE_TOKEN=fixture-value\n", encoding="utf-8")
+    _deploy_quietly(rig, deployed, lane="connections")
+    for config, (parse, _, _, expected) in cases.items():
+        assert parse(commands._dest(config, deployed).read_text(encoding="utf-8")) == expected
+
+    conflict = commands._dest("~/.json-client/settings.json", deployed)
+    wrong_parent = '{"tls":"user settings"}'
+    conflict.write_text(wrong_parent, encoding="utf-8")
+    output = _deploy_quietly(rig, deployed, lane="connections", force=True, expected=1)
+    assert "tls.trust.bundle has a parent that is not a mapping" in output
+    assert conflict.read_text(encoding="utf-8") == wrong_parent
+    conflict.write_text(json.dumps(cases["~/.json-client/settings.json"][3]), encoding="utf-8")
+
+    servers.write_text(yaml.safe_dump({"servers": {"fixture": fixture}}), encoding="utf-8")
+    _deploy_quietly(loader.load(root), deployed, lane="connections", prune=True)
+    for config, (parse, original, _, _) in cases.items():
+        assert parse(commands._dest(config, deployed).read_text(encoding="utf-8")) == parse(original)
+    assert not _inbox(deployed).exists()
+
+
 def test_projects_root_fallback_compiles_and_plans_roster_and_config(tmp_path):
     import contextlib
     import io

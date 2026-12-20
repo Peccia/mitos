@@ -120,8 +120,7 @@ def test_claude_code_plans_one_ca_settings_merge():
 
 def test_no_target_disables_certificate_checks_for_a_ca_server():
     servers = _wired(_CA_SERVER, "fixture")
-    for renderer in (render.claude_code_mcp_config, render.claude_code_ca_env,
-                     render.claude_desktop_mcp_config, render.antigravity_mcp_config,
+    for renderer in (render.claude_code_mcp_config, render.claude_desktop_mcp_config, render.antigravity_mcp_config,
                      render.codex_mcp_config, render.mcp_servers_json):
         content = str(renderer(servers, os_name="windows")).lower()
         assert not any(flag in content for flag in ("--allow-http", "node_tls_reject_unauthorized", "insecure"))

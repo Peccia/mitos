@@ -14,7 +14,7 @@ import yaml
 
 from . import codex
 from .io import parse_env
-from .loader import Agent, Registry, RegistryError, Skill, SkillResource, document_stores
+from .loader import Agent, Registry, Skill, SkillResource, document_stores
 
 # how many lines plain_document inserts between sections ("\n\n" -> one blank line)
 _SEP_LINES = 1
@@ -717,16 +717,6 @@ def antigravity_mcp_config(servers: dict, os_name: str = "") -> dict:
                 entry["headers"] = dict(server["headers"])
         out[server["entry"]] = entry
     return {"mcpServers": out}
-
-
-def claude_code_ca_env(servers: dict, os_name: str = "") -> dict:
-    """Claude Code exposes one process-wide CA file through its user settings."""
-    paths = {server["ca_cert"]: key for key, server in servers.items() if "ca_cert" in server}
-    if len(paths) > 1:
-        names = ", ".join(repr(key) for key in sorted(paths.values()))
-        raise RegistryError(f"Claude Code: servers {names} configure different ca_cert files. "
-                            "Use one shared CA bundle.")
-    return {"env": {"NODE_EXTRA_CA_CERTS": next(iter(paths))} if paths else {}}
 
 
 def claude_desktop_mcp_config(servers: dict, os_name: str = "") -> dict:

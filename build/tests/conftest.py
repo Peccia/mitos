@@ -39,6 +39,19 @@ commands._git_pull = _test_safe_git_pull
 
 TEST_CONNECTION = REPO_ROOT / "build" / "tests" / "fixtures" / "test-connection"
 
+TEST_CA_PEM = """-----BEGIN CERTIFICATE-----
+MIIBjDCCATGgAwIBAgIUPNM7qrl2EWwfu6PAI5p+j7rQ0BQwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPRml4dHVyZSBUZXN0IENBMCAXDTI2MTIyMDE0MTQ0OVoYDzIx
+MjYxMTI2MTQxNDQ5WjAaMRgwFgYDVQQDDA9GaXh0dXJlIFRlc3QgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASr6JfQABXOsBGZy2fLfN0wy2g49rT7bU6HxDWY
+lUVr0Z4DKHqouHug5YbJdGM+GgCabs/5r9d/M7cOxleOIy8bo1MwUTAdBgNVHQ4E
+FgQUwa20kHZRZFGH9p2OXrBKvKR/1tYwHwYDVR0jBBgwFoAUwa20kHZRZFGH9p2O
+XrBKvKR/1tYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA/d9S
+L8fvEd95g8mqPMdxZr7S+E+1JgaJYJey1TKv6/0CIQDzfdvy+4vYVIX42nz0RvKA
+QojPzWm22JtCIerZuLDFNA==
+-----END CERTIFICATE-----
+"""
+
 
 def _plant_test_connection(tmp: Path, hosted_on: str = "") -> None:
     """Give a temp registry copy the connection-bound content core no longer ships: a server

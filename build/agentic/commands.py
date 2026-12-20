@@ -1077,14 +1077,14 @@ def _run_deploy_locked(reg: Registry, machine: str, dry_run: bool, force: bool,
                 ok = _apply_yaml_merge(o, root)
             else:
                 ok = _apply_json_merge(o, root, prior.get(o.deploy_path),
-                                       strict_parents=o.lane == "content")
+                                       strict_parents=o.strict_parents or o.lane == "content")
             merge_outputs.setdefault(o.deploy_path, []).append(o)
             if ok:
                 written += 1
                 written_paths.append(o.deploy_path)
             else:
                 merge_failed.add(o.deploy_path)
-                config_failed |= o.lane == "content"
+                config_failed |= o.strict_parents or o.lane == "content"
             continue
         payload = _payload(o)
         if o.kind == "zip":

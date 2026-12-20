@@ -928,6 +928,23 @@ def _validate_target_blocks(tname: str, spec: dict) -> None:
     if "project_roster" in blocks and not any(
             key in blocks["project_roster"] for key in ("deploy_to_key", "fallback_key", "default")):
         raise RegistryError(f"target {tname}: project_roster.deploy_to_key, fallback_key or default is required")
+    if "ca_config" in blocks:
+        ca = blocks["ca_config"]
+        label = f"target {tname}: ca_config"
+        if "render" in ca:
+            raise RegistryError(f"{label} uses a settings key. Replace 'render' with 'key'.")
+        key = ca.get("key")
+        if not isinstance(key, str) or not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", key):
+            raise RegistryError(f"{label}.key must be a dot-separated settings key")
+        if not any(dest in ca for dest in ("deploy_to_key", "fallback_key", "default")):
+            raise RegistryError(f"{label}.deploy_to_key, fallback_key or default is required")
+        if "filename" in ca:
+            filename = ca["filename"]
+            if (not isinstance(filename, str) or not filename.strip()
+                    or filename in (".", "..") or any(char in filename for char in "/\\:")):
+                raise RegistryError(f"{label}.filename must be a filename")
+        if ca.get("drift_policy", "protect") not in ("protect", "harvest", "generated"):
+            raise RegistryError(f"{label}.drift_policy must be protect, harvest or generated")
     context = blocks.get("context_file", {})
     if context.get("scope") == "project" and not isinstance(context.get("pointer"), str):
         raise RegistryError(f"target {tname}: context_file.pointer must be a string for project scope")
