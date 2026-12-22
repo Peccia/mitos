@@ -156,19 +156,13 @@ function openProjectEditModal(g) {
 
   // Bound skills (this project's checkouts)
   const skillsWrap = el("div", "graph-field");
-  skillsWrap.append(el("label", "", "Bound skills (this project's checkouts)"));
+  skillsWrap.append(el("label", "", "Bound skills"));
   const skillsGroup = el("div", "target-checks");
   const boundChecked = new Set(vals.skills || []);
   const skillBoxes = {};
   const allRegSkills = (S.STATE.prompts && S.STATE.prompts.skills) || [];
   const regSkillMap = new Map(allRegSkills.map((s) => [s.name, s]));
-  const candidateSkills = new Set();
-  for (const s of allRegSkills) {
-    const isProjectScope = (s.frontmatter && s.frontmatter.scope) === "project";
-    const targets = s.targets || [];
-    const hasTarget = targets.includes("claude-code") || targets.includes("antigravity");
-    if (isProjectScope && hasTarget) candidateSkills.add(s.name);
-  }
+  const candidateSkills = new Set(allRegSkills.filter((s) => s.can_bind).map((s) => s.name));
   for (const name of boundChecked) candidateSkills.add(name);
   for (const name of Array.from(candidateSkills).sort()) {
     const lbl = el("label", "target-check");
@@ -180,12 +174,13 @@ function openProjectEditModal(g) {
       lbl.append(el("span", "muted", " (unknown)"));
     } else if ((s.frontmatter && s.frontmatter.scope) !== "project") {
       const warn = el("span", "muted", " (global — binding has no effect)");
-      warn.title = "Global skills deploy to every shared directory; a project binding only affects scope: project skills";
+      warn.title = "Global skills are already available across projects. Set Scope to Project to limit this skill.";
       lbl.append(warn);
     }
     skillsGroup.append(lbl);
   }
-  skillsWrap.append(skillsGroup);
+  skillsWrap.append(skillsGroup, el("div", "ui-field__hint",
+    "Select skills to install in this project's folder. Missing a skill? In Skills, set Scope to Project, choose a tool that supports it, then save and accept the change."));
   form.append(skillsWrap);
 
   // Repos — url + one-line description per row (repo_notes, keyed by checkout basename

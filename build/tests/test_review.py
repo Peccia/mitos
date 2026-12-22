@@ -305,6 +305,31 @@ def test_propose_project_edit_sets_and_clears_skills():
     assert "skills:" not in written.read_text(encoding="utf-8")
 
 
+def test_project_picker_offers_codex_only_skill_and_saves_binding():
+    """The project editor uses target capabilities, even for skills with just one target."""
+    from agentic.review import decide, prompt_index, propose_project_edit
+
+    _, tmp = _temp_registry()
+    folder = tmp / "registry" / "skills" / "codex-only"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: codex-only\nscope: project\ntargets: [codex]\n---\nbody\n", encoding="utf-8")
+    treg = loader.load(tmp)
+    treg.targets["custom-tool"] = copy.deepcopy(treg.targets["codex"])
+    for name, target, scope in (("custom", "custom-tool", "project"), ("shared", "codex", "global"),
+                                ("manual", "claude-app", "project")):
+        treg.skills[name] = loader.Skill(name, "", {"scope": scope, "targets": [target]}, "body")
+    skills = {s["name"]: s for s in prompt_index(treg)["skills"]}
+    assert skills["codex-only"]["can_bind"] and skills["custom"]["can_bind"]
+    assert not skills["shared"]["can_bind"] and not skills["manual"]["can_bind"]
+
+    out = propose_project_edit(treg, "example-project", {"skills": ["codex-only"]}, "")
+    assert out["ok"], out
+    assert decide(treg, out["id"], "accept", "")["ok"]
+    saved = next(s for s in prompt_index(loader.load(tmp))["skills"] if s["name"] == "codex-only")
+    assert saved["bound_projects"] == ["example-project"]
+
+
 def test_propose_project_edit_rejects_unknown_skill():
     from agentic.review import propose_project_edit
 
@@ -4064,6 +4089,14 @@ _BASELINE_EXCEPTIONS = {
     "Change which projects bind this skill from each project's Knowledge Graph → Edit properties.":
         "renamed: the view is Projects (FR-20)",
 }
+for _label in (
+    "Bound projects (edit their manifest to change)", "Bound skills (this project's checkouts)", "scope: project",
+    "Global (default): deploys to every shared directory this skill's targets offer.",
+    "Global skills deploy to every shared directory; a project binding only affects scope: project skills",
+    "Project: deploys only to the projects below, on Claude Code, Codex, or Antigravity. Targets",
+    "No project binds it.", "No project currently lists this skill — it will deploy nowhere until a",
+):
+    _BASELINE_EXCEPTIONS[_label] = "reworded as plain-language scope and project binding help"
 # Labels of the Skills surfaces the workbench retires (card grid, drawer, full-size file screen, the Prompt
 # Library jump and its Return bar): each is replaced by the workbench, which carries the field or action.
 _RETIRED_SKILLS_SURFACE = (
@@ -4589,7 +4622,8 @@ def test_edit_properties_opens_a_modal_and_applies_through_project_edit():
     hdr = _ui_file("views/projects/header.js")
     modal = hdr[hdr.index("function openProjectEditModal"):hdr.index("function openNewProjectModal")]
     for needle in ('title: "Edit properties"', "hasForm: true", 'label: "Name"', 'label: "Description"',
-                   'label: "Document Store"', "Hidden — keep out of every deployed tree", "Bound skills (this project's checkouts)",
+                   'label: "Document Store"', "Hidden — keep out of every deployed tree", '"Bound skills"',
+                   "allRegSkills.filter((s) => s.can_bind)", "for (const name of boundChecked) candidateSkills.add(name)",
                    'label: "+ Add repo"', 'title: "Remove this repository"', '"Repositories"', 'label: "Apply"',
                    'post("/api/project/edit", { slug: g.slug, fields })', "Proposed → inbox/", "Duplicate repo URL:",
                    "Name is required."):
@@ -4840,9 +4874,10 @@ def test_workbench_properties_list_reach_projects_files_and_agents():
     props = _ui_file("views/skills/properties.js")
     skill = props[props.index("export function skillProperties"):props.index("// ── an agent")]
     for needle in ('label: "Name"', "SKILL_TEXT_FIELDS", '"Platforms"', '"Targets"', 'label: "Scope"', 'label: "Required connection"',
-                   '"Machines it reaches"', "Deploy ${s.name} to ${r.machine.name}", "r.reason", '"Bound projects (edit their manifest to change)"',
+                   '"Machines it reaches"', "Deploy ${s.name} to ${r.machine.name}", "r.reason", '"Bound projects"',
                    "s.bound_projects", '"Supporting files"', "supporting file${files.length === 1", '"Agents that use it"',
-                   "no version/author/license set", "No project binds it.", "Change which projects bind this skill from each project's Projects → Edit properties."):
+                   "no version/author/license set", "No project selected.", "Projects → Edit properties → Bound skills",
+                   "hint: SCOPE_HINT", "hint: CONNECTION_HINT", "TARGETS_HINT"):
         assert needle in skill, needle
     for k, label in (("description", "Description"), ("version", "Version"), ("author", "Author"), ("license", "License"), ("category", "Category")):
         assert f'["{k}", "{label}"' in props, k
@@ -5113,7 +5148,8 @@ def test_draft_bindings_are_held_as_followups_not_sent():
     entry each follow-up shows with Propose and Dismiss."""
     props = _ui_file("views/skills/properties.js")
     draft = props[props.index("export function draftProperties"):]
-    for needle in ('"Bound projects (edit their manifest to change)"', '"Machines it reaches"', '"Agents that use it"', '"follow-up"',
+    for needle in ('"Bound projects"', '"Machines it reaches"', '"Agents that use it"', '"follow-up"',
+                   "hint: SCOPE_HINT", "hint: CONNECTION_HINT", "TARGETS_HINT",
                    'inverted: true', '"projects"', '"excludeMachines"', '"agents"'):
         assert needle in draft, needle
     drafts = _ui_file("views/skills/drafts.js")

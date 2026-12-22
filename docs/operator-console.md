@@ -159,6 +159,9 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   **×** removes one. Apply proposes a `kind: project` candidate to the Inbox, exactly as before, and the
   manifest changes only when you accept it. A project's context file is not shown or edited here: after it is
   created you edit it, and the manifest's `context:` entry, by hand and then press **Reload**.
+- **Bound skills** in **Edit properties** lets you choose which skills Mitos installs in this
+  project's folder. See [Choose where a skill is available](#choose-where-a-skill-is-available)
+  if a skill is missing or you want to assign it to more than one project.
 - **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the
   open project still visible behind it: slug, display name, document store and **Create context**.
   **Create context** is ticked when the dialog opens: it writes the project's context file,
@@ -326,6 +329,51 @@ The **Skills** view is one screen for the skills and agents in your registry: a 
 drawer and nothing jumps to the Prompt Library; the editor is the same one the Prompt Library uses (line
 numbers, the markdown toolbar, **Preview**) and fills the height of the window under the header.
 
+### Choose where a skill is available
+
+Open **Skills** and select a skill. If you can't find it, choose **All** to see skills
+that your computers currently skip. For a new skill, choose at least one **Target**,
+write the instructions, select **Save to inbox**, then **Accept** the new skill in
+the **Inbox**. Reopen it to change **Scope** or **Required connection**.
+
+| Setting | How to use it |
+|---|---|
+| **Targets** | Select the AI tools the instructions work with. A new skill starts with no tools selected. |
+| **Machines it reaches** | By default, computers with a matching tool can receive the skill. Clear a checkbox to exclude a computer. Read the reason beside a disabled checkbox. |
+| **Scope** | Leave **Global** selected to share the skill across projects. Choose **Project** to install it only in the project folders you select. Claude Code, Codex and Antigravity support this. Tools without project support ignore this choice. |
+| **Bound projects** | Shows which projects have selected this skill. A **Project** skill starts with no projects and goes into no project folders until you add one. This list has no effect on a **Global** skill. |
+| **Required connection** | Leave **None** selected if the skill works on its own. If it depends on an external service, select that connection. Mitos skips the skill wherever it can't set up the connection. |
+
+#### Example — Give the shop project an order lookup skill
+
+Suppose the skill runs in Codex and needs your orders service. You want to use it
+in the shop project and keep it out of your other projects.
+
+1. In **Skills**, select the order lookup skill. Under **Targets**, select **Codex**.
+   Set **Scope** to **Project** and **Required connection** to your orders service.
+2. Choose **Save to inbox**. Open **Inbox** and **Accept** the skill change. If you also
+   changed any computer checkboxes, review and accept those changes separately.
+3. Open **Projects**, select the shop project and choose **Edit properties**. Under
+   **Bound skills**, check the order lookup skill. Under **Folders**, check that the
+   project has a folder on the computer you intend to use.
+4. Choose **Apply**, then **Accept** the project change in **Inbox**. This assigns
+   (binds) the skill to the shop. Repeat for any other project that needs it.
+5. Choose **Compile**, select the computer and choose **Deploy**. Review the preview
+   before confirming. On a computer with the connection, look for the skill under
+   `.agents/skills/` in the shop folder. A computer without the connection skips it
+   even if you checked its box.
+
+**Only seeing None?** The list shows connections you have defined. [Set up the service](authoring-capabilities.md#connection-bound-skills-requires_server)
+and add it to the computer's profile. Selecting a connection on the skill does not
+create it or test whether the service is online. A missing credential can also prevent deployment.
+
+**Removing a binding?** Clear the skill under **Bound skills**, choose **Apply** and
+accept the change. Mitos stops installing it there. Previously installed copies can
+remain, including a global copy if you switched to **Project**. Review the files
+Mitos reports as *orphans* before [removing them](managing-state.md).
+
+### Working with the editor
+
 - **The list** groups the skills under their `category` (*Uncategorised* when none) and puts the agents
   under one **Agents** heading. The filter matches a name or a description (case-insensitive) and keeps the
   matches under their headings. **Save filter** keeps the filter text so one click applies it again (the
@@ -344,9 +392,8 @@ numbers, the markdown toolbar, **Preview**) and fills the height of the window u
   replacement set of supporting files as **one** Inbox candidate, only when one of them changed; **Revert**
   discards the local edits. The registry is untouched until you Accept the candidate.
 - **The properties column** shows the selected skill's name (read-only), description, version, author,
-  license, platforms, category, **targets**, **scope** (Project is always offered; the bound-projects text is
-  a hint, not a block), **Required connection** (None, or one of the registry's connections), **machine
-  reach**, **bound projects**, **supporting files** and **the agents that use it** (each opens that agent).
+  license, platforms, category, [where the skill is available](#choose-where-a-skill-is-available),
+  **supporting files** and **the agents that use it** (each opens that agent).
   An agent shows its description, goal, skills (with the *do not deploy to all chosen targets* warning),
   targets and the machines that run it.
 - **Machine reach** has one tick per machine with the reason it reaches the skill or not. Changing a tick is

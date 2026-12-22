@@ -393,8 +393,8 @@ function permSkillPanel(d, name, ctx) {
 
   box.append(el("h5", "", "Scope"));
   box.append(el("div", "muted", sk.scope === "project"
-    ? "project: deploys only to the projects below, on targets with a project-scoped surface"
-    : "global: deploys to every shared directory its targets offer"));
+    ? "Project limits this skill to the projects below in tools that support project skills."
+    : "Global makes this skill available across projects. The project list has no effect."));
   const chips = el("div", "perm-chips");
   for (const slug of sk.bound_projects) {
     const b = button({ label: slug, variant: "secondary", className: "link-btn" });
@@ -403,7 +403,7 @@ function permSkillPanel(d, name, ctx) {
     b.onclick = () => { S.permissionsOpen = false; openProjectEdit(slug); };
     chips.append(b);
   }
-  if (!sk.bound_projects.length) chips.append(el("span", "muted", "No project binds it."));
+  if (!sk.bound_projects.length) chips.append(el("span", "muted", "No project selected."));
   box.append(chips);
   const editS = button({ label: "Edit scope", variant: "secondary" });
   editS.onclick = () => openInWorkbench("skill", name);
@@ -411,14 +411,15 @@ function permSkillPanel(d, name, ctx) {
 
   box.append(el("h5", "", "Required connection"));
   if (!sk.requires_server) {
-    box.append(el("div", "muted", "None."));
+    box.append(el("div", "muted", "None. This skill needs no connection."));
   } else {
+    box.append(el("div", "muted", "Mitos skips this skill on computers without this connection."));
     for (const m of d.machines) {
       const wired = m.document_stores.includes(sk.requires_server);
       const row = el("div", "perm-row");
       row.append(el("span", "perm-nocb"), permGlyph(wired),
         el("span", "", m.name),
-        el("span", "muted perm-reason", wired ? `${sk.requires_server} is wired` : `${sk.requires_server} is not wired`));
+        el("span", "muted perm-reason", wired ? `${sk.requires_server} is in the machine profile` : `${sk.requires_server} is missing from the machine profile`));
       box.append(row);
     }
   }

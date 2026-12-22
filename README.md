@@ -171,13 +171,13 @@ Then create `registry/local/skills/release-notes/SKILL.md` with its frontmatter:
 name: release-notes
 description: "Draft release notes from the git log"
 targets: [claude-code, codex, antigravity]
-scope: project               # only the projects that bind it (global is the default)
+scope: project               # install only in the projects you select
 ---
 # Release notes
 Draft release notes from the git log.
 ```
 
-**2. Create and bind the project.** Scaffold a project manifest with no document store:
+**2. Assign the skill to a project.** Create the Acme project without a document store.
 
 ```bash
 ./mitos project add acme --name Acme --document-store none
@@ -266,9 +266,8 @@ copy a machine template into `registry/local/machines/` and rename it. Start wit
 **Connections are asked for, never assumed.** Core ships no MCP server. Init lists the
 servers you have defined in `registry/local/connections/servers.yaml` (none on a fresh clone,
 so **None** is the only choice, and the default), and writes `document_store:` only if you
-name one. That field is the single signal every connection-bound output is gated on: without
-it a machine gets no MCP server wired into its harness configs and no connection-bound skill
-(a skill that declares `requires_server:` stays off any box that never wired that server).
+name one. If you choose **None**, Mitos skips MCP setup on that computer and skips any
+skill that needs a connection. You can still use skills that work without one.
 `deploy` names what it withheld and why. Define your server first
 ([`docs/connectors/`](docs/connectors/), starting from
 [`connections/servers.example.yaml`](connections/servers.example.yaml)), then add
@@ -276,15 +275,12 @@ it a machine gets no MCP server wired into its harness configs and no connection
 targets that support the server's transport. See
 [connection-bound skills](docs/authoring-capabilities.md#connection-bound-skills-requires_server).
 
-**Skills are authored once and deployed to the harnesses you choose.** Core ships one example
-skill (`example-mcp-connection`, project-scoped and bound by no manifest, so it deploys
-nowhere until you bind it); the skills lane is for *your* content: author one at
-`registry/local/skills/<name>/SKILL.md` in your gitignored overlay, or from the console's
-**Skills** tab (`./mitos review` → **+ New skill**), which lands it
-in the same place through the inbox. Set its `targets:` to the harnesses you picked, and
-`scope:` to `global` (every project on the machine) or `project` (only the projects naming
-it). See [How skills reach a tool](#how-skills-reach-a-tool) and
-[`docs/authoring-capabilities.md`](docs/authoring-capabilities.md).
+**Write a skill once and choose where to use it.** Mitos includes one example skill,
+`example-mcp-connection`. It stays out of your project folders until you assign it to
+a project. To create your own, open `./mitos review` → **Skills** → **+ New skill**,
+save it to the Inbox and accept it. You can also write the file directly at
+`registry/local/skills/<name>/SKILL.md`. See [How skills reach a tool](#how-skills-reach-a-tool)
+and [Authoring capabilities](docs/authoring-capabilities.md).
 
 
 ## Make it yours
@@ -391,32 +387,33 @@ field are in the [overlay configuration reference](registry/README.md#project-ma
 
 ## How skills reach a tool
 
-A skill reaching a given tool is governed by **two independent axes** — keeping them separate is
-the thing most worth understanding up front:
+You might want a proofreading skill in every project, but a skill that looks up orders
+only in your shop project. In **Skills**, use these settings to choose where Mitos
+installs each skill when you deploy.
 
-| Axis | Question it answers | Where you set it |
-|---|---|---|
-| **Compatibility** | *Can* this skill run on tool X? | the skill's own `targets:` frontmatter |
-| **Scope** | Does it deploy everywhere, or only to specific projects? | the skill's own `scope: global \| project` frontmatter (default `global`) |
+| Setting | What you choose |
+|---|---|
+| **Targets** | Which AI tools can use the skill, such as Codex or Claude Code. |
+| **Machines it reaches** | Which computers can receive the skill. |
+| **Scope** | **Global** (the default) shares it across projects. **Project** limits it to selected projects in tools that support this setting. |
+| **Bound projects** | Which projects get a **Project** skill. Assigning a skill to a project is called *binding*. |
+| **Required connection** | Which service the skill needs. Leave this at **None** (the default) if it works on its own. |
 
-Claude Code, Codex, and Antigravity offer both personal and project skill directories. The
-skill's `scope` selects the directory. The `claude-app` target uses account-wide skill staging.
+For the order lookup skill, choose **Codex**, set **Scope** to **Project**, and select
+your orders service under **Required connection**. Then bind the skill to the shop
+project. If both computers have Codex and the shop folder but only your desktop has
+the connection, Mitos installs the skill in the desktop's shop folder and skips the laptop.
+Choosing a connection here does not set it up.
 
-`scope: project` skills reach a project's checkout through the manifest's `skills:` list.
-The skill must list a compatible target with `project_surface: true`, such as `claude-code`,
-`codex`, `antigravity`, or a [custom target](docs/targets/custom-targets.md).
-Codex and Antigravity share the project `.agents/skills` directory. [Authoring capabilities](docs/authoring-capabilities.md#skill-scope-global-vs-project).
+Claude Code, Codex, Antigravity and [custom tools](docs/targets/custom-targets.md) with
+`project_surface: true` support project skills. Codex and Antigravity share the same
+`.agents/skills` folder. Tools without project support ignore **Project** scope.
+For **claude.ai**, Mitos prepares ZIP files for manual upload. Required connections
+still apply, and you choose which files to upload instead of using machine filters.
 
-**claude.ai is a menu, not a deploy target.** `deploy` stages one zip per compatible skill and a
-human uploads the ones they want, so it takes no `include:`/`exclude:` curation (a curation block
-for it on a machine profile is refused) and never reports a `scope: project` skill as leaking —
-a staged zip is inert until someone chooses it. Its `requires_server:` gate still applies.
-
-Optionally, a machine can *curate* the compatible set it receives with
-`skills: {<target>: {include: [...]}}` (or `exclude:`) in its `registry/local/machines/<name>.yaml` — never in a
-target file, which the loader refuses. The console's **Skills → Permissions** view edits
-it for you. Full field details: the `skills` row in the
-[overlay configuration reference](registry/README.md#machine-profile--machinesnameyaml).
+Follow the [console walkthrough](docs/operator-console.md#choose-where-a-skill-is-available)
+or see the [skill settings](docs/authoring-capabilities.md#skill-scope-global-vs-project)
+and [machine filters](registry/README.md#machine-profile--machinesnameyaml) for YAML examples.
 
 ## Personal context tree
 

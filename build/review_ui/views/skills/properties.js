@@ -21,6 +21,10 @@ const SKILL_TEXT_FIELDS = [
   ["category", "Category", "e.g. productivity"],
 ];
 
+const TARGETS_HINT = "Choose the AI tools that can use this skill.";
+const SCOPE_HINT = "Global (default) shares the skill across projects. Project limits it to the projects you choose in tools like Codex, Claude Code and Antigravity.";
+const CONNECTION_HINT = "Leave this as None unless the skill needs a service. Mitos skips the skill where that connection is missing.";
+
 function section(title, ...children) {
   const s = el("section", "wb-section");
   s.append(el("h4", "wb-section-title", title), ...children);
@@ -117,23 +121,22 @@ export function skillProperties(s, hooks) {
   const targetsWrap = el("div", "graph-field");
   targetsWrap.append(el("label", "", "Targets"));
   targetsWrap.append(targetBoxes(skillValue(s, "targets") || s.targets, (list) => setSkillValue(s, "targets", list, changed)));
+  targetsWrap.append(el("div", "ui-field__hint", TARGETS_HINT));
   root.append(targetsWrap);
 
   // Scope: Project is always offered — a global skill can be set to project before a project binds it
   // (the bound-projects text below is a hint, not a block).
   const hasProjects = !!(s.bound_projects && s.bound_projects.length);
   const scopeF = field({ kind: "select", label: "Scope", value: skillValue(s, "scope") || "global", ariaLabel: "Scope",
+    hint: SCOPE_HINT,
     options: [{ value: "global", label: "Global" }, { value: "project", label: "Project" }],
     onChange: (v) => { setSkillValue(s, "scope", v, changed); hooks.refresh(); } });
   root.append(scopeF);
-  root.append(el("div", "muted resources-hint",
-    "Global (default): deploys to every shared directory this skill's targets offer. "
-    + "Project: deploys only to the projects below, on Claude Code, Codex, or Antigravity. Targets "
-    + "without project scope ignore this and always stay global."));
 
   // Required connection: None, or one of the registry's own connections (state.known_stores).
   const stores = S.STATE.known_stores || [];
   const reqF = field({ kind: "select", label: "Required connection", value: skillValue(s, "requires_server") || "", ariaLabel: "Required connection",
+    hint: CONNECTION_HINT,
     options: [{ value: "", label: "None" }, ...stores.map((x) => ({ value: x, label: x }))],
     onChange: (v) => setSkillValue(s, "requires_server", v, changed) });
   root.append(reqF);
@@ -162,7 +165,8 @@ export function skillProperties(s, hooks) {
       reachBox.append(row);
     }
   }
-  root.append(section("Machines it reaches", reachBox));
+  root.append(section("Machines it reaches", reachBox,
+    el("div", "ui-field__hint", "Choose which computers can receive this skill. Each still needs a selected tool and any required connection.")));
 
   // Bound projects (edit their manifest to change)
   const bound = el("div", "doc-tags");
@@ -170,14 +174,11 @@ export function skillProperties(s, hooks) {
   if (hasProjects) {
     for (const slug of s.bound_projects) bound.append(chip({ label: slug, variant: "action", title: "Edit this project's properties", onClick: () => openProjectEdit(slug) }));
   } else if (scopeNow === "project") {
-    bound.append(el("div", "muted",
-      "No project currently lists this skill — it will deploy nowhere until a "
-      + "project's registry/projects/<slug>.yaml adds it to `skills:`."));
-  } else {
-    bound.append(el("span", "muted", "No project binds it."));
+    bound.append(el("div", "muted", "No project selected. Mitos will skip this skill in project folders."));
   }
-  root.append(section("Bound projects (edit their manifest to change)", bound,
-    el("div", "muted resources-hint", "Change which projects bind this skill from each project's Projects → Edit properties.")));
+  root.append(section("Bound projects", bound, el("div", "ui-field__hint", scopeNow === "project"
+    ? "After accepting the skill changes, choose Projects → Edit properties → Bound skills to add or remove this skill."
+    : "Global skills apply across projects. Choose Project under Scope to limit this skill.")));
 
   // Supporting files
   const files = Object.keys(s.resources || {}).sort();
@@ -315,6 +316,7 @@ export function draftProperties(d, hooks) {
   const tb = targetBoxes(d.targets, (list) => { d.targets = list; if (d.kind === "agent") paintSkills(); changed(); });
   if (locked) tb.querySelectorAll("input").forEach((i) => { i.disabled = true; });
   targetsWrap.append(tb);
+  if (d.kind === "skill") targetsWrap.append(el("div", "ui-field__hint", TARGETS_HINT));
   root.append(targetsWrap);
 
   const skillsRow = el("div", "target-checks");
@@ -338,11 +340,11 @@ export function draftProperties(d, hooks) {
     paintSkills();
   } else {
     // set on the accepted skill: a new skill is global with no required connection
-    const scopeF = field({ kind: "select", label: "Scope", value: "global", options: [{ value: "global", label: "Global" }, { value: "project", label: "Project" }], ariaLabel: "Scope" });
+    const scopeF = field({ kind: "select", label: "Scope", value: "global", hint: SCOPE_HINT, options: [{ value: "global", label: "Global" }, { value: "project", label: "Project" }], ariaLabel: "Scope" });
     scopeF.input.disabled = true;
-    const reqF = field({ kind: "select", label: "Required connection", value: "", options: [{ value: "", label: "None" }, ...(S.STATE.known_stores || []).map((x) => ({ value: x, label: x }))], ariaLabel: "Required connection" });
+    const reqF = field({ kind: "select", label: "Required connection", value: "", hint: CONNECTION_HINT, options: [{ value: "", label: "None" }, ...(S.STATE.known_stores || []).map((x) => ({ value: x, label: x }))], ariaLabel: "Required connection" });
     reqF.input.disabled = true;
-    root.append(scopeF, reqF, el("div", "muted resources-hint", "Scope and the required connection are set on the accepted skill."));
+    root.append(scopeF, reqF, el("div", "muted resources-hint", "You can change Scope and Required connection after you accept the new skill in the Inbox."));
   }
 
   // follow-ups: chosen here, filed after the entry is accepted
@@ -363,9 +365,9 @@ export function draftProperties(d, hooks) {
     return section(title, chip({ label: "follow-up", variant: "status", tone: "pending", title: "Filed after the entry is accepted" }), wrap, el("div", "muted resources-hint", hint));
   };
   if (d.kind === "skill") {
-    root.append(followBox("Bound projects (edit their manifest to change)", "Bound to the skill after it is accepted.",
+    root.append(followBox("Bound projects", "After accepting the skill, set Scope to Project and propose each selected project as a follow-up.",
       (S.STATE.graphs || []).map((g) => ({ value: g.slug, label: g.slug })), "projects"));
-    root.append(followBox("Machines it reaches", "A machine you untick gets an exclude candidate after the skill is accepted.",
+    root.append(followBox("Machines it reaches", "Clear a computer to exclude it. After accepting the skill, propose each exclusion as a follow-up.",
       (S.STATE.machines || []).map((m) => ({ value: m, label: m, inverted: true })), "excludeMachines"));
     root.append(followBox("Agents that use it", "Added to each ticked agent's skills after the skill is accepted.",
       ((S.agentsData && S.agentsData.agents) || []).map((a) => ({ value: a.name, label: a.name })), "agents"));

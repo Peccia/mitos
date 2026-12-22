@@ -918,11 +918,13 @@ def permissions_index(reg: Registry) -> dict:
                 if skill.scope == "project":
                     bound = sorted(slug for slug, proj in reg.projects.items()
                                    if skill.name in (proj.get("skills") or []))
-                    if target in loader.PROJECT_SCOPE_CAPABLE_TARGETS:
-                        note = ("project: only " + ", ".join(bound)) if bound \
-                            else "project: no project binds it, so it deploys nowhere"
+                    if reg.targets[target].get("project_surface"):
+                        note = ("Only in " + ", ".join(bound)) if bound \
+                            else "Choose a project to install this skill"
+                    elif manual:
+                        note = "You choose which skills to upload manually"
                     else:
-                        note = "project scope ignored here, deploys globally"
+                        note = "This tool shares skills across all projects"
                 skill_reach.append({
                     "machine": mname, "target": target, "skill": skill.name,
                     "reaches": gate is None,
@@ -950,7 +952,7 @@ def permissions_index(reg: Registry) -> dict:
         "machines": machines,
         "targets": [{"name": t,
                      "manual": loader.is_manual_skill_target({"skills": sp}),
-                     "project_surface": t in loader.PROJECT_SCOPE_CAPABLE_TARGETS}
+                     "project_surface": bool(reg.targets[t].get("project_surface"))}
                     for t, sp in sorted(skill_targets.items())],
         "skills": [{"name": sk.name, "targets": list(sk.targets),
                     "requires_server": sk.requires_server, "scope": sk.scope,
@@ -1696,9 +1698,13 @@ def _validate_meta_fields(kind: str, current_fm: dict, fields: dict,
     return merged, None
 
 
+def _supports_project_skills(reg: Registry, targets: list[str]) -> bool:
+    return any(reg.targets.get(t, {}).get("project_surface") for t in targets)
+
+
 def _check_target_binding(reg: Registry, skill_name: str, new_targets: list[str]) -> str | None:
     """Keep bound skills on a target that provides a project-scoped skill surface."""
-    if any(reg.targets.get(t, {}).get("project_surface") for t in new_targets):
+    if _supports_project_skills(reg, new_targets):
         return None
     bound = sorted(slug for slug, proj in reg.projects.items()
                    if skill_name in (proj.get("skills") or []))
@@ -2429,6 +2435,7 @@ def prompt_index(reg: Registry) -> dict:
         "frontmatter": _meta_dict(s.frontmatter, _SKILL_META_WHITELIST),
         "favorited": s.name in favorites,
         "resources": {relpath: r.text for relpath, r in s.resources.items()},
+        "can_bind": s.scope == "project" and _supports_project_skills(reg, s.targets),
         # projects whose manifest `skills:` list names this skill — the read-only
         # "where does scope: project actually apply" view (renderSkillScopeSection).
         # Projects bind skills via each project's manifest YAML or the console's
