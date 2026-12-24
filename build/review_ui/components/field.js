@@ -1,7 +1,10 @@
 // Shared input field (components/field.css). Kinds: text, icon (leading glyph), select, textarea, color, range.
 // Returns the wrapper; `.input` is the real <input>/<select>/<textarea>. `onClear` adds a clear control
-// that shows while the field holds text (the filter boxes).
+// that shows while the field holds text (the filter boxes). `hint` explains the setting: it sits behind a help
+// mark, beside the label on screen but after the control in the markup, because a label passes a click to the
+// first control inside it.
 import { el } from "../core/dom.js";
+import { helpTip } from "./help-tip.js";
 
 export function field({ kind = "text", label = "", value = "", placeholder = "", options = [], icon = "", hint = "", onInput = null, onChange = null, onClear = null, ariaLabel = "", min = 0, max = 100, step = 1 } = {}) {
   const wrap = el("label", `ui-field ui-field--${kind}`);
@@ -40,7 +43,10 @@ export function field({ kind = "text", label = "", value = "", placeholder = "",
     row.append(clear);
   }
   wrap.append(row);
-  if (hint) wrap.append(el("span", "ui-field__hint", hint));
+  if (hint) {
+    wrap.classList.add("ui-field--help");
+    wrap.append(helpTip({ label: label || ariaLabel, text: hint }));
+  }
   wrap.input = control;
   return wrap;
 }

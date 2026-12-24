@@ -1,6 +1,7 @@
 import { button } from "../../components/button.js";
 import { buildContextualEditor } from "../../components/editor.js";
 import { field } from "../../components/field.js";
+import { helpTip } from "../../components/help-tip.js";
 import { toast } from "../../components/toast.js";
 import { refresh } from "../../core/api.js";
 import { $, copyText, el } from "../../core/dom.js";
@@ -64,9 +65,9 @@ function openPromptInputs(p, body, inputs) {
   const modal = $("prompt-input-modal");
   const fields = $("prompt-input-fields");
   if (!modal || !fields) { copyText(fillPrompt(body, {}), p.name, driftNote(p)); return; }
-  $("prompt-input-sub").textContent =
-    `${p.name} — ${inputs.length} input${inputs.length === 1 ? "" : "s"}. `
-    + "Leave one blank to keep its token literal.";
+  $("prompt-input-sub").replaceChildren(
+    `${p.name} — ${inputs.length} input${inputs.length === 1 ? "" : "s"}. `,
+    helpTip({ label: "the inputs", text: "Leave one blank to keep its token literal." }));
   fields.replaceChildren();
   const boxes = {};
   for (const input of inputs) {

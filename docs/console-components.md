@@ -51,8 +51,9 @@ outline (`--btn-line`) or a fill.
 
 ### field
 
-`field({kind, label, value, placeholder, options, icon, onInput, onClear})` — `components/field.js`. The
-returned wrapper exposes the real control as `.input`.
+`field({kind, label, value, placeholder, options, icon, hint, onInput, onClear})` — `components/field.js`. The
+returned wrapper exposes the real control as `.input`. `hint` explains the setting: it becomes a
+[help mark](#help-tip) beside the label.
 
 | Kind | Use it for |
 |---|---|
@@ -61,6 +62,21 @@ returned wrapper exposes the real control as `.input`.
 | `select` | a choice from `options` |
 | `textarea` | multi-line text |
 | `color`, `range` | a colour picker or a bounded number (Appearance) |
+
+### help-tip
+
+`helpTip({label, text})` — `components/help-tip.js`. A round "?" of 24px; `withHelp(node, label, text)` puts one
+beside a title or label that is not a `field()`. Use it for a text that explains a setting. A warning, an
+error, a reason or an empty-state text never goes behind it.
+
+- **Name.** The mark is "Help for <label>" to a screen reader, and its text is its description
+  (`aria-describedby`, `role="tooltip"`). A text that changes while someone types is on `.text`.
+- **Opening.** Pointing at the mark, tabbing to it or tapping it shows the whole text, above every dialog and
+  inside the window. One text is open at a time, and nothing closes it after a while.
+- **Closing.** It closes when the pointer has left both mark and text and the mark has no focus, when the focus
+  moves on, at a press elsewhere, and when its view is drawn anew. Escape closes only the text; the focus stays,
+  and the text opens again only at a new pointing, tab or tap. A tap on the mark never closes it.
+- **Order.** In a `<label>` the mark comes after the control: a label passes a click to its first control.
 
 ### table
 
@@ -76,14 +92,15 @@ A row with `group: true` draws a heading row with its count.
 
 ### modal
 
-`openModal({title, body, actions, hasForm})` — `components/modal.js`. Esc and Cancel close it and leave the
+`openModal({title, help, body, actions, hasForm})` — `components/modal.js`. `help` explains the dialog, behind a
+help mark beside its title. Esc and Cancel close it and leave the
 view as it was; a backdrop click closes it only when it holds no form; focus is trapped inside and returns
 to the opener; an Escape the editor used to leave fullscreen closes nothing. Use it to take the details of
 something new (project, document, Work item, prompt, Favorites group) or an edit of properties.
 
 ### slide-over
 
-`openSlideOver({title, body, dim})` — `components/slide-over.js`. A panel from the right edge, optionally
+`openSlideOver({title, help, body, dim})` — `components/slide-over.js`. A panel from the right edge, optionally
 dimming the view; Esc closes it. Use it for lists that sit beside the view (Hidden Work items) and for
 settings that should be tried live (Appearance).
 

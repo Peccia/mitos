@@ -2,6 +2,7 @@ import { button } from "../../components/button.js";
 import { card } from "../../components/card.js";
 import { chip } from "../../components/chip.js";
 import { field } from "../../components/field.js";
+import { helpTip, withHelp } from "../../components/help-tip.js";
 import { openModal } from "../../components/modal.js";
 import { toast } from "../../components/toast.js";
 import { post, refresh } from "../../core/api.js";
@@ -64,7 +65,9 @@ function buildProjectPanel(container, g) {
     badge.title = "Kept out of every deployed tree — the manifest and graph still load and query fine.";
     title.append(badge);
   }
-  title.append(chip({ label: g.document_store || "none", variant: "status", title: "Document store" }));
+  title.append(chip({ label: g.document_store || "none", variant: "status", title: "Document store" }),
+    helpTip({ label: "Projects", text: "Map, edit, and remove documents below — changes collect in the dock and submit as one "
+      + "kind:graph candidate to Accept in the Inbox. These changes never write the registry directly." }));
 
   const configBtn = button({ label: S.projectConfigOpen ? "Hide config" : "View config", variant: "secondary",
     onClick: () => { S.projectConfigOpen = !S.projectConfigOpen; renderGraph(); } });
@@ -138,8 +141,9 @@ function identityField(g) {
   head.id = id;
   wrap.setAttribute("role", "group");
   wrap.setAttribute("aria-labelledby", id);
-  wrap.append(head);
   const data = g.identity;
+  wrap.append(data ? withHelp(head, "Identity",
+    "Tick the texts this project should get. Press Apply, accept the change in the Inbox, then deploy.") : head);
   if (!data) {
     wrap.append(el("div", "ui-field__hint", "Mitos sent no Identity texts for this project, so they can't be changed here. Press Reload."));
     return { node: wrap, value: () => null, refuse: () => false };
@@ -199,8 +203,7 @@ function identityField(g) {
     sync(r);
     wrap.append(r.lbl, r.warn);
   }
-  wrap.append(live, error, el("div", "ui-field__hint",
-    "Tick the texts this project should get. Press Apply, accept the change in the Inbox, then deploy."));
+  wrap.append(live, error);
   return {
     node: wrap,
     value: () => (rows.some((r) => r.input.checked !== r.f.on) || kept.size !== data.missing.length
@@ -238,7 +241,8 @@ function openProjectEditModal(g) {
 
   // Bound skills (this project's checkouts)
   const skillsWrap = el("div", "graph-field");
-  skillsWrap.append(el("label", "", "Bound skills"));
+  skillsWrap.append(withHelp(el("label", "", "Bound skills"), "Bound skills",
+    "Select skills to install in this project's folder. Missing a skill? In Skills, set Scope to Project, choose a tool that supports it, then save and accept the change."));
   const skillsGroup = el("div", "target-checks");
   const boundChecked = new Set(vals.skills || []);
   const skillBoxes = {};
@@ -261,8 +265,7 @@ function openProjectEditModal(g) {
     }
     skillsGroup.append(lbl);
   }
-  skillsWrap.append(skillsGroup, el("div", "ui-field__hint",
-    "Select skills to install in this project's folder. Missing a skill? In Skills, set Scope to Project, choose a tool that supports it, then save and accept the change."));
+  skillsWrap.append(skillsGroup);
   form.append(skillsWrap);
 
   const identity = identityField(g);
@@ -464,9 +467,7 @@ async function projectDeleted(g, out, dialog) {
 // close it with nothing created and the open project still showing.
 function openNewProjectModal() {
   const draft = S.newProjectDraft;
-  const body = [el("p", "new-project-desc",
-    "Scaffold a new project manifest in your private overlay (registry/local/projects/<slug>.yaml) "
-    + "via the CLI (Stage 1 of the graph pipeline).")];
+  const body = [];
 
   const slugF = field({ label: "Slug (identifier) *", value: draft.slug || "", placeholder: "e.g. acme-web",
     hint: "Unique identifier used in filesystem paths and CLI arguments.", onInput: (v) => { draft.slug = v; } });
@@ -485,17 +486,20 @@ function openNewProjectModal() {
   const ctxBox = el("input"); ctxBox.type = "checkbox"; ctxBox.checked = true;
   const ctxLbl = el("label", "target-check");
   ctxLbl.append(ctxBox, document.createTextNode(" Create context"));
-  const ctxHint = el("span", "ui-field__hint");
+  const ctxRow = withHelp(ctxLbl, "Create context", "");
   const syncCtxHint = () => {
-    ctxHint.textContent = `Writes registry/local/context/projects/${slugF.input.value.trim() || "<slug>"}.md `
+    ctxRow.text.textContent = `Writes registry/local/context/projects/${slugF.input.value.trim() || "<slug>"}.md `
       + "from the starter and binds it as the project's builder context.";
   };
   slugF.input.addEventListener("input", syncCtxHint);
   syncCtxHint();
-  body.push(ctxLbl, ctxHint);
+  body.push(ctxRow);
 
   const ref = openModal({
-    title: "New project", hasForm: true, className: "new-project-modal", body,
+    title: "New project", hasForm: true,
+    help: "Scaffold a new project manifest in your private overlay (registry/local/projects/<slug>.yaml) "
+      + "via the CLI (Stage 1 of the graph pipeline).",
+    className: "new-project-modal", body,
     onClose: () => { resetNewProjectDraft(); },
     actions: [{ label: "Create project", variant: "primary", onClick: async (close, btn) => {
       const rawSlug = slugF.input.value.trim();

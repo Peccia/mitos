@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Your projects keep the Identity text they have today. Before you tick a text marked **(personal assistant)** for a
+project, look at who can read its repo: the text goes into the project's folder. Update Mitos on every PC before
+you use the Identity choice or delete a project: an older Mitos ignores the choice, still lists a deleted
+project's files, and its `--prune` removes them.
+
 ### Fixed
 
 - `adopt` and the Inbox bring back text added at the end of a part of a deployed page, or above its first heading. Before, Mitos took such a page for unchanged and the next deploy overwrote the text.
@@ -27,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Projects**: a click on a Work item's name opens it, in the list and in the **Hidden** panel, where it shows the goals and documents without unhiding the item. A long name wraps and the buttons stay side by side.
 - The editors of a Work item and of a document end with **Cancel**, then **Apply**, at the bottom right, like the console's dialogs. Afterwards the focus is on the row's **Edit**. The button that adds a goal reads **+ Goal**.
 - A button that removes something has the same outline as its neighbours; only its word is red.
+- Explanations of a setting sit behind a round **?** beside it: point at it, tab to it or tap it; Escape closes it. Warnings, errors, reasons and empty-state texts stay on screen.
 - In the light theme, filled buttons (Apply, Accept, Deploy) take exactly the colour set in Appearance, with black text. They look lighter than before.
 
 ## [0.6.0] - 2026-12-16

@@ -9,6 +9,7 @@
    50 #deploy-confirm / .ui-modal
    51 #prompt-input-modal (over deploy-confirm if both ever open)
    100 #cmdk (command palette — always wins over the deploy modal)
+   110 .ui-help-tip__text (the open help text — over every dialog and panel, from <body>)
    120 #toast (above every dialog, slide-over and the palette)               */
 body { isolation: isolate; }
 

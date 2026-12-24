@@ -1,6 +1,7 @@
 import { button } from "../../components/button.js";
 import { card } from "../../components/card.js";
 import { field } from "../../components/field.js";
+import { withHelp } from "../../components/help-tip.js";
 import { toast } from "../../components/toast.js";
 import { copyText, el } from "../../core/dom.js";
 import { S } from "../../core/state.js";
@@ -259,18 +260,18 @@ async function unwatchScope(g, scopeKey, label) {
 // one-click "↻ Refresh folder" above.
 function stageCommandCard(g) {
   const box = el("div", "stage-cmd-card");
-  box.append(el("div", "stage-cmd-title", S.stagedPool === "unassigned"
+  const heading = S.stagedPool === "unassigned"
     ? "Stage documents into the shared unassigned pool"
-    : `Stage documents for ${g.slug}`));
+    : `Stage documents for ${g.slug}`;
+  box.append(withHelp(el("div", "stage-cmd-title", heading), heading,
+    "Run it once in a terminal — it records the folder scope, and this pane then refreshes "
+    + "it on a click. Omit --folder-id to pick a folder interactively."));
   const cmd = S.stagedPool === "unassigned"
     ? "python build/mitos.py connect --stage"
     : `python build/mitos.py connect --project ${g.slug} --stage`;
   const hint = cmd + " [--store NAME] [--folder-id ID [--recursive]] [--query TEXT]";
   const pre = el("pre", "stage-cmd-line", hint);
   box.append(pre);
-  box.append(el("div", "muted stage-cmd-hint",
-    "Run it once in a terminal — it records the folder scope, and this pane then refreshes "
-    + "it on a click. Omit --folder-id to pick a folder interactively."));
   const bar = el("div", "stage-cmd-actions");
   const copy = button({ label: "Copy command", variant: "ghost" });
   copy.onclick = () => copyText(cmd, "connect command");

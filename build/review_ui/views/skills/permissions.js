@@ -1,5 +1,6 @@
 import { field } from "../../components/field.js";
 import { button } from "../../components/button.js";
+import { withHelp } from "../../components/help-tip.js";
 import { toast } from "../../components/toast.js";
 import { refresh } from "../../core/api.js";
 import { el } from "../../core/dom.js";
@@ -73,15 +74,14 @@ function renderPermissionsView() {
   back.onclick = () => { S.permissionsOpen = false; renderSkills(); };
   head.append(back);
   wrap.append(head);
-  wrap.append(el("h3", "", "Permissions"));
+  wrap.append(withHelp(el("h3", "", "Permissions"), "Permissions",
+    "What reaches each machine, and why — the same gate a deploy uses. "
+    + "Skills are curated per machine here; everything else links to its own editor."));
   if (!S.permissionsData) {
     wrap.append(el("div", "muted", "Loading permissions…"));
     return wrap;
   }
   const d = S.permissionsData;
-  wrap.append(el("div", "muted resources-hint",
-    "What reaches each machine, and why — the same gate a deploy uses. "
-    + "Skills are curated per machine here; everything else links to its own editor."));
 
   const SEGS = [
     ["machines", "Machines", d.machines], ["targets", "Targets", d.targets],
@@ -392,10 +392,10 @@ function permSkillPanel(d, name, ctx) {
   editT.onclick = () => openInWorkbench("skill", name);
   box.append(editT);
 
-  box.append(el("h5", "", "Scope"));
-  box.append(el("div", "muted", sk.scope === "project"
+  box.append(withHelp(el("h5", "", "Scope"), "Scope", sk.scope === "project"
     ? "Project limits this skill to the projects below in tools that support project skills."
     : "Global makes this skill available across projects. The project list has no effect."));
+  box.append(el("div", "muted", sk.scope === "project" ? "Project" : "Global"));
   const chips = el("div", "perm-chips");
   for (const slug of sk.bound_projects) {
     const b = button({ label: slug, variant: "secondary", className: "link-btn" });
@@ -410,11 +410,12 @@ function permSkillPanel(d, name, ctx) {
   editS.onclick = () => openInWorkbench("skill", name);
   box.append(editS);
 
-  box.append(el("h5", "", "Required connection"));
+  const needs = el("h5", "", "Required connection");
+  box.append(sk.requires_server
+    ? withHelp(needs, "Required connection", "Mitos skips this skill on computers without this connection.") : needs);
   if (!sk.requires_server) {
     box.append(el("div", "muted", "None. This skill needs no connection."));
   } else {
-    box.append(el("div", "muted", "Mitos skips this skill on computers without this connection."));
     for (const m of d.machines) {
       const wired = m.document_stores.includes(sk.requires_server);
       const row = el("div", "perm-row");

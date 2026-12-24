@@ -38,6 +38,11 @@ registry, orange "Compile needed" otherwise) and the machine selector for the **
 right **Reload**, **Compile**, **Deploy**, **Pull** and **Commit**, then **Appearance** and the **Dark/Light** toggle. The sidebar
 keeps the four view icons, the pending count and the registry root.
 
+Explanations sit behind a round **?**, the help mark, beside the setting they belong to. For example, beside
+**Scope** in a skill's properties: point at the mark, tab to it or tap it, and its text shows for as long as you
+stay. **Esc** closes the text and nothing else; a second **Esc** closes the dialog, as usual. Warnings, errors,
+reasons and "nothing here yet" texts are always on screen.
+
 - **Dark/Light** switches every view between the two palettes of the design system and saves the choice in
   your overlay `registry/local/user.yaml`, so a restart or a different browser opens the same theme. Until
   you press it the console follows the system setting.
@@ -203,7 +208,7 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   context, so the project's page in the context tree has prose from the start. If that file already exists
   the dialog refuses, naming it, and creates nothing (remove the file, or untick the box).
   **Create project** scaffolds the manifest in your overlay. **Esc** or **Cancel** closes any dialog and leaves the view behind it as it
-  was; a click on the backdrop closes only a dialog that holds no form.
+  was (with a help text open, the first **Esc** closes only that text); a click on the backdrop closes only a dialog that holds no form.
 
 ### 🧱 Work items, documents and the Discovery panel
 
@@ -376,7 +381,7 @@ the **Inbox**. Reopen it to change **Scope** or **Required connection**.
 |---|---|
 | **Targets** | Select the AI tools the instructions work with. A new skill starts with no tools selected. |
 | **Machines it reaches** | By default, computers with a matching tool can receive the skill. Clear a checkbox to exclude a computer. Read the reason beside a disabled checkbox. |
-| **Scope** | Leave **Global** selected to share the skill across projects. Choose **Project** to install it only in the project folders you select. Claude Code, Codex and Antigravity support this. Tools without project support ignore this choice. |
+| **Scope** | The help mark beside it explains the two choices. Leave **Global** selected to share the skill across projects. Choose **Project** to install it only in the project folders you select. Claude Code, Codex and Antigravity support this. Tools without project support ignore this choice. |
 | **Bound projects** | Shows which projects have selected this skill. A **Project** skill starts with no projects and goes into no project folders until you add one. This list has no effect on a **Global** skill. |
 | **Required connection** | Leave **None** selected if the skill works on its own. If it depends on an external service, select that connection. Mitos skips the skill wherever it can't set up the connection. |
 

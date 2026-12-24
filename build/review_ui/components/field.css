@@ -21,6 +21,12 @@
 .ui-field__clear { min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 1px solid var(--btn-line); background: none; color: var(--label); cursor: pointer; border-radius: var(--rounded); }
 .ui-field__clear:hover { color: var(--text); background: var(--hover); }
 .ui-field__clear:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* the help mark stands beside the label, though it comes after the control */
+.ui-field--help { display: grid; grid-template-columns: minmax(0, auto) 1fr; align-items: center; column-gap: var(--space-sm); }
+.ui-field--help > .ui-field__label { grid-area: 1 / 1; }
+.ui-field--help > .ui-help { grid-area: 1 / 2; }
+.ui-field--help > .ui-field__control { grid-area: 2 / 1 / 3 / 3; }
+/* a line of the form that says what is going on (not an explanation: those sit behind a help mark) */
 .ui-field__hint { color: var(--label); font: var(--type-body-sm-weight) var(--type-body-sm-size)/var(--type-body-sm-line) var(--type-body-sm-family); }
 
 /* The control wrapper draws the one box; the inner element must not draw a second one. The global

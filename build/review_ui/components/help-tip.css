@@ -1,0 +1,23 @@
+/* Shared help mark — components/help-tip.js: a round "?" of 24px and the text it shows. */
+.ui-help { display: inline-flex; flex: none; }
+.ui-help-row { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.ui-help-row > :first-child { flex: 0 1 auto; min-width: 0; }
+.ui-help-tip {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: var(--ctrl-sm); height: var(--ctrl-sm); min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); padding: 0;
+  border: 1px solid var(--btn-line); border-radius: var(--rounded-full);
+  background: transparent; color: var(--text-2); cursor: help;
+  font: 600 var(--type-code-sm-size)/var(--type-code-sm-line) var(--type-code-sm-family);
+}
+.ui-help-tip:hover:not(:disabled), .ui-help-tip.is-open { background: var(--hover); color: var(--text); border-color: var(--primary); }
+.ui-help-tip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ui-help-tip__text {
+  position: fixed; z-index: 110; box-sizing: border-box; width: max-content; max-width: min(22rem, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); padding: .5rem .75rem;
+  background: var(--flyout); border: 1px solid var(--line); border-radius: var(--rounded-md); box-shadow: var(--shadow-flyout);
+  color: var(--text); font: var(--type-body-sm-weight) var(--type-body-sm-size)/var(--type-body-sm-line) var(--type-body-sm-family);
+  letter-spacing: normal; text-transform: none; text-align: left; white-space: normal; overflow-wrap: anywhere;
+}
+.ui-help-tip__text[hidden] { display: none; }
+/* the gap between mark and text belongs to the text, so the pointer can cross it */
+.ui-help-tip__text::before { content: ""; position: absolute; inset: -8px 0; z-index: -1; }

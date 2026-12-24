@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="components/card.css">
 <link rel="stylesheet" href="components/chip.css">
 <link rel="stylesheet" href="components/field.css">
+<link rel="stylesheet" href="components/help-tip.css">
 <link rel="stylesheet" href="components/table.css">
 <link rel="stylesheet" href="components/modal.css">
 <link rel="stylesheet" href="components/slide-over.css">
@@ -169,7 +170,7 @@
     <div id="compose-parts"></div>
     <div class="compose-subbar">
       <button id="compose-rebuild" type="button" class="ghost" title="Regenerate the text below from the parts above, in order">↻ Rebuild from parts</button>
-      <span class="muted">Edit below freely — "Copy composed" copies exactly what you see.</span>
+      <span id="compose-help"></span>
     </div>
     <textarea id="compose-text" spellcheck="false"></textarea>
   </div>

@@ -4229,7 +4229,7 @@ def test_design_tokens_define_both_note_palettes_and_type_roles():
     assert "family=Geist" in css and "family=Inter" not in css
     for name in ("--rounded-sm", "--rounded-xl", "--rounded-full", "--space-xs", "--space-xl", "--gutter"):
         assert name in blocks["shared"], name
-    # the six adjustable values and the line they feed
+    # the border's two adjustable values, the accents and the line they feed
     assert "var(--border-color) var(--border-strength)" in blocks["shared"]["--line"]
 
 
@@ -4261,10 +4261,10 @@ def test_shared_components_keep_focus_ring_and_24px_targets():
     import re
     from agentic import review
     comps = review.UI_DIR / "components"
-    for name in ("button", "chip", "field", "tabs", "list-column", "card", "table"):
+    for name in ("button", "chip", "field", "tabs", "list-column", "card", "table", "help-tip"):
         css = (comps / f"{name}.css").read_text(encoding="utf-8")
         assert ":focus-visible" in css and "outline: 2px solid var(--primary)" in css, f"{name}.css lacks the focus ring"
-    for name in ("button", "chip", "field", "tabs", "list-column"):
+    for name in ("button", "chip", "field", "tabs", "list-column", "help-tip"):
         css = (comps / f"{name}.css").read_text(encoding="utf-8")
         assert re.search(r"min-height: var\(--ctrl-(sm|md)\)", css) and "min-width: var(--ctrl-sm)" in css, f"{name}.css lacks the 24px floor"
     assert _css_token_blocks(_ui_css())["shared"]["--ctrl-sm"] == "24px"
@@ -4340,7 +4340,8 @@ def test_component_reference_lists_every_shared_component():
     page = (review.UI_DIR.parent.parent / "docs" / "console-components.md").read_text(encoding="utf-8")
     headings = {h.strip() for h in re.findall(r"^#{2,4}\s+(.+)$", page, re.M)}
     names = sorted(p.stem for p in (review.UI_DIR / "components").glob("*.js"))
-    assert {"button", "card", "chip", "field", "table", "modal", "slide-over", "tabs", "list-column", "editor", "toast"} <= set(names)
+    assert {"button", "card", "chip", "field", "table", "modal", "slide-over", "tabs", "list-column", "editor", "toast",
+            "help-tip"} <= set(names)
     for n in names:
         assert n in headings, f"docs/console-components.md has no heading for components/{n}.js"
     for variant in ("primary", "ghost", "danger", "elevated", "interactive", "selectable", "textarea"):
@@ -5418,7 +5419,7 @@ def test_operator_guide_has_a_section_for_each_new_behaviour():
     body = guide
     for behaviour in ("Appearance", "Dark/Light", "`console:`", "Save filter", "Required connection", "**New**", "follow-up",
                       "**Discard**", "{{@first,second,third}}", "**+ Group**", "Filter candidates", "collapses the list",
-                      "Permanently Delete Project", "Button outline"):
+                      "Permanently Delete Project", "Button outline", "help mark"):
         assert behaviour in body, f"the guide does not describe {behaviour}"
     assert "console-components.md" in guide
     opening = guide[:guide.index("## 🚀 Launching the console")]
@@ -6551,3 +6552,101 @@ def test_goal_button_and_work_item_name():
     assert "`card:${g.slug}:${effort.id}`" in cards and "`hidden:${g.slug}:${effort.id}`" in panel
     assert "itemDetails(g, effort)" in cards and "itemDetails(g, effort)" in panel
     assert "effort-caret" not in cards and "effort-caret" not in panel      # one caret, drawn in one place
+
+
+def _calls(src, name):
+    """The full text of every call of `name(...)` in a JavaScript source, by counting brackets outside strings."""
+    import re
+    out = []
+    for m in re.finditer(r"(?<![\\w.])" + name + r"\(", src):
+        depth, quote, i = 1, "", m.end()
+        while depth:
+            c = src[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = ""
+            elif c in "\"'`":
+                quote = c
+            elif c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+            i += 1
+        out.append(src[m.start():i])
+    return out
+
+
+def test_setting_explanations_sit_behind_help_marks():
+    """T-6, FR-9, FR-11: every text that explains a setting goes to a help mark, by itself or through a
+    field's `hint`; warnings, reasons and empty-state texts are drawn on screen."""
+    behind = {
+        "views/projects/header.js": [
+            "Map, edit, and remove documents below", "Select skills to install in this project's folder.",
+            "Tick the texts this project should get.", "Scaffold a new project manifest",
+            "Unique identifier used in filesystem paths", "Human-readable label shown in navigation",
+            "The MCP server backing graph init"],
+        "views/projects/discovery.js": ["Run it once in a terminal"],
+        "views/skills/properties.js": [
+            "Choose which computers can receive this skill.", "After accepting the skill changes, choose Projects",
+            "Global skills apply across projects. Choose Project under Scope"],
+        "views/skills/permissions.js": [
+            "What reaches each machine, and why", "Project limits this skill to the projects below",
+            "Global makes this skill available across projects.", "Mitos skips this skill on computers without this connection."],
+        "views/prompts/detail.js": ["Leave one blank to keep its token literal."],
+        "main.js": ['Edit below freely'],
+    }
+    for rel, texts in behind.items():
+        src = _ui_file(rel)
+        inside = [c for n in ("helpTip", "withHelp", "helpSection") for c in _calls(src, n)]
+        inside += [c for c in _calls(src, "field") if "hint:" in c] + [c for c in _calls(src, "openModal") if "help:" in c]
+        for text in texts:
+            assert src.count(text) == 1 and any(text in c for c in inside), f"{rel}: {text!r} is not behind a help mark"
+    props = _ui_file("views/skills/properties.js")
+    assert props.count('"Targets", TARGETS_HINT)') == 2 and props.count("hint: SCOPE_HINT") == 2 and props.count("hint: CONNECTION_HINT") == 2
+    follow = props[props.index("const followBox ="):props.index("// what is still missing")]
+    assert "return helpSection(title, hint," in follow and follow.count('followBox("') == 3
+    look = _ui_file("shell/appearance.js")
+    assert "const help = `These settings are for the" in look and 'openSlideOver({\n    title: "Appearance", help,' in look.replace("\r\n", "\n")
+    head = _ui_file("views/projects/header.js")
+    assert 'withHelp(ctxLbl, "Create context", "")' in head and "ctxRow.text.textContent = `Writes registry/local/" in head
+    assert "Edit below freely" not in _ui_file("index.html")
+
+    # a field draws a hint only through the mark, after its control: a label passes a click to its first control
+    field = _ui_file("components/field.js")
+    assert "ui-field__hint" not in field
+    assert field.index("wrap.append(row);") < field.index("wrap.append(helpTip({ label: label || ariaLabel, text: hint }));")
+
+    # what is no explanation is never behind a mark
+    stays = {
+        "views/projects/header.js": [
+            "Mitos sent no Identity texts for this project", "A change to this project is waiting in the Inbox.",
+            "(unknown)", "(global — binding has no effect)", "Delete removes this project from Mitos right away",
+            "is part of the program. You can hide it instead."],
+        "views/projects/documents.js": ["No documents mapped yet"],
+        "views/skills/properties.js": [
+            "No project selected. Mitos will skip this skill in project folders.",
+            "You can change Scope and Required connection after you accept the new skill in the Inbox."],
+        "views/skills/permissions.js": ["None. This skill needs no connection.", "No project selected."],
+    }
+    for rel, texts in stays.items():
+        src = _ui_file(rel)
+        inside = [c for n in ("helpTip", "withHelp", "helpSection") for c in _calls(src, n)]
+        inside += [line for line in src.splitlines() if "hint:" in line]
+        for text in texts:
+            assert text in src, f"{rel}: {text!r}"
+            assert not any(text in c for c in inside), f"{rel}: {text!r} must stay on screen"
+    assert "help-tip" not in _ui_file("views/inbox.js")
+    assert "data.personal_warning" in head and "personal_warning" not in " ".join(_calls(head, "withHelp"))
+
+    # the rules of the mark itself
+    tip = _ui_file("components/help-tip.js")
+    for needle in ('mark.setAttribute("aria-label", `Help for ${label}`)', 'mark.setAttribute("aria-describedby", box.id)',
+                   'box.setAttribute("role", "tooltip")', 'addEventListener("keydown", onKey, true)',
+                   "e.preventDefault(); e.stopImmediatePropagation();", "if (current) current.close();",
+                   "if (mark.isConnected) place(); else close();"):
+        assert needle in tip, needle
+    css = _ui_file("components/help-tip.css")
+    assert "position: fixed; z-index: 110;" in css and "var(--btn-line)" in css
+    assert "110 .ui-help-tip__text" in _ui_file("style.css") and "components/help-tip.css" in _ui_file("index.html")

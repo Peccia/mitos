@@ -3,6 +3,7 @@
 // returns to the opener; an Escape the editor used to leave fullscreen (preventDefault) closes nothing.
 import { el } from "../core/dom.js";
 import { button } from "./button.js";
+import { withHelp } from "./help-tip.js";
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 let openCount = 0;
@@ -10,14 +11,16 @@ let openCount = 0;
 export function modalOpen() { return openCount > 0; }
 
 // openModal({title, body, actions, hasForm, onClose}) -> {close, root, panel}
+// `help` is an explanation of the dialog, behind a help mark beside its title.
 // `actions` = [{label, variant, onClick(close, button)}]; a Cancel button is added first unless `cancel: false`.
-export function openModal({ title = "", body = [], actions = [], hasForm = false, cancel = true, cancelLabel = "Cancel", onClose = null, className = "" } = {}) {
+export function openModal({ title = "", help = "", body = [], actions = [], hasForm = false, cancel = true, cancelLabel = "Cancel", onClose = null, className = "" } = {}) {
   const opener = document.activeElement;
   const root = el("div", "ui-modal");
   const panel = el("div", `ui-modal__panel${className ? " " + className : ""}`);
   panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.setAttribute("aria-label", title);
   const head = el("div", "ui-modal__head");
-  head.append(el("h3", "ui-modal__title", title));
+  const heading = el("h3", "ui-modal__title", title);
+  head.append(help ? withHelp(heading, title, help) : heading);
   const content = el("div", "ui-modal__body");
   content.append(...[].concat(body));
   const foot = el("div", "ui-modal__foot");

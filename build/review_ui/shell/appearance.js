@@ -51,7 +51,7 @@ export function openAppearance() {
     rows.push(row);
   }
 
-  const note = el("p", "appearance-note", `These settings are for the ${theme} theme; the ${theme === "dark" ? "light" : "dark"} theme keeps its own. They are saved in your overlay user.yaml (console:) and never reach a deployed file.`);
+  const help = `These settings are for the ${theme} theme; the ${theme === "dark" ? "light" : "dark"} theme keeps its own. They are saved in your overlay user.yaml (console:) and never reach a deployed file.`;
 
   function fill(vals) {
     for (const key of KEYS) {
@@ -82,8 +82,8 @@ export function openAppearance() {
 
   let closed = false;
   const ref = openSlideOver({
-    title: "Appearance", dim: false, className: "appearance-panel",
-    body: [note, ...rows, el("div", "appearance-actions")],
+    title: "Appearance", help, dim: false, className: "appearance-panel",
+    body: [...rows, el("div", "appearance-actions")],
     onClose: () => {
       panel = null;
       if (!closed) applyAppearance(effectiveValues(theme, (S.STATE && S.STATE.console_prefs) || {}));   // Cancel / Esc restores

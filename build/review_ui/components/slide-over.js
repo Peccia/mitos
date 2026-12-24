@@ -1,18 +1,20 @@
 // Shared slide-over (components/slide-over.css): a panel from the right edge; `dim` darkens the view
-// behind it; Esc closes it (unless an editor just used that Escape to leave fullscreen).
+// behind it; `help` is an explanation behind a help mark beside the title; Esc closes it (unless an editor just used that Escape to leave fullscreen).
 import { el } from "../core/dom.js";
 import { button } from "./button.js";
+import { withHelp } from "./help-tip.js";
 
 let openCount = 0;
 export function slideOverOpen() { return openCount > 0; }
 
-export function openSlideOver({ title = "", body = [], dim = false, onClose = null, className = "" } = {}) {
+export function openSlideOver({ title = "", help = "", body = [], dim = false, onClose = null, className = "" } = {}) {
   const opener = document.activeElement;
   const root = el("div", `ui-slide-over${dim ? " ui-slide-over--dim" : ""}`);
   const panel = el("div", `ui-slide-over__panel${className ? " " + className : ""}`);
   panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", title);
   const head = el("div", "ui-slide-over__head");
-  head.append(el("h3", "ui-slide-over__title", title));
+  const heading = el("h3", "ui-slide-over__title", title);
+  head.append(help ? withHelp(heading, title, help) : heading);
   const content = el("div", "ui-slide-over__body");
   content.append(...[].concat(body));
   let closed = false;

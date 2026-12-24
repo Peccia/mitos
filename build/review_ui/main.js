@@ -5,6 +5,7 @@
 // ops, palette, compose), views/ (one folder or file per view). Every former top-level `let`
 // of the single-script console is a property of `S` in core/state.js.
 
+import { helpTip } from "./components/help-tip.js";
 import { modalOpen } from "./components/modal.js";
 import { slideOverOpen } from "./components/slide-over.js";
 import { toast } from "./components/toast.js";
@@ -82,6 +83,9 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault(); $("search").focus();
   }
 });
+
+$("compose-help").append(helpTip({ label: "the composed text",
+  text: 'Edit below freely — "Copy composed" copies exactly what you see.' }));
 
 // sidebar navigation
 $("nav-inbox").onclick = () => showTab("inbox");

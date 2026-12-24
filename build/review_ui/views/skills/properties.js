@@ -6,6 +6,7 @@
 import { button } from "../../components/button.js";
 import { chip } from "../../components/chip.js";
 import { field } from "../../components/field.js";
+import { withHelp } from "../../components/help-tip.js";
 import { el } from "../../core/dom.js";
 import { S, skillsToLookUp } from "../../core/state.js";
 import { openProjectEdit } from "../projects/header.js";
@@ -28,6 +29,13 @@ const CONNECTION_HINT = "Leave this as None unless the skill needs a service. Mi
 function section(title, ...children) {
   const s = el("section", "wb-section");
   s.append(el("h4", "wb-section-title", title), ...children);
+  return s;
+}
+
+// a section whose title carries a help mark
+function helpSection(title, help, ...children) {
+  const s = el("section", "wb-section");
+  s.append(withHelp(el("h4", "wb-section-title", title), title, help), ...children);
   return s;
 }
 
@@ -119,9 +127,8 @@ export function skillProperties(s, hooks) {
     onInput: (v) => setSkillValue(s, "platforms", v.split(",").map((x) => x.trim()).filter(Boolean), changed) }));
 
   const targetsWrap = el("div", "graph-field");
-  targetsWrap.append(el("label", "", "Targets"));
+  targetsWrap.append(withHelp(el("label", "", "Targets"), "Targets", TARGETS_HINT));
   targetsWrap.append(targetBoxes(skillValue(s, "targets") || s.targets, (list) => setSkillValue(s, "targets", list, changed)));
-  targetsWrap.append(el("div", "ui-field__hint", TARGETS_HINT));
   root.append(targetsWrap);
 
   // Scope: Project is always offered — a global skill can be set to project before a project binds it
@@ -165,8 +172,8 @@ export function skillProperties(s, hooks) {
       reachBox.append(row);
     }
   }
-  root.append(section("Machines it reaches", reachBox,
-    el("div", "ui-field__hint", "Choose which computers can receive this skill. Each still needs a selected tool and any required connection.")));
+  root.append(helpSection("Machines it reaches",
+    "Choose which computers can receive this skill. Each still needs a selected tool and any required connection.", reachBox));
 
   // Bound projects (edit their manifest to change)
   const bound = el("div", "doc-tags");
@@ -176,9 +183,9 @@ export function skillProperties(s, hooks) {
   } else if (scopeNow === "project") {
     bound.append(el("div", "muted", "No project selected. Mitos will skip this skill in project folders."));
   }
-  root.append(section("Bound projects", bound, el("div", "ui-field__hint", scopeNow === "project"
+  root.append(helpSection("Bound projects", scopeNow === "project"
     ? "After accepting the skill changes, choose Projects → Edit properties → Bound skills to add or remove this skill."
-    : "Global skills apply across projects. Choose Project under Scope to limit this skill.")));
+    : "Global skills apply across projects. Choose Project under Scope to limit this skill.", bound));
 
   // Supporting files
   const files = Object.keys(s.resources || {}).sort();
@@ -324,11 +331,11 @@ export function draftProperties(d, hooks) {
   }
 
   const targetsWrap = el("div", "graph-field");
-  targetsWrap.append(el("label", "", "Targets"));
+  const targetsLabel = el("label", "", "Targets");
+  targetsWrap.append(d.kind === "skill" ? withHelp(targetsLabel, "Targets", TARGETS_HINT) : targetsLabel);
   const tb = targetBoxes(d.targets, (list) => { d.targets = list; if (d.kind === "agent") paintSkills(); changed(); });
   if (locked) tb.querySelectorAll("input").forEach((i) => { i.disabled = true; });
   targetsWrap.append(tb);
-  if (d.kind === "skill") targetsWrap.append(el("div", "ui-field__hint", TARGETS_HINT));
   root.append(targetsWrap);
 
   const skillsRow = el("div", "target-checks");
@@ -374,7 +381,7 @@ export function draftProperties(d, hooks) {
       wrap.append(l);
     }
     if (!items.length) wrap.append(el("div", "muted", "None."));
-    return section(title, chip({ label: "follow-up", variant: "status", tone: "pending", title: "Filed after the entry is accepted" }), wrap, el("div", "muted resources-hint", hint));
+    return helpSection(title, hint, chip({ label: "follow-up", variant: "status", tone: "pending", title: "Filed after the entry is accepted" }), wrap);
   };
   if (d.kind === "skill") {
     root.append(followBox("Bound projects", "After accepting the skill, set Scope to Project and propose each selected project as a follow-up.",

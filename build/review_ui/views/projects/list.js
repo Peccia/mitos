@@ -119,9 +119,6 @@ function buildGraphWorkspace(g) {
   const ws = el("section"); ws.id = "graph-workspace";
   const sticky = el("div", "graph-ws-sticky");
   buildProjectPanel(sticky, g);
-  sticky.append(el("p", "graph-help muted",
-    "Map, edit, and remove documents below — changes collect in the dock and submit as one "
-    + "kind:graph candidate to Accept in the Inbox. These changes never write the registry directly."));
   ws.append(sticky);
 
   const open = S.discoveryOpen ?? (S.stagedData == null || stagedVisible(g).all.length > 0 || S.leftTab === "recovery");
