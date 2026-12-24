@@ -407,6 +407,57 @@ def _identity_parts(out) -> list[str]:
     return [s[len("identity/"):-len(".md")] for s, _ in out.section_bodies if s.startswith("identity/")]
 
 
+def _identity_bytes(tmp) -> dict:
+    return {p.relative_to(tmp).as_posix(): p.read_bytes()
+            for base in ("registry/identity", "registry/local/identity") for p in (tmp / base).glob("*.md")}
+
+
+# where in Acme Web's page (who-i-am-coding, then security) an edit is made -> (edit, file, text)
+_PAGE_EDITS = {
+    "a changed line": (lambda t: t.replace("Never exfiltrate private data", "Never send out private data"),
+                       "security", "Never send out private data"),
+    "a paragraph at the end": (lambda t: t.replace("commands should be logged\n", "commands should be logged\n\nAsk Sam.\n"),
+                               "security", "should be logged\n\nAsk Sam."),
+    "a section at the end": (lambda t: t.replace("commands should be logged\n", "commands should be logged\n\n### Backups\n\n- Weekly\n"),
+                             "security", "### Backups\n\n- Weekly"),
+    "a line above the first heading": (lambda t: "Read this first.\n\n" + t, "who-i-am-coding", "Read this first.\n\n## About Me"),
+}
+
+
+def _edited_acme(edit, identity=("who-i-am-coding", "security"), own=None):
+    """A deployed Acme Web page on the Claude Code PC with one edit made in it."""
+    r, tmp = _identity_rig({"acme-web": {"identity": list(identity)}, "blue-shop": {}}, own)
+    _deploy_quietly_on(r, "claude")
+    page = Path(_project_page(r, "claude", "acme-web").deploy_path)
+    text = page.read_text(encoding="utf-8")
+    assert edit(text) != text
+    page.write_text(edit(text), encoding="utf-8", newline="\n")
+    return r, tmp, page
+
+
+def _deploy_quietly_on(r, pc: str, expected: int = 0, **kw) -> str:
+    import contextlib
+    import io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        rc = commands.cmd_deploy(r, pc, **{"dry_run": False, "force": False, **kw})
+    assert rc == expected, out.getvalue()
+    return out.getvalue()
+
+
+def _adopt_quietly(r, page) -> tuple[int, str]:
+    import contextlib
+    import io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = commands.cmd_adopt(r, str(page))
+    return rc, out.getvalue()
+
+
+def _changed_files(before: dict, after: dict) -> list[str]:
+    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+
+
 def _plant_overlay_target(tmp: Path, name: str = "overlay-harness") -> Path:
     dest_dir = tmp / "registry" / "local" / "targets"
     dest_dir.mkdir(parents=True, exist_ok=True)

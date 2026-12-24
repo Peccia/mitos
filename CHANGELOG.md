@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `adopt` and the Inbox bring back text added at the end of a part of a deployed page, or above its first heading. Before, Mitos took such a page for unchanged and the next deploy overwrote the text.
+
 ### Added
 
 - A project can list the Identity files its `AGENTS.md` carries, with `identity:` in its settings. Without the list nothing changes. `compile` names a listed file that no longer exists.

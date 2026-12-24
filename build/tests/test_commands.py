@@ -11,6 +11,8 @@ from conftest import (
     _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
+    _PAGE_EDITS, _adopt_quietly, _changed_files, _deploy_quietly_on, _edited_acme, _identity_bytes,
+    commands,
 )
 
 def test_idea_revision_targeting():
@@ -2028,3 +2030,87 @@ def test_sync_status_json_stdout_is_one_object_under_a_compiler_notice(monkeypat
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         rc = mitos.main(["sync", "--machine", "nope", "status", "--json", "--root", str(rig.root)])
     assert rc == 2 and json.loads(out.getvalue())["ok"] is False and "nope" in err.getvalue()
+
+
+def test_split_live_sections_loses_no_line():
+    """FR-6: every line of an edited page belongs to one section, wherever text was added; an
+    edit that runs from one section into the next is still not attributed."""
+    base = [("identity/a.md", "## A\n\nalpha one\nalpha two"), ("identity/b.md", "## B\n\nbeta one"),
+            ("context/c.md", "# C\n\ngamma"), (render.GENERATED_SECTION, "## Docs\n\n- a doc")]
+    live = render.plain_document(base)
+    cases = {
+        "top": ("Read me first.\n\n" + live, 0, "Read me first."),
+        "paragraph at the end": (live.replace("beta one\n", "beta one\n\nbeta added.\n"), 1, "beta added."),
+        "line at the end": (live.replace("beta one\n", "beta one\nbeta joined.\n"), 1, "beta joined."),
+        "section at the end": (live.replace("beta one\n", "beta one\n\n### More\n\n- new\n"), 1, "### More\n\n- new"),
+        "middle": (live.replace("alpha one", "alpha 1"), 0, "alpha 1"),
+        "very end": (live + "\nlast line\n", 3, "last line"),
+    }
+    for name, (page, where, text) in cases.items():
+        carved = render.split_live_sections(base, page)
+        assert [s for s, _ in carved] == [s for s, _ in base], name
+        assert [i for i, (_, b) in enumerate(carved) if text in b] == [where], (name, carved)
+        kept = [ln for _, b in carved for ln in b.split("\n") if ln]
+        assert kept == [ln for ln in page.split("\n") if ln], (name, "a line was lost")
+        for i, (_, body) in enumerate(carved):
+            assert i == where or body == base[i][1], (name, i)
+    across = live.replace("alpha two\n\n## B\n\nbeta one", "one text now")
+    assert render.split_live_sections(base, across) is None
+
+
+def test_adopt_brings_a_project_edit_back_to_its_own_identity_file():
+    """T-4 / FR-6: an edit anywhere in a project's Identity text comes back to the file it was
+    made in, and every other Identity file stays the same byte for byte."""
+    import json
+    for name, (edit, file, text) in _PAGE_EDITS.items():
+        r, tmp, page = _edited_acme(edit)
+        before = _identity_bytes(tmp)
+        blocked = _deploy_quietly_on(r, "claude", expected=1)      # the edit is seen, not overwritten
+        assert "blocked" in blocked and text in page.read_text(encoding="utf-8"), (name, blocked)
+        rc, said = _adopt_quietly(r, page)
+        assert rc == 0 and f"registry/identity/{file}.md" in said, (name, said)
+        after = _identity_bytes(tmp)
+        assert _changed_files(before, after) == [f"registry/identity/{file}.md"], name
+        assert text in after[f"registry/identity/{file}.md"].decode("utf-8").replace("\r\n", "\n"), name
+        assert "{{users_given_name}}" in after["registry/identity/who-i-am-coding.md"].decode("utf-8"), name
+        _deploy_quietly_on(loader.load(tmp), "claude")               # and the page is in step again
+
+    # an edit across two texts changes nothing and says why
+    r, tmp, page = _edited_acme(lambda t: t.replace(
+        "request rests on a wrong premise.\n\n## Security & Privacy Philosophy", "request is odd. Security"))
+    before = _identity_bytes(tmp)
+    rc, said = _adopt_quietly(r, page)
+    assert rc == 1 and "spans a section boundary" in said and "identity/security.md" in said
+    assert _identity_bytes(tmp) == before
+
+    # the overlay's own copy takes the edit; the shipped file is untouched
+    own = "---\naudience: [assistant, coding]\n---\n## Security\n\n- Lock the door\n"
+    r, tmp, page = _edited_acme(lambda t: t.replace("Lock the door", "Lock both doors"), own={"security": own})
+    before = _identity_bytes(tmp)
+    assert _adopt_quietly(r, page)[0] == 0
+    after = _identity_bytes(tmp)
+    assert _changed_files(before, after) == ["registry/local/identity/security.md"]
+    assert after["registry/local/identity/security.md"].decode("utf-8").replace("\r\n", "\n") == own.replace(
+        "the door", "both doors")
+
+    # a text that was unticked but not yet deployed takes an edit made in it
+    r, tmp, page = _edited_acme(lambda t: t.replace("Skip filler words", "Skip all filler words"),
+                                identity=("who-i-am-coding", "security", "comms-style"))
+    manifest = tmp / "registry" / "local" / "projects" / "acme-web.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("- comms-style\n", ""), encoding="utf-8")
+    before = _identity_bytes(tmp)
+    assert _adopt_quietly(loader.load(tmp), page)[0] == 0
+    assert _changed_files(before, _identity_bytes(tmp)) == ["registry/identity/comms-style.md"]
+
+    # a deploy record written before a project could choose: the standard texts, no other field
+    r, tmp, page = _edited_acme(_PAGE_EDITS["a paragraph at the end"][0],
+                                identity=("who-i-am-coding", "security", "comms-style"))
+    lock = tmp / ".deploy-lock.json"
+    data = json.loads(lock.read_text(encoding="utf-8"))
+    record = commands.lockfile.machine_files(data, "claude")[page.as_posix()]
+    for key in set(record) - {"source_hash", "deployed_hash", "drift_policy", "sources", "sections"}:
+        record.pop(key)
+    lock.write_text(json.dumps(data), encoding="utf-8")
+    before = _identity_bytes(tmp)
+    assert _adopt_quietly(loader.load(tmp), page)[0] == 0
+    assert _changed_files(before, _identity_bytes(tmp)) == ["registry/identity/security.md"]

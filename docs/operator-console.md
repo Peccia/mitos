@@ -125,6 +125,7 @@ The Inbox is a **list column** at the left and the selected candidate at the rig
 - A **Routing System** determines if the change can be applied automatically:
   - **Acceptable**: Plain Markdown prose edits (e.g. edits to a skill body or identity partial) can be accepted directly. Accepting updates your registry overlay (`registry/local/`) and marks the candidate as resolved.
   - **Unacceptable**: Generated MCP configurations (like `mcp_config.json` or `config.json` permissions) can't be accepted — make the change in `registry/local/connections/servers.yaml` instead. The console says where the manual change must land. Project and machine candidates (`kind: project`, `kind: machine`) are accepted like any other.
+  - **A captured project page**: Accepting an edit made in a deployed `AGENTS.md` changes only the file it was made in, for example the shared Security & Privacy text, whichever Identity texts that project gets. An edit that runs across two texts has to be made in the files by hand.
 
 - **Supporting files**: A skill candidate that carries a replacement file set lists each added, changed or removed file with its own diff, beneath the `SKILL.md` diff.
 - **Machine candidates**: A `kind: machine` candidate (from the Permissions view) diffs the whole profile; accepting rewrites only its `skills:` block.

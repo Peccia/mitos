@@ -1378,7 +1378,8 @@ def route_into_registry(reg: Registry, registry_path: str, payload_text: str,
     rendered frontmatter in the payload; it's stripped — the registry copy keeps its
     own). A brand-new path (`kind: new` candidates) is written verbatim.
     With `sections` (the per-section base of a multi-source document): the payload is
-    split back into its partials via difflib alignment.
+    split back into its partials via difflib alignment, every line of it to exactly one, and
+    only the partials whose text changed are written.
     With `keep_frontmatter=True` (a console structured-metadata edit, `verbatim: true`
     in its meta): the payload IS the full file — frontmatter reassembled server-side by
     `review.propose_meta_edit`, never operator-typed — so it's diffed and written whole

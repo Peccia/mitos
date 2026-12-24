@@ -5777,3 +5777,26 @@ def test_edit_properties_folders_land_one_project_candidate():
     res = review.decide(treg, out["id"], "accept", "")
     assert res["ok"], res
     assert loadermod.load(tmp).projects["example-project"]["local_path"] == new_map
+
+
+def test_accepting_a_captured_project_edit_changes_one_identity_file():
+    """T-4 / FR-6: `deploy --force` saves an edited project page as a proposal, and accepting it
+    changes the same files, to the same bytes, as `adopt` does."""
+    from agentic import review
+    from conftest import (_PAGE_EDITS, _adopt_quietly, _changed_files, _deploy_quietly_on,
+                          _edited_acme, _identity_bytes)
+    for name, (edit, file, _text) in _PAGE_EDITS.items():
+        r, tmp, page = _edited_acme(edit)
+        before = _identity_bytes(tmp)
+        assert _adopt_quietly(r, page)[0] == 0
+        adopted = _identity_bytes(tmp)
+
+        r, tmp, page = _edited_acme(edit)
+        _deploy_quietly_on(r, "claude", force=True)
+        waiting = [c for c in review.state(r)["candidates"] if c["kind"] == "drift"]
+        assert len(waiting) == 1, (name, waiting)
+        out = review.decide(r, waiting[0]["id"], "accept")
+        assert out["ok"], (name, out)
+        accepted = _identity_bytes(tmp)
+        assert _changed_files(before, accepted) == [f"registry/identity/{file}.md"], name
+        assert accepted == adopted, name

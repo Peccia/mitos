@@ -75,6 +75,10 @@ def split_live_sections(
     `base_sections` is the (source, body) breakdown recorded at deploy time. We align
     the live file against the document we deployed and map each section's content back
     out, so `adopt` can route an edit to its registry partial with no in-file markers.
+    Every line of the live file belongs to exactly one section: the first starts at the
+    first line, each runs up to the line where the next one starts, and the last one runs
+    to the end. So text added above the first heading or after a section's last line comes
+    back with a section instead of falling between two.
     Returns [(source, live_text), …] IN DOCUMENT ORDER, or None if an edit straddles a
     section boundary (can't be cleanly attributed — the caller then resolves by hand).
 
@@ -106,10 +110,9 @@ def split_live_sections(
                 return j1 if bi == i1 else None      # boundary inside an edit
         return len(live_lines)
 
+    bounds = [0] + [to_live(s) for s in starts[1:]] + [len(live_lines)]
     out: list[tuple[str, str]] = []
-    for k, (src, body) in enumerate(base_sections):
-        a = to_live(starts[k])
-        b = to_live(starts[k] + len(body.split("\n")))   # first line past this section
+    for (src, _), a, b in zip(base_sections, bounds, bounds[1:]):
         if a is None or b is None or b < a:
             return None
         out.append((src, "\n".join(live_lines[a:b]).strip("\n")))

@@ -57,7 +57,7 @@ registry/ (core) + registry/local/ (overlay) ← single source of truth
 | `deployed_hash` | hash of the bytes written to disk (identical to `source_hash` at deploy) |
 | `drift_policy` | `protect` \| `harvest` \| `generated` (see below) |
 | `sources` | the registry partial(s) the file was built from |
-| `sections` | for multi-source documents, the per-section base (so an edit can be routed back to the right partial with no markers in the file) |
+| `sections` | for multi-source documents, the per-section base (so an edit can be routed back to the right partial with no markers in the file). Every line of the edited file belongs to one section, text added above the first heading or at the end of a section included |
 
 Drift detection is a **three-way comparison** — like an optimistic-concurrency ETag:
 
@@ -113,7 +113,8 @@ when its deployed copy drifts:
   A project's **`AGENTS.md`** is a special case: it is the project's prose (a registry partial,
   **`protect`**) followed by a generated document block. The roster `Projects/AGENTS.md` is the
   same shape: `projects-index.md` prose followed by the generated project list. The two are split in the lockfile, not by
-  any in-file marker (invariant #5): only the **prose** is protected and adoptable, while the
+  any in-file marker (invariant #5): only the **prose** is protected and adoptable, Identity texts
+  included, while the
   generated block regenerates every deploy — a hand-edit of the block never blocks a deploy and is
   silently overwritten, exactly as a `generated` file would be. So one file carries both policies,
   section by section.
@@ -191,6 +192,18 @@ candidate in the console and `adopt` it to keep the improvement, or just let the
 deploy blocks until you `adopt` it (keep your edit) or `--force` (discard it). `adopt` routes the
 edit back to the exact partial it came from — and if that partial is overridden by your overlay, the
 write lands in `registry/local/` (your private overlay), not the public core.
+
+For example, you fix a typo in the Security & Privacy text of Acme Web's deployed `AGENTS.md`:
+
+```bash
+./mitos adopt "<path-to-AGENTS.md>"
+```
+
+The fix lands in the shared `identity/security.md` and in no other file, whichever Identity texts the
+project gets. Look at the change there: every project that gets that file receives it with its next
+deploy. A paragraph or a section you add comes back too, with the text it stands under (a line above the
+first heading goes with the first text). An edit that runs across two texts can't be told apart: `adopt`
+changes nothing and names the files, and you make that edit in them by hand.
 
 **5. Both sides changed (`conflict`).** You edited the file *and* the registry moved. Treat it like
 #4: `adopt` to take the disk version, `--force` to take the registry version, or merge by hand.

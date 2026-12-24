@@ -519,7 +519,7 @@ reference:
 | `./mitos compile [--target T]` | Validate the registry and render every machine's targets into `dist/`. |
 | `./mitos deploy --machine M [--dry-run] [--force] [--root DIR] [--lane L] [--prune] [--target T]` | Materialize a machine's files; capture drift to `inbox/`; report orphans. |
 | `./mitos diff --machine M [--root DIR] [--lane L] [--target T]` | Three-way drift report: registry vs. lockfile vs. disk. |
-| `./mitos adopt <path>` | Pull an in-place edit on a deployed file back into the registry. |
+| `./mitos adopt <path>` | Pull an in-place edit on a deployed file back into the registry, each part of a page into the file it came from. |
 | `./mitos harvest [--machine M] [--adopt-all]` | Digest of `harvest`-policy drift — proposals from self-improving tools. |
 | `./mitos review [--port N] [--no-open]` | The operator console (localhost; default port 8765). |
 | `./mitos graph [--project <slug>] [--query Q]` | Inspect/query a project's knowledge graph; omit `--project` to list every graph. Add `--complete-effort <id> [--evaluation-doc <doc-id>]` to propose marking an effort Done (creates an Inbox candidate only). `./mitos graph strip-retired --project <slug>` (or `--all`) proposes graphs without the predicates v0.1.9 retired. |
