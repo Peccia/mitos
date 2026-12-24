@@ -28,11 +28,12 @@ project's files, and its `--prune` removes them.
 
 ### Changed
 
-- Every button in the console has an outline or a fill at rest; before, many were a bare word or mark until you pointed at them. Border colour and Border strength no longer change buttons.
+- Every button in the console has an outline or a fill at rest, except the star in the **Prompt Library**; before, many were a bare word or mark until you pointed at them. Border colour and Border strength no longer change buttons.
 - **Projects**: a click on a Work item's name opens it, in the list and in the **Hidden** panel, where it shows the goals and documents without unhiding the item. A long name wraps and the buttons stay side by side.
 - The editors of a Work item and of a document end with **Cancel**, then **Apply**, at the bottom right, like the console's dialogs. Afterwards the focus is on the row's **Edit**. The button that adds a goal reads **+ Goal**.
 - A button that removes something has the same outline as its neighbours; only its word is red.
 - Explanations of a setting sit behind a round **?** beside it: point at it, tab to it or tap it; Escape closes it. Warnings, errors, reasons and empty-state texts stay on screen.
+- **Prompt Library**: the star sits closer to the prompt's name and level with it, and has no box around it, also when you point at it.
 - In the light theme, filled buttons (Apply, Accept, Deploy) take exactly the colour set in Appearance, with black text. They look lighter than before.
 
 ## [0.6.0] - 2026-12-16

@@ -11,7 +11,7 @@ on this page are the reference.
 Each component is one module in `build/review_ui/components/` (a factory that returns a DOM element) and
 one stylesheet beside it, linked from `index.html` after `style.css`. Every interactive component keeps a
 visible 2px focus ring and a 24px minimum height and width. Every button has, before anyone points at it, an
-outline (`--btn-line`) or a fill.
+outline (`--btn-line`) or a fill. The one exception is the star in the Prompt Library's rows.
 
 ## Components
 

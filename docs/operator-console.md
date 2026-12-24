@@ -48,9 +48,9 @@ reasons and "nothing here yet" texts are always on screen.
   you press it the console follows the system setting.
 - **Appearance** opens a panel from the right (it does not dim the view): the border's
   colour and strength, the **Button outline**, and the four accents (primary, secondary, pending, error), for
-  the theme you are in. **Button outline** is the line around every button without a fill; the border settings
-  are for cards, tables and inputs and change no button. Mitos uses each colour exactly as you set it, so a
-  faint one gives faint buttons. Every change shows at once; **Save** keeps it, **Cancel** returns to what was saved, **Reset** loads the design
+  the theme you are in. **Button outline** is the line around every button without a fill, except the star in
+  the Prompt Library; the border settings are for cards, tables and inputs and change no button. Mitos uses
+  each colour exactly as you set it, so a faint one gives faint buttons. Every change shows at once; **Save** keeps it, **Cancel** returns to what was saved, **Reset** loads the design
   system's defaults (Save then stores nothing for that theme). The dark and the light theme keep separate
   values.
 - Both are stored in a `console:` block of the overlay `user.yaml`:

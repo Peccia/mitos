@@ -103,16 +103,20 @@ button.chip.tiny { padding: .15rem .55rem; font-size: .74rem; }
 }
 .list-row:hover { background: var(--bg); }
 .list-row.active { background: var(--chg-bg); }
+/* The star is the one button without a line or a fill, also under the pointer: it repeats in every row, and its
+   shape says what it does. It keeps its 24px click area, close to the name and level with it. */
 .row-star {
-  border: 1px solid var(--btn-line);
-  background: none;
-  padding: 0 .15rem;
-  font-size: .9rem;
-  line-height: 1.45;
-  color: var(--muted);
   flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: -.125rem -.25rem 0;
+  border: 0;
+  background: none;
+  font-size: .9rem;
 }
-.row-star.on { color: var(--warn); }
+.row-star:hover:not(:disabled) { background: none; }
+.row-star:hover .ui-btn__icon { color: var(--text); }
+.row-star:focus-visible { outline-offset: 0; }
 .row-col { flex: 1 1 auto; min-width: 0; }
 .row-line1 { display: flex; align-items: center; gap: .35rem; }
 .row-name {

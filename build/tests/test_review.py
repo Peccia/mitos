@@ -6448,12 +6448,13 @@ _NOT_A_BUTTON_HERE = {
     ".perm-item": "a row of a list",
     ".fw-file": "a row of a list",
     ".ui-chip__label": "framed by the pill around it",
+    ".row-star": "the star of a prompt's row: the owner wants it bare, it repeats in every row",
 }
 
 
 def test_buttons_take_their_outline_and_fill_from_appearance():
-    """T-9, FR-19, CON-5: at rest every button has the outline of `--btn-line` or a fill, both exactly as
-    set in Appearance; cards, tables and inputs keep `--line`."""
+    """T-9, FR-19, CON-5: at rest every button but the star of a prompt's row has the outline of `--btn-line`
+    or a fill, both exactly as set in Appearance; cards, tables and inputs keep `--line`."""
     import re
     line = "1px solid var(--btn-line)"
     want = {"components/button.css": [".ui-btn"],
@@ -6463,7 +6464,7 @@ def test_buttons_take_their_outline_and_fill_from_appearance():
             "components/list-column.css": [".ui-list-column__collapse"],
             "views/skills.css": [".ui-tab__close"],
             "views/projects.css": [".pool-opt"],
-            "views/prompts.css": [".row-star", ".row-copy"],
+            "views/prompts.css": [".row-copy"],
             "style.css": ["button"]}
     for rel, sels in want.items():
         rules = [(s, p) for s, p in _css_rules(_ui_file(rel)) if "border" in p]
@@ -6497,6 +6498,13 @@ def test_buttons_take_their_outline_and_fill_from_appearance():
                 assert not bare.match(props.get(prop, "")), f"{path.name}: {sel} has no line ({prop}: {props[prop]})"
                 assert "var(--line)" not in props.get(prop, ""), f"{path.name}: {sel} takes the line of cards"
             assert props.get("opacity") != "0", f"{path.name}: {sel} is not on screen at rest"
+
+    # the bare star keeps a click area of 24px and the focus ring, and no box appears under the pointer
+    star = [(s, p) for s, p in _css_rules(_ui_file("views/prompts.css")) if s.startswith(".row-star")]
+    at_rest = dict(star)[".row-star"]
+    assert (at_rest["border"], at_rest["background"], at_rest["width"], at_rest["height"]) == ("0", "none", "1.5rem", "1.5rem")
+    assert dict(star)[".row-star:hover:not(:disabled)"] == {"background": "none"}
+    assert not any(p.get("outline") for _s, p in star)
 
     # the fills are the accents as set; the outline is a plain colour, never mixed
     blocks = _css_token_blocks(_ui_css())
