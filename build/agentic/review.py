@@ -3326,6 +3326,8 @@ def graph_index(reg: Registry) -> list[dict]:
             "document_store": proj.get("document_store") or "none",
             "hidden": bool(proj.get("hidden")),
             "is_local": bool(proj.get("_is_local")),
+            # it comes with Mitos, also as the owner's copy: Edit properties offers no Delete
+            "ships": bool(proj.get("_ships")),
             "skills": list(proj.get("skills") or []),
             "identity": _identity_fields(reg, proj),
             "local_path": dict(proj.get("local_path") or {}),

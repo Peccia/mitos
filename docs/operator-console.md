@@ -1,6 +1,6 @@
 # Mitos Operator Console Guide
 
-The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Content, manifest and machine edits go through the Inbox before they reach the registry, while **New project** scaffolds a manifest into your overlay and **Pull** and **Commit** sync the overlay with its hub.
+The Mitos **Operator Console** is a local web app for reviewing proposals, mapping documents into your knowledge graph, and editing skills, agents and prompts. It has four views: **Inbox**, **Projects**, **Skills** and **Prompt Library**, under one header. Content, manifest and machine edits go through the Inbox before they reach the registry, while **New project** scaffolds a manifest into your overlay, **Permanently Delete Project** removes a project from it, and **Pull** and **Commit** sync the overlay with its hub.
 
 Run the console to:
 1. Review and accept self-improvement proposals or drift from your tools (**Inbox**).
@@ -181,6 +181,19 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   project's folder. See [Choose where a skill is available](#choose-where-a-skill-is-available)
   if a skill is missing or you want to assign it to more than one project. A project that already has the
   shipped example skill keeps showing it here, ticked, so you can still untick it.
+- **Permanently Delete Project** is the last part of **Edit properties**. To keep a finished project, tick
+  **Hidden** instead: it leaves every deploy, and you can bring it back.
+  - To delete Acme Web, type its name exactly as it is saved, capitals and spaces included, and press
+    **Delete**. It happens right away, without the Inbox, and Mitos can't undo it.
+  - What goes: its settings, Work items, goals, document list, context file, waiting Inbox proposals and
+    unsent changes. All of it goes or nothing does: when another program has one of the files open, the
+    dialog names that file and everything is still there.
+  - What stays: the project's folder with everything in it, its repos, documents and skills, and the files
+    Mitos put in the folder. Mitos ignores those files from then on, on every PC
+    ([more](managing-state.md)).
+  - A line with the project's name and the time stays in `registry/local/inbox/decisions.jsonl`. Press
+    **Commit** afterwards so your other PCs learn about it.
+  - Mitos itself and the example project come with the program and have no Delete.
 - **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the
   open project still visible behind it: slug, display name, document store and **Create context**.
   **Create context** is ticked when the dialog opens: it writes the project's context file,

@@ -309,9 +309,9 @@ in the console header save a `console:` block in `registry/local/user.yaml` (`th
 filters). It sits beside your identity keys, is read leniently (a bad value is a warning, never a failed
 load) and is presentation only: it is never a template token and never reaches a deployed file.
 
-Similarly, the shipped `example-project` is a sample project manifest (`example: true`). It renders on a fresh clone for the Quick Start, but automatically **steps aside** as soon as you define your own local overlay projects under `registry/local/projects/`. This prevents sample projects from polluting your fleet's rosters, graphs, and context trees.
+Similarly, the shipped `example-project` is a sample project manifest (`example: true`). It renders on a fresh clone for the Quick Start, but automatically **steps aside** as soon as you define your own local overlay projects under `registry/local/projects/`. This prevents sample projects from polluting your fleet's rosters, graphs, and context trees. It comes with Mitos, so the console offers no Delete for it.
 
-The shipped `mitos` project (`registry/projects/mitos.yaml`) is Mitos itself and does not step aside: a machine with a context tree gets a `Projects/Mitos/` page and a clone of this repo beside it. To leave it out, copy that file to `registry/local/projects/mitos.yaml` and add `hidden: true`.
+The shipped `mitos` project (`registry/projects/mitos.yaml`) is Mitos itself and does not step aside: a machine with a context tree gets a `Projects/Mitos/` page and a clone of this repo beside it. To leave it out, copy that file to `registry/local/projects/mitos.yaml` and add `hidden: true`. It is part of the program, so you can hide it but not delete it. Your own projects you can delete, under **Edit properties** in the console.
 
 
 ## Core concepts

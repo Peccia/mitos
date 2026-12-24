@@ -5413,7 +5413,8 @@ def test_operator_guide_has_a_section_for_each_new_behaviour():
         assert needle in joined, f"the guide has no section for {needle!r}"
     body = guide
     for behaviour in ("Appearance", "Dark/Light", "`console:`", "Save filter", "Required connection", "**New**", "follow-up",
-                      "**Discard**", "{{@first,second,third}}", "**+ Group**", "Filter candidates", "collapses the list"):
+                      "**Discard**", "{{@first,second,third}}", "**+ Group**", "Filter candidates", "collapses the list",
+                      "Permanently Delete Project"):
         assert behaviour in body, f"the guide does not describe {behaviour}"
     assert "console-components.md" in guide
     opening = guide[:guide.index("## 🚀 Launching the console")]
@@ -6351,3 +6352,68 @@ def test_a_deleted_project_cannot_be_brought_back():
         assert row["efforts"] == [] and row["documents"] == []
         assert not any(c["project"] == "acme-web" for c in out["state"]["candidates"])
         assert call("/api/graph/dismissed?slug=acme-web")[1]["documents"] == []
+
+
+def test_delete_a_project_end_to_end_on_two_pcs():
+    """T-7, FR-14, FR-16: Delete over the console's own server, then the real `deploy --prune` on two
+    PCs that share the overlay: nothing of Acme Web is listed or removed, and nothing else changed."""
+    from agentic import review
+    from conftest import _deploy_quietly_on
+
+    r, tmp = _delete_rig()
+    _deploy_quietly_on(r, "codex")
+    with _console(r) as call, mock.patch.object(review.subprocess, "run") as run:
+        before = _files_under(tmp)
+        status, out = call("/api/project/delete", {"slug": "acme-web", "name": "Acme Web"},
+                           {"Origin": f"http://127.0.0.1:{call.port}"})
+        assert status == 200 and out["ok"], out
+        assert not run.called, "no store and no other program is asked"
+        assert [g["slug"] for g in out["state"]["graphs"]] == ["blue-shop"]
+        assert "acme-web" not in json.dumps(out["state"]["candidates"]).lower()
+        assert out["folder"] == (tmp / "home" / "claude" / "Projects" / "acme-web").as_posix()
+        assert {"AGENTS.md", "CLAUDE.md"} <= set(out["files"])
+        assert call("/api/state")[1]["graphs"] == out["state"]["graphs"]
+    for pc in ("claude", "codex"):
+        said = _deploy_quietly_on(loader.load(tmp), pc, prune=True)
+        assert "acme" not in said.lower() and "orphan" not in said, said
+    after = _files_under(tmp)
+    folder = {k: v for k, v in before.items() if k.startswith("home/") and "/acme-web/" in k}
+    assert folder and {k: after.get(k) for k in folder} == folder
+    ours = lambda k: k.startswith("registry/local/") and "acme-web" in k
+    keep = {k: v for k, v in before.items() if not ours(k) and k != ".deploy-lock.json"}
+    gone = {k for k in keep if k not in after}
+    # the captures of its page are folders of their own; every other file is the same byte for byte
+    assert not gone, gone
+    assert [k for k in keep if after[k] != keep[k]] == []
+
+
+def test_edit_properties_knows_which_projects_ship_with_mitos():
+    """FR-27: the mark that turns Delete into a line, on a new install, for the owner's own copy of
+    Mitos and for a project of the owner's."""
+    from agentic.review import graph_index
+
+    fresh, _tmp = _temp_registry()
+    rows = {g["slug"]: g for g in graph_index(fresh)}
+    assert {s: (g["ships"], g["is_local"]) for s, g in rows.items()} == {
+        "example-project": (True, False), "mitos": (True, False)}
+    _r, tmp = _identity_rig()
+    (tmp / "registry" / "local" / "projects" / "mitos.yaml").write_bytes(
+        (tmp / "registry" / "projects" / "mitos.yaml").read_bytes())
+    rows = {g["slug"]: g for g in graph_index(loader.load(tmp))}
+    assert {s: (g["ships"], g["is_local"]) for s, g in rows.items()} == {
+        "acme-web": (False, True), "blue-shop": (False, True), "mitos": (True, True)}
+    header = _ui_file("views/projects/header.js")
+    assert "g.ships ? shippedNote(g) : deletePart(g, () => ref)" in header
+    note = header[header.index("function shippedNote"):header.index("function deletePart")]
+    assert "It leaves this list once you create your own project" in note and "You can hide it instead." in note
+    assert "button(" not in note and "field(" not in note
+    # the mark is computed and never saved
+    out = _edit_payload(tmp)
+    assert "_ships" not in out and "ships:" not in out
+
+
+def _edit_payload(tmp) -> str:
+    from agentic import review
+    r = loader.load(tmp)
+    out = review.propose_project_edit(r, "acme-web", {"description": "x"})
+    return next(c["payload"] for c in review.load_candidates(r) if c["id"] == out["id"])

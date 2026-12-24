@@ -71,6 +71,8 @@ test runner has no verb, so run it with the interpreter path as shown below.
    folder). Compiling writes Mitos's own `AGENTS.md` at the registry root, and deploying that
    machine writes the pointer `CLAUDE.md` beside it and keeps the repo in your project tree like
    any other — see [Make it yours](README.md#make-it-yours) for the machine-profile walkthrough.
+   Your copy has no Delete in the console, because Mitos is part of the program: add `hidden: true`
+   when you don't want it in your deploys.
 
 Working on a connector backend? Install its optional deps too — `requests` for the `mcp`
 connector (see `pyproject.toml` `[connectors]`). The `local` and `mock` connectors need nothing.

@@ -62,7 +62,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `prompts/<name>.md` | Reusable prompts with `name`, `description`, `version` and `category` and no targets: used from the console's Prompt Library, never deployed | prompt name |
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own [declarative targets](../docs/targets/custom-targets.md) | — (add-only: reusing a core target's name is refused) |
-| `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
+| `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` (what you accepted, rejected and deleted; keep it, it tells your other PCs which projects are gone) | — |
 | `projects/<slug>.yaml` | Project manifests — repo, document_store, Identity files, bound skills | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
 | `machines/<name>.yaml` | Per-host profiles: targets, path keys, and the `sync:` block | machine `name` |
@@ -178,7 +178,7 @@ context:                      # `builder` is the only label → a registry-relat
 | `name` | recommended | Human-readable label used in rosters and the console. |
 | `example` | no | Set `true` on shipped sample projects (e.g. `example-project.yaml`). Example projects step aside automatically once you add your own overlay projects. Must be a boolean if set. |
 | `stage` | no | Retired. A leftover `stage:` line is ignored — the loader never validates it and no deployed file or console view shows it. |
-| `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`./mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `./mitos deploy --prune` removes them). Must be a boolean if set. |
+| `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`./mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `./mitos deploy --prune` removes them). To remove a project for good, delete it in the console; its deployed files then stay and are ignored. Must be a boolean if set. |
 | `identity` | no | The Identity files this project's `AGENTS.md` carries: a list of file names, each the path under `registry/identity/` without `.md`. See [below](#which-identity-files-a-project-gets). |
 | `description` | no | One line shown beside the project on the generated roster (`Projects/AGENTS.md`). A non-empty string if set. |
 | `aliases` | no | List of other names the project goes by, shown on roster lines. Strings only; no `]` or `_`. |
@@ -398,6 +398,8 @@ and a machine where you've hand-placed files keeps every one of them.
 The overlay is a plain, git-tracked folder of files, so changing it means one of a few things
 depending on *what* you're changing. Most changes are just edits to the files mapped in
 [Config-file reference](#config-file-reference) above, schema-validated on the next `compile`.
+To remove a project, use **Permanently Delete Project** in the console instead of deleting its files by hand:
+a graph without its manifest stops every load.
 To pull the latest core and overlay and deploy in one unattended step, use
 `./mitos update --machine <name>` (see the table below).
 

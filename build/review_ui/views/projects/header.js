@@ -8,6 +8,7 @@ import { post, refresh } from "../../core/api.js";
 import { el } from "../../core/dom.js";
 import { S, skillsToLookUp } from "../../core/state.js";
 import { showTab } from "../../shell/rail.js";
+import { draftClear } from "./drafts.js";
 import { renderGraph, selectProject } from "./list.js";
 
 function resetNewProjectDraft() {
@@ -313,9 +314,9 @@ function openProjectEditModal(g) {
   };
   for (const [machine, folder] of Object.entries(g.local_path || {})) addFolder(machine, folder);
   foldersWrap.append(folderRows, button({ label: "+ Add folder", variant: "ghost", onClick: () => addFolder("", "") }));
-  form.append(foldersWrap);
+  form.append(foldersWrap, g.ships ? shippedNote(g) : deletePart(g, () => ref));
 
-  openModal({
+  const ref = openModal({
     title: "Edit properties", hasForm: true, className: "project-edit-modal", body: [form],
     actions: [{ label: "Apply", variant: "primary", onClick: async (close, applyBtn) => {
       const name = nameF.input.value.trim();
@@ -364,6 +365,97 @@ function openProjectEditModal(g) {
       close("applied");
       await refresh();
     } }],
+  });
+}
+
+// ── The last part of Edit properties: Permanently Delete Project, or why there is none.
+// Everything here uses the saved name and id, never what is typed in the Name field above.
+function shippedNote(g) {
+  const part = el("div", "project-delete");
+  part.append(el("p", "project-delete__text", g.is_local
+    ? `${g.name} is part of the program. You can hide it instead.`
+    : "This project comes with Mitos. It leaves this list once you create your own project."));
+  return part;
+}
+
+function deletePart(g, dialog) {
+  const part = el("section", "project-delete");
+  const head = el("h4", "project-delete__title", "Permanently Delete Project");
+  head.id = "project-delete-title";
+  part.setAttribute("aria-labelledby", head.id);
+  const confirmF = field({ label: `Type ${g.name} to confirm` });
+  confirmF.classList.add("project-delete__confirm");
+  const input = confirmF.input;
+  input.autocomplete = "off"; input.spellcheck = false;
+  const mismatch = el("span", "project-delete__mismatch");
+  mismatch.id = "project-delete-mismatch";
+  mismatch.setAttribute("role", "status");
+  input.setAttribute("aria-describedby", mismatch.id);
+  const matches = () => input.value === g.name;
+  const error = el("div", "ops-callout ops-callout--error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const del = button({ label: "Delete", variant: "danger", disabled: true });
+  let unclear = false;                                  // no answer came: a second press could mislead
+  input.addEventListener("input", () => {
+    mismatch.textContent = input.value && !matches() ? `This does not match ${g.name}.` : "";
+    del.disabled = unclear || !matches();
+  });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+  const say = (text) => {
+    error.textContent = text;
+    error.hidden = false;
+    if (!part.isConnected) toast(text, 10000);          // the dialog was closed while Delete ran
+    else error.scrollIntoView({ block: "nearest" });
+  };
+  del.addEventListener("click", async () => {
+    if (!matches()) return;
+    const apply = [...dialog().panel.querySelectorAll("button")].find((b) => b.textContent === "Apply");
+    error.hidden = true;
+    input.disabled = del.disabled = apply.disabled = true;
+    del.textContent = `Deleting ${g.name}…`;
+    const out = await post("/api/project/delete", { slug: g.slug, name: input.value });
+    if (out && out.ok) { await projectDeleted(g, out, dialog()); return; }
+    del.textContent = "Delete";
+    input.disabled = apply.disabled = false;
+    unclear = !out;
+    del.disabled = unclear;
+    say(out ? `Nothing was deleted. ${out.error}`
+      : `Mitos did not answer, so it is not clear whether ${g.name} was deleted. Reload this page to find out.`);
+    if (!unclear) del.focus();
+  });
+  const row = el("div", "project-delete__actions");
+  row.append(error, del);
+  part.append(head, el("p", "project-delete__id", `${g.name} (${g.slug})`),
+    el("p", "project-delete__text", "Delete removes this project from Mitos right away: its settings, Work items, goals, "
+      + "document list, context file, Inbox proposals and unsent changes. It does not touch your project folder, repos, "
+      + "documents or skills, or the files Mitos put in the folder. You can't undo this in Mitos."),
+    confirmF, mismatch, row);
+  return part;
+}
+
+// The project is gone on the server. Its unsent changes go first and the open project is changed before
+// anything is drawn, so no row of the deleted one stays on screen.
+async function projectDeleted(g, out, dialog) {
+  draftClear(g.slug);
+  S.STATE = out.state;
+  dialog.close("deleted");
+  const next = (out.state.graphs || [])[0];
+  if (next) selectProject(next.slug);
+  await refresh(out.state);
+  const pages = ["AGENTS.md", "CLAUDE.md"].filter((f) => out.files.includes(f));
+  const kept = out.files.length
+    ? `The files Mitos put in ${out.folder}${pages.length ? `, such as ${pages.join(" and ")},` : ""} are still there too.`
+    : "Any files Mitos put in the project's folder on your PCs are still there too.";
+  openModal({
+    title: "Project deleted", cancelLabel: "Close",
+    body: [el("p", "project-deleted", `${g.name} is deleted from Mitos. Your documents are still there. ${kept} `
+      + "Mitos now ignores them: it won't list them or remove them.")],
+    onClose: () => {
+      const target = document.querySelector(".graph-proj-row.active")
+        || [...document.querySelectorAll("#view-graph button")].find((b) => /^\+ New/.test(b.textContent));
+      if (target) target.focus();
+    },
   });
 }
 
@@ -425,6 +517,7 @@ function openNewProjectModal() {
         btn.textContent = "Create project";
         return;
       }
+      draftClear(data.slug);          // an earlier project of this name leaves nothing behind
       if (data.state) S.STATE = data.state;
       close("created");
       toast(`Created project "${data.slug}" in overlay.`);

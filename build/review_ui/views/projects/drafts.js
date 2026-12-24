@@ -85,6 +85,13 @@ function draftClear(slug) {
   delete S.graphDrafts[slug];
   saveDrafts();
 }
+// Another tab wrote the drafts (each tab writes them back whole): take them over, so this one cannot
+// bring back a deleted project's changes or drop what the other tab drafted.
+window.addEventListener("storage", (e) => {
+  if (e.key !== LS.graphDrafts && e.key !== null) return;
+  S.graphDrafts = store.get(LS.graphDrafts, {});
+  if (S.STATE) renderGraph();
+});
 
 // Document IDs already spoken for in the Inbox: a doc with an in-flight kind:graph candidate
 // for this project (upsert OR removal) can't be drafted again until it's accepted/rejected.
@@ -204,4 +211,4 @@ function discardGraphDraft(slug = S.graphSlug, after = renderGraph) {
   after();
 }
 
-export { discardGraphDraft, draftFor, draftRemove, draftTotal, draftUndo, draftUpsert, effortDraftRemove, effortDraftUndo, effortDraftUpsert, pendingDocIds, proposeGraphDraft, todayISO, updateGraphDock };
+export { discardGraphDraft, draftClear, draftFor, draftRemove, draftTotal, draftUndo, draftUpsert, effortDraftRemove, effortDraftUndo, effortDraftUpsert, pendingDocIds, proposeGraphDraft, todayISO, updateGraphDock };
