@@ -5,7 +5,7 @@ import copy
 
 import yaml
 
-from conftest import loader, reg, _inbox, _plant_candidate, _temp_registry
+from conftest import loader, reg, _identity_rig, _inbox, _plant_candidate, _temp_registry
 
 
 def _one_machine_rig(**machine):
@@ -3590,7 +3590,8 @@ def test_app_js_permissions_reach_glyphs_are_hidden_from_assistive_tech_and_not_
     glyph = perm[perm.index("function permGlyph"):perm.index("function renderPermissionsView")]
     assert 'setAttribute("aria-hidden", "true")' in glyph
     assert '"sr-only"' in glyph and '"Does not reach"' in glyph
-    assert 'role", "status"' not in perm and "aria-live" not in perm
+    view = _ui_file("views/skills/permissions.js")
+    assert 'role", "status"' not in view and "aria-live" not in view
 
 
 def test_app_js_permissions_groups_build_their_rows_lazily():
@@ -5800,3 +5801,203 @@ def test_accepting_a_captured_project_edit_changes_one_identity_file():
         accepted = _identity_bytes(tmp)
         assert _changed_files(before, accepted) == [f"registry/identity/{file}.md"], name
         assert accepted == adopted, name
+
+
+def _files_under(folder) -> dict:
+    """Every file below `folder` with its bytes: what a deploy changed, if anything."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes()
+            for p in folder.rglob("*") if p.is_file()}
+
+
+def _row(state: dict, slug: str) -> dict:
+    return next(g for g in state["graphs"] if g["slug"] == slug)
+
+
+def _ticked(state: dict, slug: str) -> list[str]:
+    return [f["name"] for f in _row(state, slug)["identity"]["files"] if f["on"]]
+
+
+def test_identity_choice_waits_for_accept_and_changes_one_project():
+    """T-2 / FR-1 / FR-2 / CON-3: over HTTP, the dialog's data lists every Identity file with the
+    three standard ones ticked. A changed choice is one waiting proposal that changes nothing; once
+    accepted, the next deploy changes that project's page on every PC and nothing else."""
+    from conftest import _console, _deploy_quietly_on
+    pcs = ("all", "claude", "codex", "tree")
+    r, tmp = _identity_rig({"acme-web": {}, "blue-shop": {}, "corner-cafe": {}},
+                           {"house-rules": "## House rules\n\nAsk first.\n"})
+    manifest = tmp / "registry" / "local" / "projects" / "acme-web.yaml"
+    for pc in pcs:
+        _deploy_quietly_on(r, pc)
+    with _console(r) as call:
+        state = call("/api/state")[1]
+        for slug in ("acme-web", "blue-shop", "corner-cafe"):
+            assert {f["name"] for f in _row(state, slug)["identity"]["files"]} == {
+                "who-i-am", "who-i-am-coding", "security", "comms-style", "operating-rules",
+                "session-protocol", "house-rules"}
+            assert _ticked(state, slug) == ["who-i-am-coding", "security", "comms-style"], slug
+
+        settings, files = manifest.read_bytes(), _files_under(tmp / "home")
+        status, out = call("/api/project/edit", {
+            "slug": "acme-web", "fields": {"identity": ["who-i-am-coding", "security"]}})
+        assert status == 200 and out["ok"], out
+        waiting = call("/api/state")[1]["candidates"]
+        assert [(c["kind"], c["project"], c["acceptable"]) for c in waiting] == [("project", "acme-web", True)]
+        assert manifest.read_bytes() == settings
+        for pc in pcs:
+            _deploy_quietly_on(loader.load(tmp), pc)
+        assert _files_under(tmp / "home") == files, "a deploy before Accept changed a file"
+
+        status, done = call("/api/decide", {"id": out["id"], "decision": "accept"})
+        assert status == 200 and done["changed"] == ["local/projects/acme-web.yaml"], done
+        state = call("/api/state")[1]
+        assert _ticked(state, "acme-web") == ["who-i-am-coding", "security"]
+        assert _ticked(state, "blue-shop") == ["who-i-am-coding", "security", "comms-style"]
+    assert yaml.safe_load(manifest.read_text(encoding="utf-8"))["identity"] == ["who-i-am-coding", "security"]
+    for pc in pcs:
+        _deploy_quietly_on(loader.load(tmp), pc)
+    now = _files_under(tmp / "home")
+    changed = sorted(p for p in files.keys() | now.keys()
+                     if files.get(p) != now.get(p))
+    assert changed == [f"{pc}/Projects/acme-web/AGENTS.md" for pc in pcs]
+    for p in changed:
+        page = now[p].decode("utf-8")
+        assert "Security & Privacy Philosophy" in page and "Communication style" not in page, p
+
+
+def test_identity_ticks_match_the_planned_page():
+    """FR-1: the files shown as ticked are the files on the project's planned page, for an untouched
+    project, a changed one and one that gets no Identity text."""
+    from agentic import review
+    from conftest import _identity_parts, _project_page
+    r, _tmp = _identity_rig({"acme-web": {"identity": ["house-rules", "comms-style", "who-i-am"]},
+                             "blue-shop": {}, "corner-cafe": {"identity": []}},
+                            {"house-rules": "## House rules\n\nAsk first.\n"})
+    rows = {g["slug"]: g for g in review.graph_index(r)}
+    for slug, want in (("acme-web", ["who-i-am", "comms-style", "house-rules"]),
+                       ("blue-shop", ["who-i-am-coding", "security", "comms-style"]), ("corner-cafe", [])):
+        assert [f["name"] for f in rows[slug]["identity"]["files"] if f["on"]] == want
+        for pc in ("all", "claude", "codex", "tree"):
+            assert _identity_parts(_project_page(r, pc, slug)) == want, (pc, slug)
+
+
+def test_two_about_me_files_are_refused():
+    """FR-25: a project gets one About Me. A proposal that lists both is refused, naming both, and
+    writes nothing; so is a value that is not a list of names."""
+    from agentic import review
+    r, tmp = _identity_rig()
+    out = review.propose_project_edit(r, "acme-web", {"identity": ["who-i-am", "who-i-am-coding", "security"]})
+    assert out == {"ok": False, "field": "identity", "error": "Pick one About Me: who-i-am-coding or who-i-am."}
+    for bad in ("security", {"security": True}, ["security", 3], [""]):
+        out = review.propose_project_edit(r, "acme-web", {"identity": bad})
+        assert not out["ok"] and out["field"] == "identity", bad
+    assert review.load_candidates(r) == []
+
+
+def _accept_edit(tmp, slug: str, fields: dict) -> dict:
+    """Propose and accept one project edit on the registry as it is on disk; the new settings."""
+    from agentic import review
+    r = loader.load(tmp)
+    out = review.propose_project_edit(r, slug, fields)
+    assert out["ok"], out
+    done = review.decide(r, out["id"], "accept")
+    assert done["ok"], done
+    return yaml.safe_load((tmp / "registry" / "local" / "projects" / f"{slug}.yaml").read_text(encoding="utf-8"))
+
+
+def test_unrelated_project_edit_keeps_the_identity_choice():
+    """CON-1: an edit of something else makes no choice for an untouched project, keeps the list of
+    a changed one, and keeps a name without a file together with its warning."""
+    from agentic import review
+    _r, tmp = _identity_rig({"acme-web": {}, "blue-shop": {"identity": ["security"]},
+                             "corner-cafe": {"identity": ["security", "old-rules"]}},)
+    for fields in ({"description": "A shop"}, {"skills": ["example-mcp-connection"]}):
+        assert "identity" not in _accept_edit(tmp, "acme-web", fields)
+        assert _accept_edit(tmp, "blue-shop", fields)["identity"] == ["security"]
+        assert _accept_edit(tmp, "corner-cafe", fields)["identity"] == ["security", "old-rules"]
+    r = loader.load(tmp)
+    assert sum("old-rules is gone" in w for w in r.warnings) == 1
+    row = next(g for g in review.graph_index(r) if g["slug"] == "corner-cafe")
+    assert row["identity"]["missing"] == ["old-rules"]
+
+    # choosing the standard texts again is no choice, and an empty list is one
+    assert "identity" not in _accept_edit(tmp, "blue-shop", {"identity": ["comms-style", "security", "who-i-am-coding"]})
+    assert _accept_edit(tmp, "blue-shop", {"identity": []})["identity"] == []
+    assert "identity" not in _accept_edit(tmp, "blue-shop", {"identity": None})
+
+
+def test_missing_identity_name_stays_until_cleared():
+    """FR-5: the project's row carries the line `compile` prints for a missing name. It stays through
+    another edit and ends once a list without the name is accepted. A new unknown name is refused."""
+    from agentic import review
+    line = ("Acme Web: the Identity text old-rules is gone. The project still gets its other texts. "
+            "Open Edit properties to check the ticks and clear the old name.")
+    _r, tmp = _identity_rig({"acme-web": {"identity": ["old-rules", "security"]}})
+
+    def row():
+        return next(g for g in review.graph_index(loader.load(tmp)) if g["slug"] == "acme-web")["identity"]
+
+    assert row()["warnings"] == {"old-rules": line} and line in loader.load(tmp).warnings
+    _accept_edit(tmp, "acme-web", {"description": "A shop"})
+    assert row()["warnings"] == {"old-rules": line}
+    # another tick keeps the old name, last in the list
+    assert _accept_edit(tmp, "acme-web", {"identity": ["old-rules", "comms-style"]})["identity"] == [
+        "comms-style", "old-rules"]
+    r = loader.load(tmp)
+    out = review.propose_project_edit(r, "acme-web", {"identity": ["security", "old-rules", "other-rules"]})
+    assert not out["ok"] and out["field"] == "identity" and "other-rules" in out["error"]
+    assert "old-rules" not in out["error"] and review.load_candidates(r) == []
+    out = review.propose_project_edit(r, "acme-web", {"identity": ["comms-style"]})
+    assert review.load_candidates(r)[0]["accept_note"] == "Old names cleared: old-rules."
+    assert review.decide(r, out["id"], "accept")["ok"]
+    assert row()["missing"] == [] and row()["warnings"] == {}
+    assert not [w for w in loader.load(tmp).warnings if "is gone" in w]
+
+
+def test_a_choice_that_breaks_a_page_is_refused():
+    """A choice whose page breaks the page rules is refused before it is proposed, in the page
+    check's own words, and again at Accept when the file broke in between."""
+    from agentic import review
+    good, broken = "## Big rules\n\nAsk first.\n", "# Big rules\n\nAsk first.\n"
+    r, tmp = _identity_rig(None, {"big-rules": broken})
+    out = review.propose_project_edit(r, "acme-web", {"identity": ["big-rules", "security"]})
+    assert not out["ok"] and out["field"] == "identity", out
+    assert "markdown-structure contract violated" in out["error"] and "acme-web/AGENTS.md" in out["error"]
+    assert review.load_candidates(r) == []
+
+    file = tmp / "registry" / "local" / "identity" / "big-rules.md"
+    file.write_text(good, encoding="utf-8")
+    r = loader.load(tmp)
+    out = review.propose_project_edit(r, "acme-web", {"identity": ["big-rules", "security"]})
+    assert out["ok"], out
+    file.write_text(broken, encoding="utf-8")
+    manifest = tmp / "registry" / "local" / "projects" / "acme-web.yaml"
+    before = manifest.read_bytes()
+    r = loader.load(tmp)
+    done = review.decide(r, out["id"], "accept")
+    assert not done["ok"] and "markdown-structure contract violated" in done["error"], done
+    assert manifest.read_bytes() == before and len(review.load_candidates(r)) == 1
+
+
+def test_identity_proposal_repeats_the_personal_warning():
+    """FR-3 / ARB-09: the Inbox names the texts a proposal adds and leaves out, repeats the warning
+    for a personal text it adds, and says a deploy is still needed. Other edits have no note."""
+    from agentic import review
+
+    def note(settings, fields):
+        r, _tmp = _identity_rig({"acme-web": settings})
+        out = review.propose_project_edit(r, "acme-web", fields)
+        assert out["ok"], out
+        return review.load_candidates(r)[0]["accept_note"]
+
+    warning = ("This text will be in the project's folder, and so will every change you make to it later. "
+               "Anyone with the repo can read it.")
+    assert review.PERSONAL_IDENTITY_WARNING == warning
+    assert note({}, {"identity": ["who-i-am", "security", "comms-style"]}) == (
+        "Identity texts added: About Me (personal assistant). Identity texts left out: About Me (coding). "
+        f"About Me (personal assistant): {warning} After you accept it, deploy on each PC.")
+    assert note({}, {"identity": ["who-i-am-coding", "security"]}) == (
+        "Identity texts left out: Communication style. After you accept it, deploy on each PC.")
+    assert note({"identity": ["who-i-am"]}, {"identity": ["who-i-am", "security"]}) == (
+        "Identity texts added: Security & Privacy Philosophy. After you accept it, deploy on each PC.")
+    assert note({}, {"description": "A shop"}) == ""
+    assert note({"identity": ["who-i-am"]}, {"description": "A shop"}) == ""

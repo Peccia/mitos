@@ -128,6 +128,8 @@ The Inbox is a **list column** at the left and the selected candidate at the rig
   - **A captured project page**: Accepting an edit made in a deployed `AGENTS.md` changes only the file it was made in, for example the shared Security & Privacy text, whichever Identity texts that project gets. An edit that runs across two texts has to be made in the files by hand.
 
 - **Supporting files**: A skill candidate that carries a replacement file set lists each added, changed or removed file with its own diff, beneath the `SKILL.md` diff.
+- **Project candidates**: When a project edit changes its Identity texts, the candidate says which texts it adds
+  and leaves out, repeats the warning for a personal one, and reminds you to deploy on each PC after you accept it.
 - **Machine candidates**: A `kind: machine` candidate (from the Permissions view) diffs the whole profile; accepting rewrites only its `skills:` block.
 
 ### 📜 Staleness & Decisions
@@ -154,12 +156,27 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   bound skills (with the *no effect* and *unknown* notes) and its linked repositories with each repository's
   description; press it again to close the panel.
 - **Edit properties** opens a dialog with the project's name, description, document store, the
-  hidden tick, its bound skills, its repositories and its **Folders** (add and remove), with **Cancel** and
-  **Apply**. A folder row is a machine and the folder the project lives in on it (a relative folder resolves
+  hidden tick, its bound skills, its **Identity** texts, its repositories and its **Folders** (add and
+  remove), with **Cancel** and **Apply**. A folder row is a machine and the folder the project lives in on it (a relative folder resolves
   under that machine's `projects_root`, an absolute one is taken as it stands); **+ Add folder** adds a row and
   **×** removes one. Apply proposes a `kind: project` candidate to the Inbox, exactly as before, and the
   manifest changes only when you accept it. A project's context file is not shown or edited here: after it is
   created you edit it, and the manifest's `context:` entry, by hand and then press **Reload**.
+- **Identity** in **Edit properties** lets you choose which of your Identity texts go into this project's
+  `AGENTS.md`. For example, to leave Communication style out of Acme Web: open its **Edit properties**, untick
+  **Communication style**, press **Apply**, accept the change in the Inbox, deploy on each PC, and look at
+  Acme Web's `AGENTS.md`. Every other project keeps it.
+  - A project you never changed has the three standard texts ticked: About Me (coding), Communication style and
+    Security & Privacy.
+  - A ticked text goes along whole, and so does every later change to it. Untick them all and the project gets
+    no Identity text.
+  - There are two About Me texts, and a project gets one: **About Me (coding)** has no personal details, and
+    **About Me (personal assistant)** holds your email and location. Ticking one unticks the other.
+  - A text marked **(personal assistant)** shows a warning as long as it is ticked: anyone with the repo can
+    read it in the project's folder. Unticking it later does not take it back out of a repo's history.
+  - When a ticked text's file is renamed or removed, the dialog and `compile` name it and the other texts still
+    go out. The old name stays until you press **Clear** beside it, then **Apply**, and accept that.
+  - The project pages inside a context tree carry no Identity text, whatever is ticked.
 - **Bound skills** in **Edit properties** lets you choose which skills Mitos installs in this
   project's folder. See [Choose where a skill is available](#choose-where-a-skill-is-available)
   if a skill is missing or you want to assign it to more than one project.

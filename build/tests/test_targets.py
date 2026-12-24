@@ -3537,3 +3537,49 @@ def test_a_new_section_follows_its_identity_file():
         assert "### Meetings\n\n- Keep them short" in _project_page(r, pc, "blue-shop").content, pc
         page = _project_page(r, pc, "acme-web").content
         assert "Meetings" not in page and "Communication style" not in page, pc
+
+
+def test_personal_identity_text_stays_in_the_project_that_ticked_it():
+    """T-3 / CON-2 / FR-25 / FR-4: the personal About Me of one project puts the email and location
+    in that project's page and in no other planned file, apart from the assistant's own files that
+    carry them today. Text added to it later follows it into that page only."""
+    import yaml as _y
+
+    def plan(tmp):
+        r = loader.load(tmp)
+        files = {}
+        for pc in _PCS:
+            for o in planner.plan_machine(r, pc):
+                files[o.deploy_path] = "\n".join([o.content, *(o.zip_members or {}).values()])
+        return files, {_project_page(r, pc, "acme-web").deploy_path for pc in _PCS}
+
+    def with_assistant(tmp):                     # the tree PC also runs an assistant harness
+        f = tmp / "machines" / "tree.yaml"
+        data = _y.safe_load(f.read_text(encoding="utf-8"))
+        f.write_text(_y.safe_dump({**data, "targets": ["overlay-harness", "context-tree"]}), encoding="utf-8")
+        return tmp
+
+    personal = ("sam@example.com", "Northvale")
+    before, _pages = plan(with_assistant(_identity_rig()[1]))
+    today = {p.rsplit("/", 1)[-1] for p, text in before.items() if any(v in text for v in personal)}
+    assert today == {"SOUL.md"}, today
+
+    tmp = with_assistant(_identity_rig({"acme-web": {"identity": ["who-i-am", "security"]}, "blue-shop": {}})[1])
+    after, pages = plan(tmp)
+    assert len(pages) == 4
+    for value in personal:
+        holders = {p for p, text in after.items() if value in text}
+        assert {p for p in holders if not p.endswith("/SOUL.md")} == pages, (value, holders)
+    for p in pages:
+        assert after[p].count("## About Me") == 1 and "personal assistant" in after[p], p
+        assert "coding agent" not in after[p], p
+
+    mine = tmp / "registry" / "identity" / "who-i-am.md"
+    original = mine.read_text(encoding="utf-8").rstrip("\n")
+    for added in ("\n- Phone: 555-0100\n", "\n\n### Reach me\n\n555-0100\n"):
+        mine.write_text(original + added, encoding="utf-8")
+        later, _ = plan(tmp)
+        changed = {p for p in later if later[p] != after.get(p)}
+        assert later.keys() == after.keys()
+        assert {p for p in changed if not p.endswith("/SOUL.md")} == pages, changed
+        assert all("555-0100" in later[p] for p in pages)

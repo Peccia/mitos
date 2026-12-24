@@ -407,6 +407,38 @@ def _identity_parts(out) -> list[str]:
     return [s[len("identity/"):-len(".md")] for s, _ in out.section_bodies if s.startswith("identity/")]
 
 
+@contextlib.contextmanager
+def _console(r):
+    """The real console server over registry `r`. Yields `call(path, body=None, headers=None)`,
+    which answers `(status, parsed JSON)`; a body makes it a POST. `call.port` is its port."""
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from agentic import review
+    server = review.make_server(r, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def call(path, body=None, headers=None):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{call.port}{path}",
+            data=None if body is None else json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", **(headers or {})})
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode("utf-8"))
+
+    call.port = server.server_address[1]
+    try:
+        yield call
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def _identity_bytes(tmp) -> dict:
     return {p.relative_to(tmp).as_posix(): p.read_bytes()
             for base in ("registry/identity", "registry/local/identity") for p in (tmp / base).glob("*.md")}

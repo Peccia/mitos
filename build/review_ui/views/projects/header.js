@@ -127,8 +127,90 @@ function repoBasename(url) {
   return parts[parts.length - 1] || "repo";
 }
 
-// ── Edit properties: a modal with the whole form (name, description, document store,
-// the hidden tick, bound skills, repositories and folders, each with add and remove) and Cancel and Apply.
+// ── The Identity field of Edit properties: one tick per Identity file, drawn from what the server
+// answers (graph_index → identity). `value()` is null until the owner changes a tick or clears an old
+// name, so an Apply about something else never makes a choice.
+let identitySeq = 0;
+function identityField(g) {
+  const wrap = el("div", "graph-field identity-field");
+  const id = `identity-field-${++identitySeq}`;
+  const head = el("div", "field-label", "Identity");
+  head.id = id;
+  wrap.setAttribute("role", "group");
+  wrap.setAttribute("aria-labelledby", id);
+  wrap.append(head);
+  const data = g.identity;
+  if (!data) {
+    wrap.append(el("div", "ui-field__hint", "Mitos sent no Identity texts for this project, so they can't be changed here. Press Reload."));
+    return { node: wrap, value: () => null, refuse: () => false };
+  }
+  const label = (f) => f.title + (f.reader ? ` (${f.reader})` : "");
+  if ((S.STATE.candidates || []).some((c) => c.kind === "project" && c.project === g.slug)) {
+    wrap.append(el("div", "ops-callout ops-callout--warn",
+      "A change to this project is waiting in the Inbox. The ticks show what counts now."));
+  }
+  const live = el("div", "ui-field__hint");
+  live.setAttribute("role", "status");
+  live.setAttribute("aria-live", "polite");
+  const error = el("div", "ops-callout ops-callout--error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+
+  const kept = new Set(data.missing);
+  for (const name of data.missing) {
+    const box = el("div", "ops-callout ops-callout--warn identity-missing");
+    box.append(el("span", "", data.warnings[name]), button({ label: "Clear", title: `Clear the old name ${name}`, onClick: () => {
+      kept.delete(name);
+      box.remove();
+      live.textContent = `${name} is cleared once you press Apply and accept the change.`;
+      rows[0].input.focus();
+    } }));
+    wrap.append(box);
+  }
+
+  const rows = data.files.slice()
+    .sort((a, b) => (a.assistant - b.assistant) || a.title.localeCompare(b.title))
+    .map((f, i) => {
+      const input = el("input"); input.type = "checkbox"; input.checked = f.on;
+      const lbl = el("label", "target-check identity-row");
+      lbl.append(input, el("span", "identity-title", label(f)), el("span", "identity-file", `${f.name}.md`));
+      const warn = el("div", "ops-callout ops-callout--warn", data.personal_warning);
+      warn.id = `${id}-warning-${i}`;
+      return { f, input, lbl, warn };
+    });
+  const sync = (r) => {
+    r.warn.hidden = !(r.f.assistant && r.input.checked);
+    if (r.warn.hidden) r.input.removeAttribute("aria-describedby");
+    else r.input.setAttribute("aria-describedby", r.warn.id);
+  };
+  for (const r of rows) {
+    r.input.addEventListener("change", () => {
+      live.textContent = "";
+      error.hidden = true;
+      // one text per title: a project reads that it is one thing, not two
+      for (const other of rows) {
+        if (!r.input.checked || other === r || !other.input.checked || other.f.title !== r.f.title) continue;
+        other.input.checked = false;
+        sync(other);
+        live.textContent = `${label(other.f)} is now unticked: a project gets one ${r.f.title}.`;
+      }
+      sync(r);
+    });
+    sync(r);
+    wrap.append(r.lbl, r.warn);
+  }
+  wrap.append(live, error, el("div", "ui-field__hint",
+    "Tick the texts this project should get. Press Apply, accept the change in the Inbox, then deploy."));
+  return {
+    node: wrap,
+    value: () => (rows.some((r) => r.input.checked !== r.f.on) || kept.size !== data.missing.length
+      ? [...rows.filter((r) => r.input.checked).map((r) => r.f.name), ...kept] : null),
+    refuse: (text) => { error.textContent = text; error.hidden = false; rows[0].input.focus(); },
+  };
+}
+
+// ── Edit properties: a modal with the whole form (name, description, document store, the hidden
+// tick, bound skills, Identity texts, repositories and folders, each with add and remove) and Cancel and Apply.
 function openProjectEditModal(g) {
   const vals = {
     name: g.name || "", description: g.description || "",
@@ -182,6 +264,9 @@ function openProjectEditModal(g) {
   skillsWrap.append(skillsGroup, el("div", "ui-field__hint",
     "Select skills to install in this project's folder. Missing a skill? In Skills, set Scope to Project, choose a tool that supports it, then save and accept the change."));
   form.append(skillsWrap);
+
+  const identity = identityField(g);
+  form.append(identity.node);
 
   // Repos — url + one-line description per row (repo_notes, keyed by checkout basename
   // server-side); add/remove rows freely, order doesn't matter to the manifest.
@@ -263,11 +348,17 @@ function openProjectEditModal(g) {
         repo: repos.map((r) => r.url), repo_notes: repoNotes,
         local_path: localPath,
       };
+      const texts = identity.value();
+      if (texts) fields.identity = texts;
       applyBtn.disabled = true;
+      applyBtn.textContent = "Applying…";
       const out = await post("/api/project/edit", { slug: g.slug, fields });
       if (!out || !out.ok) {
-        toast(`Error: ${out ? out.error : "server unreachable"}`, 6000);
         applyBtn.disabled = false;
+        applyBtn.textContent = "Apply";
+        if (!out) toast("Mitos did not answer. Look in the Inbox before you press Apply again.", 8000);
+        else if (out.field === "identity") identity.refuse(out.error);
+        else toast(`Error: ${out.error}`, 6000);
         return;
       }
       toast(`Proposed → inbox/${out.id} — review in the Inbox tab, then Accept.`, 5000);

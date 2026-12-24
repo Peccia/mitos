@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A project can list the Identity files its `AGENTS.md` carries, with `identity:` in its settings. Without the list nothing changes. `compile` names a listed file that no longer exists.
+- **Edit properties** has an **Identity** field: tick the texts a project gets, press Apply, accept the change in the Inbox, then deploy. A text written for the personal assistant shows a warning, and a project gets one About Me.
 - HTTPS connections can declare a private-overlay CA bundle. Claude Code and custom targets can merge its path into a JSON or TOML setting through `ca_config`. The Claude Desktop bridge receives the path through its environment, and custom harnesses can read it from `mcp.json`.
 
 ## [0.6.0] - 2026-12-16

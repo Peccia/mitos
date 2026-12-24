@@ -468,7 +468,8 @@ For schema details, multi-store projects, connector backends, and staging option
 a concise added/changed/removed document summary first, full line diff behind a toggle, so
 re-running `connect` on a whole store doesn't bury what's new under unchanged lines),
 **Projects** (propose
-document mappings, and describe each effort's goal and status), **Skills**
+document mappings, describe each effort's goal and status, and
+[choose which Identity texts a project gets](docs/operator-console.md#-the-list-the-header-and-the-dialogs)), **Skills**
 (one workbench for skills and agents: a filterable list, an editor with a tab for each supporting
 file, and a properties column, plus a **Permissions** view of what reaches each machine), and **Prompt Library** (browse, copy, and
 compose your registry prose for one-shot use in any chat app — plus a Ctrl/⌘K command

@@ -405,6 +405,19 @@
 }
 .graph-field { display: flex; flex-direction: column; gap: .15rem; }
 .graph-field label { font-size: .74rem; color: var(--muted); }
+.graph-field .field-label { font-size: .74rem; color: var(--muted); }
+/* the Identity ticks of Edit properties: one row per text, one below the other */
+.graph-field .identity-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-sm); min-height: var(--ctrl-sm);
+  color: var(--text);
+  font-family: var(--type-body-md-family); font-size: var(--type-body-md-size); line-height: var(--type-body-md-line);
+}
+.identity-file {
+  color: var(--text-2); overflow-wrap: anywhere;
+  font-family: var(--type-code-sm-family); font-size: var(--type-code-sm-size); line-height: var(--type-code-sm-line);
+}
+.identity-field .ops-callout { margin: var(--space-xs) 0; }
+.identity-missing { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
 .graph-field input {
   padding: .35rem .5rem;
   border: 1px solid var(--line); border-radius: 6px;

@@ -258,7 +258,7 @@ def _bodies(reg: Registry, meta: dict, payload: str) -> tuple[str, str, bool, st
             return "", payload, False, "no registry route for a project candidate"
         dest = reg.root / "registry" / rp
         current = dest.read_text(encoding="utf-8") if dest.is_file() else ""
-        return current, payload, True, ""
+        return current, payload, True, _identity_note(reg, meta.get("project") or "", payload)
     if meta.get("kind") == "machine":
         # a machine-profile curation edit: the payload IS the full replacement YAML (built
         # by propose_machine_curation) — diffed whole-file, never prose-routed. CRs are
@@ -701,14 +701,10 @@ def _apply_project_candidate(reg: Registry, meta: dict, payload: str) -> tuple[l
         return [], f"invalid project manifest YAML: {e}"
     if not isinstance(updated, dict):
         return [], "project manifest must be a mapping"
-    import copy
     from .io import write_text
-    trial = copy.deepcopy(reg)
-    trial.projects[slug] = {**updated, "_is_local": reg.projects[slug].get("_is_local")}
-    try:
-        loader._validate(trial)
-    except loader.RegistryError as e:
-        return [], str(e)
+    error = _project_trial_error(reg, slug, updated)
+    if error:
+        return [], error
     dest = reg.root / "registry" / rp
     new_text = payload.rstrip("\n") + "\n"
     if dest.is_file() and dest.read_text(encoding="utf-8") == new_text:
@@ -1358,7 +1354,97 @@ def _project_file(reg: Registry, slug: str) -> Path:
 
 
 _PROJECT_EDITABLE_FIELDS = {"name", "description", "repo", "repo_notes",
-                            "hidden", "document_store", "skills", "local_path"}
+                            "hidden", "document_store", "skills", "local_path", "identity"}
+
+# shown under a ticked personal text in Edit properties and repeated in the proposal's note
+PERSONAL_IDENTITY_WARNING = (
+    "This text will be in the project's folder, and so will every change you make to it later. "
+    "Anyone with the repo can read it.")
+
+
+def _identity_fields(reg: Registry, proj: dict) -> dict:
+    """A project's Identity choice as the Projects view draws it: `loader.identity_choice`, plus
+    the line `compile` prints for each missing name and the warning for a personal text."""
+    return {**loader.identity_choice(reg, proj),
+            "warnings": {n: loader.missing_identity_warning(proj, n)
+                         for n in loader.identity_choice(reg, proj)["missing"]},
+            "personal_warning": PERSONAL_IDENTITY_WARNING}
+
+
+def _identity_edit(reg: Registry, proj: dict, raw) -> tuple[list[str] | None, str | None]:
+    """The `identity:` value an edit asks for, as `(value, error)`; a value of None means no key.
+
+    None and the standard choice both remove the key, an empty list is a choice of its own, and
+    a name without a file is kept only when the settings already hold it."""
+    if raw is None:
+        return None, None
+    if not isinstance(raw, list) or not all(isinstance(n, str) and n.strip() for n in raw):
+        return None, "identity must be a list of Identity file names"
+    asked = loader.identity_choice(reg, {**proj, "identity": [n.strip() for n in raw]})
+    unknown = sorted(set(asked["missing"]) - set(loader.identity_choice(reg, proj)["missing"]))
+    if unknown:
+        return None, f"unknown Identity text(s): {', '.join(unknown)}"
+    ticked = [f for f in asked["files"] if f["on"]]
+    by_title: dict[str, list[str]] = {}
+    for f in sorted(ticked, key=lambda f: f["assistant"]):
+        by_title.setdefault(f["title"], []).append(f["name"])
+    for title, names in by_title.items():
+        if len(names) > 1:
+            return None, f"Pick one {title}: {' or '.join(names)}."
+    value = [f["name"] for f in ticked] + asked["missing"]
+    standard = loader.identity_choice(reg, {k: v for k, v in proj.items() if k != "identity"})
+    if value == [f["name"] for f in standard["files"] if f["on"]]:
+        return None, None
+    return value, None
+
+
+def _project_trial_error(reg: Registry, slug: str, updated: dict) -> str | None:
+    """Why the registry would not work with `updated` as this project's settings, or None. Asked
+    when an edit is proposed and again when it is accepted. A changed Identity choice also plans
+    every PC (without secrets): one page that breaks the page rules stops a whole PC's deploy."""
+    import copy
+    proj = reg.projects[slug]
+    trial = copy.deepcopy(reg)
+    trial.projects[slug] = {**updated, "_is_local": proj.get("_is_local")}
+    try:
+        loader._validate(trial)
+        if ("identity" in updated, updated.get("identity")) != ("identity" in proj, proj.get("identity")):
+            for name in commands.real_machines(trial):
+                if name not in trial.skipped_machines:
+                    plan_machine(trial, name)
+    except loader.RegistryError as e:
+        return str(e)
+    return None
+
+
+def _identity_note(reg: Registry, slug: str, payload: str) -> str:
+    """What accepting a project proposal changes in the project's Identity texts, or ""."""
+    proj = reg.projects.get(slug)
+    try:
+        updated = yaml.safe_load(payload)
+        before, after = (loader.identity_choice(reg, p) for p in (proj, updated))
+    except (yaml.YAMLError, TypeError, AttributeError):
+        return ""                             # not a manifest: Accept names what is wrong with it
+    was = {f["name"]: f for f in before["files"] if f["on"]}
+    now = {f["name"]: f for f in after["files"] if f["on"]}
+
+    def label(f):
+        return f["title"] + (f" ({f['reader']})" if f["reader"] else "")
+
+    added = [f for n, f in now.items() if n not in was]
+    left_out = [f for n, f in was.items() if n not in now]
+    cleared = [n for n in before["missing"] if n not in after["missing"]]
+    parts = []
+    if added:
+        parts.append(f"Identity texts added: {', '.join(map(label, added))}.")
+    if left_out:
+        parts.append(f"Identity texts left out: {', '.join(map(label, left_out))}.")
+    if cleared:
+        parts.append(f"Old names cleared: {', '.join(cleared)}.")
+    parts += [f"{label(f)}: {PERSONAL_IDENTITY_WARNING}" for f in added if f["assistant"]]
+    if added or left_out:
+        parts.append("After you accept it, deploy on each PC.")
+    return " ".join(parts)
 
 
 def propose_project_edit(reg: Registry, slug: str, fields: dict,
@@ -1367,7 +1453,8 @@ def propose_project_edit(reg: Registry, slug: str, fields: dict,
     candidate: `name`, `description`, `repo` (the full replacement URL list —
     a single URL collapses to a plain string, matching manifest convention), `repo_notes`
     (the full replacement basename -> description map), `skills` (the full replacement
-    bound skills list). Anything not named in `fields` is left untouched — every other
+    bound skills list), `identity` (the Identity files the project gets, see _identity_edit;
+    a refusal about it carries `field: "identity"`). Anything not named in `fields` is left untouched — every other
     manifest key (local_path, context, agentic_tree, ...) passes through as-is, same
     "whitelist overlay" shape as propose_meta_edit for skills/prompts.
 
@@ -1485,13 +1572,24 @@ def propose_project_edit(reg: Registry, slug: str, fields: dict,
         else:
             updated.pop("skills", None)
 
-    import copy
-    trial = copy.deepcopy(reg)
-    trial.projects[slug] = {**updated, "_is_local": proj.get("_is_local")}
-    try:
-        loader._validate(trial)
-    except loader.RegistryError as e:
-        return {"ok": False, "error": str(e)}
+    if "identity" in fields:
+        # sent only when the owner changed a tick, so an unrelated edit never makes a choice
+        value, error = _identity_edit(reg, proj, fields["identity"])
+        if error:
+            return {"ok": False, "error": error, "field": "identity"}
+        if value is None:
+            updated.pop("identity", None)
+        else:
+            updated["identity"] = value
+
+    error = _project_trial_error(reg, slug, updated)
+    if error:
+        # the same edit without its Identity change tells whose error it is
+        rest = {k: v for k, v in updated.items() if k != "identity"}
+        if "identity" in proj:
+            rest["identity"] = proj["identity"]
+        about = "identity" in fields and rest != updated and not _project_trial_error(reg, slug, rest)
+        return {"ok": False, "error": error, **({"field": "identity"} if about else {})}
 
     dest = _project_file(reg, slug)
     registry_path = str(dest.relative_to(reg.root / "registry")).replace("\\", "/")
@@ -3013,6 +3111,7 @@ def graph_index(reg: Registry) -> list[dict]:
             "hidden": bool(proj.get("hidden")),
             "is_local": bool(proj.get("_is_local")),
             "skills": list(proj.get("skills") or []),
+            "identity": _identity_fields(reg, proj),
             "local_path": dict(proj.get("local_path") or {}),
             "repo": _project_repos(proj),
             "repo_notes": dict(proj.get("repo_notes") or {}),
