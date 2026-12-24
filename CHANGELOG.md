@@ -33,6 +33,7 @@ project's files, and its `--prune` removes them.
 - The editors of a Work item and of a document end with **Cancel**, then **Apply**, at the bottom right, like the console's dialogs. Afterwards the focus is on the row's **Edit**. The button that adds a goal reads **+ Goal**.
 - A button that removes something has the same outline as its neighbours; only its word is red.
 - Explanations of a setting sit behind a round **?** beside it: point at it, tab to it or tap it; Escape closes it. Warnings, errors, reasons and empty-state texts stay on screen.
+- **Projects** has a folder as its icon at the left edge, in place of the connected dots.
 - **Prompt Library**: the star sits closer to the prompt's name and level with it, and has no box around it, also when you point at it.
 - In the light theme, filled buttons (Apply, Accept, Deploy) take exactly the colour set in Appearance, with black text. They look lighter than before.
 
