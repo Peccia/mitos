@@ -9,6 +9,7 @@ from conftest import (
     _inbox, _temp_registry, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
+    _identity_rig, _project_page, _identity_parts, commands, raises,
 )
 
 def test_registry_validates():
@@ -1977,3 +1978,68 @@ def test_audience_accepts_roles_and_refuses_unknown_names():
         loader.load(tmp)
     assert "for-nobody.md" in str(e.value) and "'banana'" in str(e.value)
     assert "target or a role" in str(e.value)
+
+
+def test_a_missing_identity_file_is_named_and_the_rest_still_goes_out():
+    """FR-5: a listed Identity file that was renamed or removed is one warning naming the project
+    and the file; the registry loads and the rest of the choice still goes out."""
+    import contextlib
+    import io
+    rules = "## House rules\n\n### Fridays\n\nAsk before Friday deploys.\n"
+    for case in ("renamed", "removed"):
+        _r, tmp = _identity_rig({"acme-web": {"identity": ["house-rules", "security"]}, "blue-shop": {}},
+                                {"house-rules": rules})
+        mine = tmp / "registry" / "local" / "identity" / "house-rules.md"
+        # a renamed SECTION inside a listed file is no reason to warn
+        mine.write_text(rules.replace("### Fridays", "### Weekends"), encoding="utf-8")
+        r = loader.load(tmp)
+        assert not [w for w in r.warnings if "Identity text" in w], r.warnings
+        assert "### Weekends" in _project_page(r, "claude", "acme-web").content
+        mine.rename(mine.with_name("rules-of-the-house.md")) if case == "renamed" else mine.unlink()
+        r = loader.load(tmp)
+        loader._validate(r)                       # validated again: still one line
+        said = [w for w in r.warnings if "Identity text" in w]
+        assert said == ["Acme Web: the Identity text house-rules is gone. The project still gets its "
+                        "other texts. Open Edit properties to check the ticks and clear the old name."], case
+        page = _project_page(r, "claude", "acme-web")
+        assert _identity_parts(page) == ["security"] and "Friday" not in page.content, case
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            assert commands.cmd_compile(r, tmp / "dist") == 0
+        assert (out.getvalue() + err.getvalue()).count("the Identity text house-rules is gone") == 1, case
+
+
+def test_identity_list_shape_is_checked():
+    """A project's `identity:` is a list of file names: anything else is refused, naming the
+    project and the key. An empty list is a choice of its own."""
+    for bad in ("security", {"security": True}, ["security", 3], ["security", " "], None):
+        with raises(loader.RegistryError) as e:
+            _identity_rig({"acme-web": {"identity": bad}})
+        assert "acme-web" in str(e.value) and "'identity'" in str(e.value), (bad, str(e.value))
+    r, _tmp = _identity_rig({"acme-web": {"identity": []}})
+    answer = loader.identity_choice(r, r.projects["acme-web"])
+    assert answer["own"] and answer["missing"] == [] and not any(f["on"] for f in answer["files"])
+
+
+def test_identity_choice_order_does_not_follow_load_order():
+    """The files come in the targets' order, then by name, and each says who it is written for,
+    whatever order the registry loaded in."""
+    r, _tmp = _identity_rig({"acme-web": {"identity": ["zebra", "security", "gone"]}, "blue-shop": {}},
+                            {"zebra": "No heading here.\n", "apple": "---\naudience: [codex]\n---\n## Apple\n"})
+    asked = [loader.identity_choice(r, r.projects[s]) for s in ("acme-web", "blue-shop")]
+    r.partials = dict(reversed(list(r.partials.items())))
+    r.targets = dict(reversed(list(r.targets.items())))
+    assert asked == [loader.identity_choice(r, r.projects[s]) for s in ("acme-web", "blue-shop")]
+    chosen, standard = asked
+    assert [f["name"] for f in chosen["files"]] == [
+        "who-i-am", "who-i-am-coding", "security", "comms-style", "operating-rules",
+        "apple", "session-protocol", "zebra"]
+    assert [f["name"] for f in chosen["files"] if f["on"]] == ["security", "zebra"]
+    assert chosen["own"] and chosen["missing"] == ["gone"]
+    assert not standard["own"] and standard["missing"] == []
+    assert [f["name"] for f in standard["files"] if f["on"]] == ["who-i-am-coding", "security", "comms-style"]
+    facts = {f["name"]: (f["title"], f["reader"], f["assistant"]) for f in standard["files"]}
+    assert facts["who-i-am"] == ("About Me", "personal assistant", True)
+    assert facts["who-i-am-coding"] == ("About Me", "coding", False)
+    assert facts["security"] == ("Security & Privacy Philosophy", "", False)
+    assert facts["zebra"] == ("zebra", "", False) and facts["apple"] == ("Apple", "coding", False)

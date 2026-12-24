@@ -885,6 +885,53 @@ def validate_skill_scope(skill_name: str, frontmatter: dict) -> str | None:
     return None
 
 
+def identity_choice(reg: Registry, project: dict) -> dict:
+    """Which Identity files a project's page carries, answered from the project's settings.
+
+    `identity:` lists file names (the path under registry/identity/ without `.md`) and is the
+    whole choice: what it names goes out whole, nothing else does. Without the key a project
+    gets the files the targets list under `project_agents.sources` that the role `coding` may
+    read. `project` is a settings mapping, so a trial copy can be asked about too.
+
+    Returns `own` (the settings hold the key), `files` (every Identity file, in the order the
+    targets list them, then by name — never in load order) and `missing` (listed names that
+    have no file)."""
+    names = {rel[len("identity/"):-len(".md")]: p for rel, p in reg.partials.items()
+             if rel.startswith("identity/") and rel.endswith(".md")}
+    listed: dict[str, set[str]] = {}         # name -> the targets that list it for project pages
+    for tname in sorted(reg.targets):
+        for src in (reg.targets[tname].get("project_agents") or {}).get("sources") or []:
+            if str(src).startswith("identity/"):
+                listed.setdefault(str(src)[len("identity/"):-len(".md")], set()).add(tname)
+    order = [n for n in listed if n in names] + sorted(set(names) - set(listed))
+    own = "identity" in project
+    chosen = list(dict.fromkeys(project["identity"])) if own else []
+    roles = {t: spec.get("role") for t, spec in reg.targets.items()}
+    files = []
+    for name in order:
+        p = names[name]
+        read_by = {a if a in HARNESS_ROLES else roles.get(a) for a in p.audience or []}
+        assistant = p.audience is not None and "coding" not in read_by
+        heading = re.search(r"^#{1,6}[ \t]+(.+?)[ \t]*$", p.body, re.MULTILINE)
+        files.append({
+            "name": name, "rel": f"identity/{name}.md",
+            "title": heading.group(1) if heading else name,
+            "reader": ("personal assistant" if assistant
+                       else "coding" if read_by and "assistant" not in read_by else ""),
+            "assistant": assistant,
+            "on": (name in chosen if own
+                   else any(p.visible_to(t, "coding") for t in listed.get(name, ()))),
+        })
+    return {"own": own, "files": files, "missing": [n for n in chosen if n not in names]}
+
+
+def missing_identity_warning(project: dict, name: str) -> str:
+    """What compile and Edit properties say about a listed Identity file that has no file."""
+    return (f"{project.get('name') or project.get('slug')}: the Identity text {name} is gone. "
+            f"The project still gets its other texts. Open Edit properties to check the ticks "
+            f"and clear the old name.")
+
+
 def _lists_identity_sources(node: Any) -> bool:
     """Does a target spec list any `identity/` partial in a `sources:` list, at any depth?"""
     if isinstance(node, dict):
@@ -1151,6 +1198,20 @@ def _validate(reg: Registry) -> None:
             if not isinstance(d, str) or not d.strip():
                 raise RegistryError(
                     f"project {slug}: 'description' must be a non-empty string")
+        # `identity:` (optional): the Identity files this project's page carries, by file name.
+        # No key = the standard ones; an empty list = none (see identity_choice). A name whose
+        # file is gone is a warning, not an error: the rest of the choice still goes out.
+        if "identity" in proj:
+            names = proj["identity"]
+            if not isinstance(names, list) or not all(
+                    isinstance(n, str) and n.strip() for n in names):
+                raise RegistryError(
+                    f"project {slug}: 'identity' must be a list of Identity file names "
+                    f"(e.g. [who-i-am-coding, security])")
+            for name in identity_choice(reg, proj)["missing"]:
+                msg = missing_identity_warning(proj, name)
+                if msg not in reg.warnings:
+                    reg.warnings.append(msg)
         repo_raw = proj.get("repo")
         if repo_raw is not None and repo_raw != "":
             if isinstance(repo_raw, str):

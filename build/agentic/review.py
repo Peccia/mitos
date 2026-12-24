@@ -2392,6 +2392,10 @@ def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
                                                         machine)}
             role = (reg.targets.get(target) or {}).get("role")
             partials |= {p.rel for p in reg.partials.values() if p.visible_to(target, role)}
+        for proj in reg.projects.values():       # a project's own choice reaches its folder too
+            if "identity" in proj and name in (proj.get("local_path") or {}):
+                partials |= {reg.partials[f["rel"]].rel
+                             for f in loader.identity_choice(reg, proj)["files"] if f["on"]}
     # A prompt never deploys (it is used from the Prompts view), so "does a machine receive
     # it" is the wrong question: every prompt always reads as available.
     prompts = {p.name for p in reg.prompts.values()}

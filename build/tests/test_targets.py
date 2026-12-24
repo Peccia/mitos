@@ -10,6 +10,7 @@ from conftest import (
     _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
+    _identity_rig, _project_page, _identity_parts,
 )
 
 def _lint(path, content):
@@ -3316,7 +3317,8 @@ def _builder_projects_rig(base, machine: str, folder_a: str, folder_b: str):
 
 
 def test_project_folder_files_carry_no_personal_facts():
-    """Personal facts never reach a project checkout, whatever shape of machine deploys it:
+    """Personal facts never reach the checkout of a project that listed no personal Identity file,
+    whatever shape of machine deploys it:
     a claude-code-only workstation, claude-code plus the context tree, and a tree-only box
     with a checkout outside its tree. Every output under a project's folder — with a graph
     and without — carries no personal-assistant persona, no owner email or location and no
@@ -3458,3 +3460,80 @@ def test_project_folder_agents_md_starts_with_the_coding_persona():
             # the context tree already writes this folder's AGENTS.md: claude-code adds the pointer
             assert outs[f"{folders[0]}/AGENTS.md"].target == "context-tree"
             assert outs[f"{folders[1]}/CLAUDE.md"].target == "claude-code"
+
+
+_PCS = ("all", "claude", "codex", "tree")
+_STANDARD = ["who-i-am-coding", "security", "comms-style"]
+
+
+def test_untouched_projects_keep_their_identity_text():
+    """T-1 / CON-1: a project without an Identity choice gets the full texts of the three standard
+    files, in the target's order, on a PC with Claude Code, Codex and a context tree and on a PC
+    with each alone. A page whose folder holds a second context file still carries none."""
+    from agentic import render
+    r, tmp = _identity_rig()
+    for pc in _PCS:
+        for slug in ("acme-web", "blue-shop"):
+            page = _project_page(r, pc, slug)
+            want = [render.expand_placeholders(r, r.partials[f"identity/{n}.md"].body, {}, {})
+                    for n in _STANDARD]
+            got = [b for s, b in page.section_bodies if s.startswith("identity/")]
+            assert _identity_parts(page) == _STANDARD, (pc, slug, _identity_parts(page))
+            assert [b.strip("\n") for b in got] == [w.strip("\n") for w in want], (pc, slug)
+            assert page.content.startswith("\n\n".join(b for b in got)), (pc, slug)
+
+    # a harness that writes its own context file into the same folder already carries the persona
+    r.machines["tree"]["targets"] = ["overlay-harness", "context-tree"]
+    for proj in (r.projects["acme-web"], r.projects["blue-shop"]):
+        proj["local_path"]["tree"] = f"{r.machines['tree']['paths']['context_root']}/{proj['slug']}"
+    for slug in ("acme-web", "blue-shop"):
+        page = _project_page(r, "tree", slug)
+        assert _identity_parts(page) == [] and "About Me" not in page.content, slug
+
+
+def test_a_project_gets_exactly_the_identity_files_it_lists():
+    """FR-2 / CON-2: a project's `identity:` list is the whole choice, on every writer, and
+    changes no other project's page."""
+    before, _ = _identity_rig()
+    r, _tmp = _identity_rig({"acme-web": {"identity": ["security", "who-i-am-coding", "security"]},
+                             "blue-shop": {}})
+    for pc in _PCS:
+        page = _project_page(r, pc, "acme-web")
+        assert _identity_parts(page) == ["who-i-am-coding", "security"], pc    # the target's order
+        for name in ("who-i-am-coding", "security"):
+            assert dict(page.section_bodies)[f"identity/{name}.md"].strip() in page.content
+        assert "coding agent" in page.content and "Privacy-first" in page.content
+        assert "Communication style" not in page.content, pc
+        assert "identity/comms-style.md" not in page.sources, pc
+        assert _project_page(r, pc, "blue-shop").content == _project_page(before, pc, "blue-shop").content, pc
+
+    # an empty list leaves only the project's own context: no Identity heading, no stray line
+    r, _tmp = _identity_rig({"acme-web": {"identity": []}})
+    for pc in _PCS:
+        page = _project_page(r, pc, "acme-web")
+        assert _identity_parts(page) == [] and page.content.startswith("# Acme Web\n\nAcme Web prose."), pc
+
+    # a personal file goes out with its placeholders filled in, and so does an overlay-only file
+    r, _tmp = _identity_rig({"acme-web": {"identity": ["who-i-am", "house-rules"]}, "blue-shop": {}},
+                            {"house-rules": "## House rules\n\nAsk before Friday deploys.\n"})
+    for pc in _PCS:
+        page = _project_page(r, pc, "acme-web")
+        assert _identity_parts(page) == ["who-i-am", "house-rules"], pc
+        assert "sam@example.com" in page.content and "Northvale" in page.content, pc
+        assert "{{" not in page.content and "Ask before Friday deploys." in page.content, pc
+        other = _project_page(r, pc, "blue-shop").content
+        assert "sam@example.com" not in other and "House rules" not in other, pc
+
+
+def test_a_new_section_follows_its_identity_file():
+    """FR-4: a section added to an Identity file reaches each project that gets that file, and
+    no project that left the file out."""
+    _r, tmp = _identity_rig({"acme-web": {"identity": ["who-i-am-coding", "security"]}, "blue-shop": {}})
+    style = tmp / "registry" / "identity" / "comms-style.md"
+    style.write_text(style.read_text(encoding="utf-8").rstrip("\n")
+                     + "\n\n### Meetings\n\n- Keep them short\n", encoding="utf-8")
+    r = loader.load(tmp)
+    for pc in _PCS:
+        assert "### Meetings\n\n- Keep them short" in _project_page(r, pc, "blue-shop").content, pc
+        page = _project_page(r, pc, "acme-web").content
+        assert "Meetings" not in page and "Communication style" not in page, pc

@@ -1,14 +1,15 @@
 # Target: Claude Code
 
 Claude Code is a **`coding`** harness (`role: coding` in `targets/claude-code.yaml`): identity partials
-addressed to the `coding` role reach it, and every file it writes lands in a project folder, so it never
-receives the personal persona.
+addressed to the `coding` role reach it. Every file it writes lands in a project folder, so it receives the
+personal persona only in a project that lists it under
+[`identity:`](../../registry/README.md#which-identity-files-a-project-gets).
 
 ## What it officially supports
 
 | Surface | Support | Mechanism |
 |---|---|---|
-| Context | ✅ | `AGENTS.md` (the coding persona, the project's `context.builder` prose, the generated navigation roster and document map) plus a `CLAUDE.md` whose only line is `@AGENTS.md`, in every project folder |
+| Context | ✅ | `AGENTS.md` (the project's Identity texts, by default the coding persona, security and communication style, then its `context.builder` prose, the generated navigation roster and document map) plus a `CLAUDE.md` whose only line is `@AGENTS.md`, in every project folder |
 | Skills | ✅ | `.claude/skills/<name>/SKILL.md` (project) or `~/.claude/skills/<name>/SKILL.md` (personal/global) — see [Skill scope](#skill-scope-global-vs-project) below |
 | Agents | ✅ | `~/.claude/agents/<name>.md` (personal/global) — see [Agents](#agents--claudeagents) below |
 | Prompts (slash-commands) | Not deployed | Claude Code supports `.claude/commands/<name>.md`, but Mitos prompts are used from the console's Prompts view only — see [Prompts](#prompts--not-deployed) below |

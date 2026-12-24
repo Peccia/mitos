@@ -17,7 +17,7 @@ import yaml
 from . import codex, render
 from .io import safe_rel
 from .loader import (Registry, RegistryError, is_manual_skill_target, resolve_local_path,
-                     _repo_basename, document_stores, selected_agents)
+                     _repo_basename, document_stores, identity_choice, selected_agents)
 
 # The folder a context-tree mount deploys into: <mount>/Projects/ holds the project
 # roster (AGENTS.md), one folder per project and the repo clones beside each node.
@@ -428,6 +428,27 @@ def _sections(reg: Registry, source_rels: list[str], target: str,
         p = reg.partial(rel)
         if p.visible_to(target, role):
             out.append((rel, p.body))
+    return out
+
+
+def _project_page_sections(reg: Registry, proj: dict, source_rels: list[str],
+                           target: str) -> list[tuple[str, str]]:
+    """`_sections` for a page in a project's folder, honoring the project's own `identity:`.
+
+    With the key, the listed files take the place of the target's `identity/` entries, whole
+    and whoever they are written for: the owner's choice is the permission. A page whose
+    sources name no Identity file carries none either way."""
+    if "identity" not in proj:
+        return _sections(reg, source_rels, target, "coding")
+    out: list[tuple[str, str]] = []
+    placed = False
+    for rel in source_rels:
+        if not rel.startswith("identity/"):
+            out += _sections(reg, [rel], target, "coding")
+        elif not placed:
+            placed = True
+            out += [(f["rel"], reg.partial(f["rel"]).body)
+                    for f in identity_choice(reg, proj)["files"] if f["on"]]
     return out
 
 
@@ -1077,7 +1098,9 @@ def _index_project_agents(reg, machine_name, machine, proj, target, pa,
 
     srcs = [(_strip_reg(ctx["builder"]) if s == "{project.context.builder}"
              else s) for s in pa_sources]
-    sections = _sections(reg, srcs, target, "coding")
+    sections = _project_page_sections(reg, proj, srcs, target)
+    if "identity" in proj:
+        srcs = [rel for rel, _ in sections]
     policy = pa.get("drift_policy", "protect")
     pg = reg.graphs.get(slug)
     at_subdir = proj.get("context_tree")
@@ -1137,7 +1160,7 @@ def _index_project_agents(reg, machine_name, machine, proj, target, pa,
 
 def _full_project_agents(reg, proj, target, pa, agents_path) -> Output:
     from . import graph as graphmod
-    identity = _sections(reg, list(pa.get("sources") or []), target, "coding")
+    identity = _project_page_sections(reg, proj, list(pa.get("sources") or []), target)
     prose_src, prose = _project_prose(reg, proj, "context-tree")
     pg = reg.graphs.get(proj["slug"]) or graphmod.ProjectGraph(
         slug=proj["slug"], name=proj.get("name") or proj["slug"], description="",

@@ -201,6 +201,10 @@ def _retired_findings(text: str) -> dict[str, list[str]]:
             add("a console that never commits", [window.strip().splitlines()[-1] + " … " + m.group(0)])
     add("Apply and Cancel at the top of an editor", re.findall(
         r"(?i)Apply and Cancel[^.\n]{0,80}\bat the top\b|\bat the top of (?:an|the) editor\b", text))
+    # personal facts in a project folder are the owner's choice since a project lists its Identity files
+    add("personal facts that never reach a project folder", re.findall(
+        r"(?i)personal (?:facts|details|persona)[^.|]{0,80}\bnever\s+(?:reach|land)[^.|]{0,40}"
+        r"\b(?:project|repo|checkout|here)\b|\bnever\s+receives\s+the\s+personal\s+persona", text))
     return found
 
 
@@ -208,7 +212,8 @@ def test_docs_describe_no_retired_behaviour():
     """T-10 / CON-6 / FR-15: no page of the README, CONTRIBUTING, the registry README, docs/ or the repo's
     AGENTS.md describes a retired behaviour: the assistant or repo context labels, a manifest's stage, a
     stage chip or field, a console that never commits, Apply and Cancel at the top of an editor, the
-    inlined repo CLAUDE.md (`stub_import`) or the Inbox-only claim. CHANGELOG.md is outside the search (it
+    inlined repo CLAUDE.md (`stub_import`), the Inbox-only claim, or personal facts that can never reach a
+    project's folder. CHANGELOG.md is outside the search (it
     records what was retired), and the `--stage` colour tokens are not a stage chip."""
     pages = [REPO_ROOT / "README.md", REPO_ROOT / "CONTRIBUTING.md", REPO_ROOT / "registry" / "README.md",
              REPO_ROOT / "AGENTS.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
@@ -228,12 +233,14 @@ def test_docs_describe_no_retired_behaviour():
         "Nothing it does reaches the registry until you accept it in the Inbox.",
         "The console edits the working tree and never commits.",
         "Apply and Cancel sit at the top of the editor.",
+        "It reads identity as coding, so your personal details never land in a repo you commit.",
     ])
     assert set(_retired_findings(stale)) == {
         "a context.assistant or context.repo reference", "stub_import", "the retired persona test",
         "an Inbox-only claim", "a stage chip or Stage field", "an assistant or repo context binding",
         "a stage line in a manifest example", "a console that never commits",
-        "Apply and Cancel at the top of an editor"}
+        "Apply and Cancel at the top of an editor",
+        "personal facts that never reach a project folder"}
 
 
 _DIR = object()

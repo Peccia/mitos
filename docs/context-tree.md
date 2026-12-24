@@ -25,7 +25,8 @@ A Mitos Context Tree solves this by organizing your operating context as a files
 
 The `context-tree` target is an **`assistant`** harness (`role: assistant`): identity partials addressed to the
 `assistant` role (the personal persona and operating rules) reach the tree's own pages. A per-project
-`AGENTS.md` written into a project's folder reads identity as **`coding`** instead, because the folder decides.
+`AGENTS.md` written into a project's folder reads identity as **`coding`** instead, or carries exactly the
+files the project lists under [`identity:`](../registry/README.md#which-identity-files-a-project-gets).
 See [Harness roles](../README.md#core-concepts).
 
 ---

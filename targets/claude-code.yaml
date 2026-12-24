@@ -6,7 +6,8 @@
 
 target: claude-code
 # The harness role this target feeds: a partial whose `audience:` names `coding` reaches it.
-# Every file it writes lands in a project folder, so identity always resolves as `coding`.
+# Every file it writes lands in a project folder, so identity resolves as `coding` unless the project
+# lists its own files under `identity:`.
 role: coding
 project_surface: true
 
@@ -29,7 +30,8 @@ context_file:
 # personal persona — it carries the owner's email/location), who-i-am-coding.md is [coding].
 # A project's AGENTS.md is normally committed to that repo, so the coding variant deliberately
 # carries no personal facts. Same reason operating-rules.md stays [assistant]: it names a tree
-# and a skill a coding-harness box never receives.
+# and a skill a coding-harness box never receives. This list is the standard choice: a project whose
+# manifest has `identity:` gets exactly the files named there instead, whatever their audience.
 project_agents:
   filename: AGENTS.md
   drift_policy: protect

@@ -352,6 +352,61 @@ def _mcp_rig(servers: dict, store, *, targets=("claude-code", "antigravity", "cl
     return loader.load(tmp), tmp
 
 
+def _identity_rig(projects: dict | None = None, identity: dict | None = None):
+    """A temp registry with four made-up PCs and overlay projects, for tests about the Identity
+    texts of a project's page. `projects` maps a slug to extra manifest keys (default: acme-web
+    and blue-shop, both without a choice); `identity` maps a file name to the text of an Identity
+    file that exists in the overlay only. The PCs: `all` runs Claude Code, Codex and a context
+    tree, `claude`, `codex` and `tree` run one of them each. Returns `(registry, tmp)`."""
+    import yaml as _y
+
+    from agentic.commands import _local_os
+    _r, tmp = _temp_registry()
+    (tmp / "machines" / "rig.yaml").unlink()
+    _plant_test_connection(tmp, "all")       # the planted server needs a host that exists
+    home = (tmp / "home").as_posix()
+    local = tmp / "registry" / "local"
+    pcs = {"all": ["claude-code", "codex", "context-tree"], "claude": ["claude-code"],
+           "codex": ["codex"], "tree": ["context-tree"]}
+    for name, targets in pcs.items():
+        root = f"{home}/{name}"
+        paths = {"projects_root": f"{root}/Projects", "claude_code_skills": f"{root}/.claude/skills",
+                 "claude_code_agents": f"{root}/.claude/agents",
+                 "claude_code_config": f"{root}/.claude.json",
+                 "codex_skills": f"{root}/.agents/skills", "codex_home": f"{root}/.codex"}
+        if "context-tree" in targets:
+            paths["context_root"] = f"{root}/ContextTree"
+        (tmp / "machines" / f"{name}.yaml").write_text(_y.safe_dump(
+            {"name": name, "os": _local_os(), "targets": targets, "paths": paths}), encoding="utf-8")
+    for sub in ("projects", "context/projects", "identity"):
+        (local / sub).mkdir(parents=True, exist_ok=True)
+    (local / "user.yaml").write_text(
+        "given_name: Sam\nfull_name: Sam Example\nemail: sam@example.com\nlocation: Northvale\n",
+        encoding="utf-8")
+    for name, text in (identity or {}).items():
+        (local / "identity" / f"{name}.md").write_text(text, encoding="utf-8")
+    for slug, extra in (projects or {"acme-web": {}, "blue-shop": {}}).items():
+        title = slug.replace("-", " ").title()
+        (local / "context" / "projects" / f"{slug}.md").write_text(
+            f"---\naudience: [context-tree]\n---\n# {title}\n\n{title} prose.\n", encoding="utf-8")
+        manifest = {"name": title, "slug": slug, "local_path": {pc: slug for pc in pcs},
+                    "context": {"builder": f"registry/context/projects/{slug}.md"}, **extra}
+        (local / "projects" / f"{slug}.yaml").write_text(
+            _y.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    return loader.load(tmp), tmp
+
+
+def _project_page(r, pc: str, slug: str):
+    """The planned AGENTS.md in a project's own folder on one PC, as its Output."""
+    folder = planner._local(r, pc, r.projects[slug]).rstrip("/")
+    return next(o for o in planner.plan_machine(r, pc) if o.deploy_path == f"{folder}/AGENTS.md")
+
+
+def _identity_parts(out) -> list[str]:
+    """The Identity files a planned page carries, in page order, by name."""
+    return [s[len("identity/"):-len(".md")] for s, _ in out.section_bodies if s.startswith("identity/")]
+
+
 def _plant_overlay_target(tmp: Path, name: str = "overlay-harness") -> Path:
     dest_dir = tmp / "registry" / "local" / "targets"
     dest_dir.mkdir(parents=True, exist_ok=True)

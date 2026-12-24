@@ -55,7 +55,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | Folder | Holds | Overrides the core by… |
 |---|---|---|
 | `user.yaml` | Field-level merged over the core's neutral defaults: identity (`given_name`/`full_name`/`email`/`location`), plus the console's own `console:` preferences block | field key |
-| `identity/` | Personas and your "about me" — name, form of address. A partial's `audience:` may name targets or the harness roles `assistant` and `coding` | filename (e.g. `who-i-am.md`) |
+| `identity/` | Personas and your "about me" — name, form of address. A partial's `audience:` may name targets or the harness roles `assistant` and `coding`. A project can list the files it gets under `identity:` | filename (e.g. `who-i-am.md`) |
 | `context/` | Domain and project background prose the agents read | partial path |
 | `skills/<name>/SKILL.md` | Your own skills, or overrides of a core skill | skill name |
 | `agents/<name>.md` | Your subagents: `name`, `description`, `targets`, optional `goal` and `skills`, harness blocks, then the prompt body | agent name |
@@ -63,7 +63,7 @@ registry/local/              ← repo root  (.git lives HERE, not at the project
 | `prompt-favorites.yaml` | Prompt Library pins, written by the console | — |
 | `targets/<name>.yaml` | Your own [declarative targets](../docs/targets/custom-targets.md) | — (add-only: reusing a core target's name is refused) |
 | `inbox/` | Proposed changes waiting for review, staged document listings, and `decisions.jsonl` | — |
-| `projects/<slug>.yaml` | Project manifests — repo, document_store, bound skills | project slug |
+| `projects/<slug>.yaml` | Project manifests — repo, document_store, Identity files, bound skills | project slug |
 | `graph/<slug>.jsonld` | Per-project document maps (where each authoritative doc lives) | project slug |
 | `machines/<name>.yaml` | Per-host profiles: targets, path keys, and the `sync:` block | machine `name` |
 | `connections/servers.yaml` | Your MCP server definitions (core ships none), incl. per-host values such as a LAN URL | server key |
@@ -179,6 +179,7 @@ context:                      # `builder` is the only label → a registry-relat
 | `example` | no | Set `true` on shipped sample projects (e.g. `example-project.yaml`). Example projects step aside automatically once you add your own overlay projects. Must be a boolean if set. |
 | `stage` | no | Retired. A leftover `stage:` line is ignored — the loader never validates it and no deployed file or console view shows it. |
 | `hidden` | no | Set `true` to keep a finished or parked project out of every deployed tree — no tree node, no roster entry, no clone, no per-project `AGENTS.md`/`CLAUDE.md`, on any machine. Its manifest and `graph/<slug>.jsonld` still load and query fine (`./mitos graph`, the console); only planning is blind to it. Deployed files a prior deploy left behind become ordinary orphans (invariant #9 — `./mitos deploy --prune` removes them). Must be a boolean if set. |
+| `identity` | no | The Identity files this project's `AGENTS.md` carries: a list of file names, each the path under `registry/identity/` without `.md`. See [below](#which-identity-files-a-project-gets). |
 | `description` | no | One line shown beside the project on the generated roster (`Projects/AGENTS.md`). A non-empty string if set. |
 | `aliases` | no | List of other names the project goes by, shown on roster lines. Strings only; no `]` or `_`. |
 | `repo` | no | Git URL, or a list of them. On a **context-tree machine with `context_root`**, each is cloned if absent into `<context_root>/Projects/<Name>/<basename>` and fast-forwarded on later deploys — never reset or deleted. **Workstation checkouts** (`local_path`) are yours: never cloned or pulled. |
@@ -192,6 +193,25 @@ context:                      # `builder` is the only label → a registry-relat
 | `prompts` | retired | A manifest's `prompts:` list is retired: prompts never deploy. `compile` reports the list and ignores it (a list naming an unknown prompt compiles too); delete it. |
 | `context` | no | Map with the single label `builder` → a partial path (under `registry/…`). Any other label aborts compile, naming the project and the label. The path is the logical `registry/context/projects/<slug>.md`, even for a file in your overlay (`registry/local/context/projects/<slug>.md`), and must resolve to a real partial; a dangling reference aborts compile. The partial must be readable by the `context-tree` audience: its `audience:` lists `context-tree`, or it has none. This prose is what agents read for the project. |
 | `context_tree` | no | One subdirectory name. Mounts the whole project tree at `<local_path>/<subdir>/Projects/` inside this project's checkout, on machines without a `context_root`. Must not collide with a repo checkout basename. |
+
+#### Which Identity files a project gets
+
+Without an `identity:` key, a project's `AGENTS.md` carries the standard files: `who-i-am-coding`,
+`security` and `comms-style`. With the key, the list is the whole choice. Each listed file goes out whole
+and follows every later change to it; no other Identity text does.
+
+```yaml
+# registry/local/projects/acme-web.yaml — Acme Web without Communication style
+identity: [who-i-am-coding, security]
+```
+
+- An empty list (`identity: []`) means no Identity text at all.
+- A file written for the personal assistant, such as `who-i-am`, can be listed too. Its text, your email
+  and location included, is then in the project's folder, where anyone with the repo can read it.
+- When a listed file is renamed or removed, `compile` names the project and the missing file, and the
+  rest of the list still goes out.
+- The choice covers the `AGENTS.md` in the project's own folder. The project pages inside a context tree
+  carry no Identity text, because the assistant that reads them already has yours.
 
 > **Overriding a core project.** Drop a file with the same `slug` into `registry/local/projects/` and
 > it replaces the core manifest wholesale (last-layer-wins) — useful for pointing a public example
@@ -265,12 +285,12 @@ The `claude-code` target behaves differently depending on whether `context-tree`
 
 | Machine type | `targets` includes | Project AGENTS.md lands at | Repo clones into |
 |---|---|---|---|
-| **Workstation** | `claude-code` (no `context-tree`) | `<local_path>/AGENTS.md` — the coding persona, the builder prose and the full document map inline, no companion details file | Nowhere — your checkout at `local_path` is never cloned or pulled |
+| **Workstation** | `claude-code` (no `context-tree`) | `<local_path>/AGENTS.md` — the project's Identity texts, the builder prose and the full document map inline, no companion details file | Nowhere — your checkout at `local_path` is never cloned or pulled |
 | **Context-tree** | `claude-code` + `context-tree`, with `context_root` set | `<context_root>/Projects/<Name>/AGENTS.md` — lightweight title index, full details in `AGENTS_DETAILS.md` | `<context_root>/Projects/<Name>/<repo_basename>/` |
 
 On a **workstation machine**, deploy writes two files into every project's folder (each project with a `local_path` on that machine, with or without a knowledge graph `registry/local/graph/<slug>.jsonld`):
 
-- **`<local_path>/AGENTS.md`** — three parts in order. First the coding persona (`who-i-am-coding.md`, then security and communication style; the personal persona and the operating rules are `assistant`-role and never land here). Then the project's context prose (from `context.builder` in the manifest, resolved under the `context-tree` audience). Then the generated document index, headed by the bound store's stable label `<Name> (`key`)` — `<Name>` is the part of the server's `description` in `connections/servers.yaml` before ` — ` (falls back to "<project name> — Documents" when no store is set) — with one concise line per document (title, document ID, modified date, plus description and tags when present), grouped by effort, or "No documents mapped yet" when the project has no graph. No URLs — the document store resolves by ID. Each part is `protect`-policy where it is authored (hand-edits drift-capture to inbox and adopt back to their own partial); the generated blocks are silently regenerated every deploy.
+- **`<local_path>/AGENTS.md`** — three parts in order. First the Identity texts: `who-i-am-coding.md`, then security and communication style, or exactly the files the project lists under [`identity:`](#which-identity-files-a-project-gets). The personal persona and the operating rules are `assistant`-role and land here only when the project lists them. Then the project's context prose (from `context.builder` in the manifest, resolved under the `context-tree` audience). Then the generated document index, headed by the bound store's stable label `<Name> (`key`)` — `<Name>` is the part of the server's `description` in `connections/servers.yaml` before ` — ` (falls back to "<project name> — Documents" when no store is set) — with one concise line per document (title, document ID, modified date, plus description and tags when present), grouped by effort, or "No documents mapped yet" when the project has no graph. No URLs — the document store resolves by ID. Each part is `protect`-policy where it is authored (hand-edits drift-capture to inbox and adopt back to their own partial); the generated blocks are silently regenerated every deploy.
 - **`<local_path>/CLAUDE.md`** — a thin `@AGENTS.md` pointer so Claude Code auto-loads the file above. It is written in every project folder, including the Mitos checkout, whose own tracked `AGENTS.md` (compiled from `mitos-repo.md`) the pointer names — the deploy writes no `AGENTS.md` there. Where this machine's `context-tree` target already plans a folder's `AGENTS.md`, claude-code adds only the pointer.
 
 A workstation machine does **not** need `context_root`. The `local_path` in the project manifest is what activates this for each project.

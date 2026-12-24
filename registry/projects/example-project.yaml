@@ -10,5 +10,8 @@ document_store: none      # MCP server (from connections/servers.yaml) that back
                           # e.g. a server you defined. `none` = no document store mapped.
 local_path:
   example-windows: example-project   # checkout dir under the machine's projects_root
+# identity: [who-i-am-coding, security]   # the Identity files its AGENTS.md carries, by file name.
+                          # Leave it out for the standard three; [] means none. A personal file such
+                          # as who-i-am puts your email and location in the project's folder.
 context:
   builder: registry/context/projects/example-project.md

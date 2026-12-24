@@ -330,16 +330,16 @@ The shipped `mitos` project (`registry/projects/mitos.yaml`) is Mitos itself and
 | **Project tree** | The `context-tree` target's output, mounted at a machine's `context_root` or inside one project by its `context_tree:` — the roster `Projects/AGENTS.md` and one `Projects/<Name>/` node per project. Prose is `drift_policy: protect`, so edits you make in place reconcile back via `adopt`; the generated parts (roster, repo list, document index, `AGENTS_DETAILS.md`) are rebuilt from the project's knowledge graph on every deploy. |
 | **context_tree** | *(project mount, project-wide)* An optional field on a project manifest — `context_tree: <subdir>` — that mounts the project tree (`Projects/AGENTS.md`, the project roster, and one `<Name>/AGENTS.md` per project) at `<local_path>/<subdir>/Projects/` inside that one project's checkout. It lets a coding harness like Antigravity work against a single project with an editable context tree rather than a flat `AGENTS.md`. |
 | **context_root** | *(machine-wide)* A path key in your machine profile (`registry/local/machines/<name>.yaml`) where the `context-tree` target deploys the project tree at `<context_root>/Projects/` — the roster `AGENTS.md` plus one `<Name>/AGENTS.md` and `AGENTS_DETAILS.md` per project — and where project repos are cloned beside each node. |
-| **project checkouts** | Targets that declare `project_agents`, including Codex and Claude Code, write `AGENTS.md` at each project's `local_path`. A full page contains coding identity, `context.builder` prose, generated Navigation, and the document map. The Mitos checkout keeps its tracked page and folders served by the context tree use their existing tree page. Claude Code adds the `CLAUDE.md` pointer. |
+| **project checkouts** | Targets that declare `project_agents`, including Codex and Claude Code, write `AGENTS.md` at each project's `local_path`. A full page contains the project's Identity texts (its `identity:` list, or the coding ones when it has none), `context.builder` prose, generated Navigation, and the document map. The Mitos checkout keeps its tracked page and folders served by the context tree use their existing tree page. Claude Code adds the `CLAUDE.md` pointer. |
 
 **Harness roles.** Every target feeds one kind of agent, declared as `role:` in its spec: `assistant`
 for a personal-assistant harness (the context tree, claude.ai) and `coding` for a coding harness (Claude
 Code, Antigravity). An identity partial's `audience:` names roles as well as targets. `who-i-am.md`
-(`[assistant]`, with your email and location) and `operating-rules.md` reach an assistant harness only,
-while `who-i-am-coding.md` (`[coding]`, no personal facts) is the persona a coding harness reads, and
-`security.md` and `comms-style.md` serve both. The folder decides: a file written into a project's
-`local_path` always reads identity as `coding`, so your personal details never land in a repo you
-commit. A target of your own that lists `identity/` partials in its `sources:` must declare `role:`.
+(`[assistant]`, with your email and location) and `operating-rules.md` are written for an assistant
+harness, while `who-i-am-coding.md` (`[coding]`, no personal facts) is the persona a coding harness reads,
+and `security.md` and `comms-style.md` serve both. A file written into a project's `local_path` reads
+identity as `coding`, so your personal details reach a project's folder only where you list a personal
+file in that project's `identity:`. Anyone who can read that repo can then read them. A target of your own that lists `identity/` partials in its `sources:` must declare `role:`.
 
 ### Project manifest
 
@@ -368,6 +368,7 @@ context:
 | `aliases` | Other names the project goes by, shown on roster lines. |
 | `example` | `true` marks a shipped sample that steps aside once you add your own projects. |
 | `hidden` | `true` keeps a finished or parked project out of every deployed tree. |
+| `identity` | The Identity files this project's `AGENTS.md` carries, by file name: `[who-i-am-coding, security]`. Leave it out for the standard three; `[]` means none. See [the list's rules](registry/README.md#which-identity-files-a-project-gets). |
 | `repo` | A git URL, or a list of them. A machine with a context tree clones each one beside the project's page. |
 | `repo_notes` | One line per repo, keyed by the repo's folder name, shown in the project's page. |
 | `repo_branches` | The branch to clone and fast-forward per repo, keyed by folder name. |

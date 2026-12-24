@@ -1,7 +1,8 @@
 # Mitos Target Guide: Antigravity
 
 Antigravity is a **`coding`** harness (`role: coding` in `targets/antigravity.yaml`): identity partials
-addressed to the `coding` role are the ones it reads.
+addressed to the `coding` role are the ones it reads, plus any other a project lists under
+[`identity:`](../../registry/README.md#which-identity-files-a-project-gets).
 
 This guide describes how to configure and deploy Mitos registry assets for **Antigravity**,
 the agentic IDE + CLI (`target: antigravity`). One target key covers both the Antigravity IDE
@@ -72,7 +73,7 @@ paths:
 Antigravity natively reads `AGENTS.md` files to understand identity and project background. The
 `antigravity` target writes none itself; on the same machine these do:
 - **`claude-code`**: `<local_path>/AGENTS.md` in every project folder, with a pointer `CLAUDE.md`
-  beside it — the coding persona, the project's `context.builder` prose and its document index
+  beside it — the project's Identity texts, its `context.builder` prose and its document index
   (an empty index when it has no knowledge graph). Where `context-tree` is also a target and
   already writes that folder's `AGENTS.md`, claude-code adds only the pointer.
 - **`context-tree`**: the roster `<context_root>/Projects/AGENTS.md` with a `<Name>/AGENTS.md` per

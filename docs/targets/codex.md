@@ -27,8 +27,9 @@ Console also includes Codex when you preview or deploy an enabled machine.
 ## Project context (AGENTS.md)
 
 The target writes a protected `AGENTS.md` in each project's `local_path` on this machine.
-It contains the coding persona, the project's builder prose, its generated Navigation,
-and its document map. Codex and Claude Code share one copy when both targets are enabled.
+It contains the project's Identity texts (the coding persona, security and communication style, or the
+files it lists under [`identity:`](../../registry/README.md#which-identity-files-a-project-gets)), its
+builder prose, its generated Navigation, and its document map. Codex and Claude Code share one copy when both targets are enabled.
 The Mitos checkout uses its tracked `AGENTS.md`, and each folder served by the context tree
 uses that tree's page. Claude Code's `context_file` block supplies the optional `CLAUDE.md` pointer.
 
