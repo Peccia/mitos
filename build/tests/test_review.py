@@ -4270,7 +4270,7 @@ def test_shared_components_keep_focus_ring_and_24px_targets():
 
 
 def test_every_border_and_tint_follows_the_adjustable_tokens():
-    """FR-15 / FR-52 (ARB-14): every border uses --line, and no stylesheet carries a literal colour
+    """FR-15 / FR-52 (ARB-14): every border uses --line, a button's --btn-line, and no stylesheet carries a literal colour
     outside the token blocks (shadows aside), so one border or accent change reaches every view."""
     import re
     from agentic import review
@@ -4289,10 +4289,11 @@ def test_every_border_and_tint_follows_the_adjustable_tokens():
                 assert not re.search(r"\b(white|black|red|blue|green|gray|grey)\b", stripped), f"{path.name}: named colour in {stripped!r}"
     blocks = _css_token_blocks(_ui_css())
     assert "--border-color" in blocks["dark"] and "--border-strength" in blocks["light"]
+    assert "--btn-line" in blocks["dark"] and "--btn-line" in blocks["light"]
     for tint in ("--primary-tint", "--secondary-tint", "--pending-tint", "--error-tint", "--stage-tint"):
         assert "color-mix" in blocks["shared"][tint], tint
-    for btn in ("--btn-primary", "--btn-secondary", "--btn-error"):
-        assert "var(--" in blocks["dark"][btn] and "var(--" in blocks["light"][btn], btn
+    for btn in ("primary", "secondary", "error"):
+        assert blocks["dark"][f"--btn-{btn}"] == blocks["light"][f"--btn-{btn}"] == f"var(--{btn})", btn
     html = (review.UI_DIR / "index.html").read_text(encoding="utf-8")
     assert 'fill="currentColor"' in html and 'fill="#c9d2de"' not in html
 
@@ -4502,7 +4503,7 @@ def test_appearance_values_resolve_per_theme_and_reset_to_note_defaults():
     url = (review.UI_DIR / "core" / "prefs.js").as_uri()
     script = (
         f'import * as p from "{url}";'
-        'const saved = {theme: "dark", appearance: {dark: {border: "#ff00aa", border_strength: 40}, light: {primary: "#123456"}}};'
+        'const saved = {theme: "dark", appearance: {dark: {border: "#ff00aa", border_strength: 40, button_outline: "#0a0e17"}, light: {primary: "#123456"}}};'
         'const out = {'
         ' dark: p.effectiveValues("dark", saved), light: p.effectiveValues("light", saved),'
         ' none: p.effectiveValues("dark", {}), '
@@ -4517,14 +4518,16 @@ def test_appearance_values_resolve_per_theme_and_reset_to_note_defaults():
     if out is None:
         return
     d, l = out["defaults"]["dark"], out["defaults"]["light"]
-    assert d == {"border": "#94a3b8", "border_strength": 14, "primary": "#38bdf8", "secondary": "#34d399", "pending": "#f59e0b", "error": "#f87171"}
-    assert l == {"border": "#e2e8f0", "border_strength": 100, "primary": "#0284c7", "secondary": "#10b981", "pending": "#f59e0b", "error": "#ef4444"}
+    assert d == {"border": "#94a3b8", "border_strength": 14, "button_outline": "#64748b", "primary": "#38bdf8", "secondary": "#34d399", "pending": "#f59e0b", "error": "#f87171"}
+    assert l == {"border": "#e2e8f0", "border_strength": 100, "button_outline": "#64748b", "primary": "#0284c7", "secondary": "#10b981", "pending": "#f59e0b", "error": "#ef4444"}
     assert out["dark"]["border"] == "#ff00aa" and out["dark"]["border_strength"] == 40 and out["dark"]["primary"] == d["primary"]
     assert out["light"]["primary"] == "#123456" and out["light"]["border"] == l["border"]       # its own values
     assert out["none"] == d
     assert out["delta"] == {"border": "#ff00aa"}                    # only what changed, lower-cased
     assert out["reset"] == {}                                       # Reset: nothing stored, the note's defaults apply
     assert out["vars"]["--border-color"] == "#ff00aa" and out["vars"]["--border-strength"] == "40%"
+    assert out["vars"]["--btn-line"] == "#0a0e17"                   # as set, nothing mixed in, and no strength
+    assert out["light"]["button_outline"] == l["button_outline"]    # its own value per theme
     assert out["themeSaved"] == "light" and out["themeSys"] == "light" and out["themeDark"] == "dark"
     src = (review.UI_DIR / "shell" / "appearance.js").read_text(encoding="utf-8")
     assert "Object.keys(delta).length ? delta : null" in src and '"/api/console/prefs"' in src
@@ -5414,7 +5417,7 @@ def test_operator_guide_has_a_section_for_each_new_behaviour():
     body = guide
     for behaviour in ("Appearance", "Dark/Light", "`console:`", "Save filter", "Required connection", "**New**", "follow-up",
                       "**Discard**", "{{@first,second,third}}", "**+ Group**", "Filter candidates", "collapses the list",
-                      "Permanently Delete Project"):
+                      "Permanently Delete Project", "Button outline"):
         assert behaviour in body, f"the guide does not describe {behaviour}"
     assert "console-components.md" in guide
     opening = guide[:guide.index("## 🚀 Launching the console")]
@@ -6417,3 +6420,90 @@ def _edit_payload(tmp) -> str:
     r = loader.load(tmp)
     out = review.propose_project_edit(r, "acme-web", {"description": "x"})
     return next(c["payload"] for c in review.load_candidates(r) if c["id"] == out["id"])
+
+
+def _css_rules(css):
+    """(selector, {property: value}) for every rule of a stylesheet, comments dropped, @media opened."""
+    import re
+    css = re.sub(r"/[*].*?[*]/", "", css, flags=re.S)
+    for sels, body in re.findall(r"([^{}@;]+)[{]([^{}]*)[}]", css):
+        props = {}
+        for one in body.split(";"):
+            if ":" in one:
+                name, value = one.split(":", 1)
+                props[name.strip()] = " ".join(value.split())
+        for sel in sels.split(","):
+            yield " ".join(sel.split()), props
+
+
+# rules for a <button> that has no line of its own, each with why
+_NOT_A_BUTTON_HERE = {
+    ".nav-item": "a view in the left rail",
+    ".ui-tab": "a tab",
+    ".ui-list-column__row": "a row of a list",
+    ".perm-item": "a row of a list",
+    ".fw-file": "a row of a list",
+    ".ui-chip__label": "framed by the pill around it",
+}
+
+
+def test_buttons_take_their_outline_and_fill_from_appearance():
+    """T-9, FR-19, CON-5: at rest every button has the outline of `--btn-line` or a fill, both exactly as
+    set in Appearance; cards, tables and inputs keep `--line`."""
+    import re
+    line = "1px solid var(--btn-line)"
+    want = {"components/button.css": [".ui-btn"],
+            "components/chip.css": [".ui-chip__remove", ".link-btn"],
+            "components/field.css": [".ui-field__clear"],
+            "components/tabs.css": [".ui-tab__close"],
+            "components/list-column.css": [".ui-list-column__collapse"],
+            "views/skills.css": [".ui-tab__close"],
+            "views/projects.css": [".pool-opt"],
+            "views/prompts.css": [".row-star", ".row-copy"],
+            "style.css": ["button"]}
+    for rel, sels in want.items():
+        rules = [(s, p) for s, p in _css_rules(_ui_file(rel)) if "border" in p]
+        for sel in sels:
+            assert [p["border"] for s, p in rules if s == sel] == [line], f"{rel}: {sel}"
+    chips = dict(_css_rules(_ui_file("components/chip.css")))
+    assert chips["button.ui-chip"]["border-color"] == chips[".ui-chip--removable"]["border-color"] == "var(--btn-line)"
+    assert 'classList.add("ui-chip--removable")' in _ui_file("components/chip.js")
+    off = [p for s, p in _css_rules(_ui_file("style.css")) if s in ("button.accept:disabled", "button.reject:disabled")]
+    assert len(off) == 2 and all(p["border-color"] == "var(--btn-line)" for p in off)
+
+    # no rule takes a button's line away or hides the button
+    classes = set(re.findall(r'el\("button", "([\w-]+)', _ui_js()))
+    for more in re.findall(r'button\([{][^}]*?className: "([\w -]+)"', _ui_js()):
+        classes |= set(more.split())
+    named = {s.lstrip(".") for sels in want.values() for s in sels} | {"ui-chip", "row-copy", "row-star"}
+    classes |= named
+    assert {"pool-opt", "link-btn", "ui-field__clear"} <= classes
+    bare = re.compile(r"^(?:0|none|1px solid transparent|transparent)$")
+    for path in _ui_files(".css"):
+        for sel, props in _css_rules(path.read_text(encoding="utf-8")):
+            last = sel.split()[-1] if sel.split() else ""
+            names = set(re.findall(r"[.]([\w-]+)", last))
+            if not (last.startswith("button") or names & classes) or ":hover" in last:
+                continue
+            if any("." + n in _NOT_A_BUTTON_HERE for n in names):
+                continue
+            if sel == ".ui-chip":       # a read-only chip; the two rules checked above give a button its line
+                continue
+            for prop in ("border", "border-color", "border-width", "border-style"):
+                assert not bare.match(props.get(prop, "")), f"{path.name}: {sel} has no line ({prop}: {props[prop]})"
+                assert "var(--line)" not in props.get(prop, ""), f"{path.name}: {sel} takes the line of cards"
+            assert props.get("opacity") != "0", f"{path.name}: {sel} is not on screen at rest"
+
+    # the fills are the accents as set; the outline is a plain colour, never mixed
+    blocks = _css_token_blocks(_ui_css())
+    for theme in ("dark", "light"):
+        assert re.fullmatch(r"#[0-9a-f]{6}", blocks[theme]["--btn-line"].split("/*")[0].strip())
+        for name in ("primary", "secondary", "error"):
+            assert blocks[theme][f"--btn-{name}"] == f"var(--{name})", f"{theme} {name}"
+        for surface in ("--canvas", "--rail", "--card", "--flyout"):
+            assert _contrast(_resolve_color(blocks, theme, "--btn-line"), _resolve_color(blocks, theme, surface)) >= 3
+    # and only buttons use it
+    for rel in ("components/card.css", "components/table.css", "components/modal.css", "components/slide-over.css"):
+        assert "--btn-line" not in _ui_file(rel), rel
+    fields = [p for s, p in _css_rules(_ui_file("components/field.css")) if s == ".ui-field__control"]
+    assert fields[0]["border"] == "1px solid var(--line)"

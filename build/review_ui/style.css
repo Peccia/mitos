@@ -17,10 +17,10 @@ body { isolation: isolate; }
    chosen by <html data-theme="dark|light"> (main.js sets it from the system setting until the owner
    presses the Dark/Light toggle; core/prefs.js applies the saved choice).
 
-   Six values are adjustable (Appearance panel, saved in the overlay user.yaml `console:` block):
-   --border-color, --border-strength, --primary, --secondary, --pending, --error. Everything else
-   derives from them: every border is `var(--line)`, every tint and filled-button colour is mixed
-   from the four accents. Text drawn in a label or accent colour uses the `--*-text` shades, which
+   Seven values are adjustable (Appearance panel, saved in the overlay user.yaml `console:` block):
+   --border-color, --border-strength, --btn-line, --primary, --secondary, --pending, --error. Everything
+   else derives from them: every border is `var(--line)`, except a button's, which is `var(--btn-line)`
+   exactly as set; a filled button takes its accent exactly as set; every tint is mixed from the accents. Text drawn in a label or accent colour uses the `--*-text` shades, which
    hold 4.5:1 on every note surface for the default values (test_default_text_tokens_hold_aa_contrast…). */
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
@@ -38,6 +38,7 @@ body { isolation: isolate; }
   /* adjustable */
   --border-color: #94a3b8;
   --border-strength: 14%;
+  --btn-line: #64748b;        /* the outline of every button without a fill */
   --primary: #38bdf8;
   --secondary: #34d399;
   --pending: #f59e0b;
@@ -71,6 +72,7 @@ body { isolation: isolate; }
   --label: #566579;           /* note #64748b is 4.34:1 on the rail — adjusted */
   --border-color: #e2e8f0;
   --border-strength: 100%;
+  --btn-line: #64748b;
   --primary: #0284c7;
   --secondary: #10b981;
   --pending: #f59e0b;
@@ -82,15 +84,16 @@ body { isolation: isolate; }
   --pending-text: color-mix(in srgb, var(--pending) 58%, #000);
   --error-text: color-mix(in srgb, var(--error) 80%, #000);
   --stage-text: var(--stage);
-  --btn-primary: color-mix(in srgb, var(--primary) 72%, #000);
-  --btn-secondary: color-mix(in srgb, var(--secondary) 66%, #000);
-  --btn-error: color-mix(in srgb, var(--error) 78%, #000);
-  --on-primary: #ffffff;
-  --on-secondary: #ffffff;
-  --on-error: #ffffff;
+  /* filled buttons take the accents as set, with black text */
+  --btn-primary: var(--primary);
+  --btn-secondary: var(--secondary);
+  --btn-error: var(--error);
+  --on-primary: #000000;
+  --on-secondary: #000000;
+  --on-error: #000000;
 }
 :root {
-  /* every border and divider in every sheet */
+  /* every border and divider in every sheet, a button's outline aside (--btn-line) */
   --line: color-mix(in srgb, var(--border-color) var(--border-strength), transparent);
   /* tints mixed from the four accents */
   --primary-tint: color-mix(in srgb, var(--primary) 14%, transparent);
@@ -124,7 +127,7 @@ body { isolation: isolate; }
   --sidebar-active-bg: var(--secondary-tint);
   --sidebar-active-text: var(--secondary-text);
   --sidebar-border: var(--line);
-  --sidebar-pill-bg: var(--error-text);
+  --sidebar-pill-bg: var(--btn-error);
 
   /* ── Type roles of the note: family, size, weight, line height, tracking ── */
   --font-sans: "Geist", system-ui, "Segoe UI", sans-serif;
@@ -291,7 +294,7 @@ body {
 
 button {
   font: inherit;
-  border: 1px solid var(--line);
+  border: 1px solid var(--btn-line);
   border-radius: 6px;
   background: var(--panel);
   color: var(--ink);
@@ -315,7 +318,7 @@ button:focus-visible, .chip:focus-visible, .pool-opt:focus-visible,
 button.accept:disabled, button.reject:disabled {
   opacity: 1;
   background: var(--panel);
-  border-color: var(--line);
+  border-color: var(--btn-line);
   color: var(--muted);
   box-shadow: none;
   transform: none;

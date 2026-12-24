@@ -104,7 +104,7 @@ button.chip.tiny { padding: .15rem .55rem; font-size: .74rem; }
 .list-row:hover { background: var(--bg); }
 .list-row.active { background: var(--chg-bg); }
 .row-star {
-  border: none;
+  border: 1px solid var(--btn-line);
   background: none;
   padding: 0 .15rem;
   font-size: .9rem;
@@ -170,12 +170,10 @@ button.chip.tiny { padding: .15rem .55rem; font-size: .74rem; }
 .row-copy {
   flex: none;
   align-self: center;
-  opacity: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--btn-line);
   border-radius: 4px;
   color: var(--muted);
 }
-.list-row:hover .row-copy, .row-copy:focus-visible { opacity: 1; }
 
 /* Favorites: drag-reorder + a "Manage" mode for batch-unpin */
 .fav-manage-btn { margin-left: auto; }

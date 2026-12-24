@@ -1,6 +1,6 @@
 // The Appearance panel: a slide-over from the right (it does not dim the view, so the owner sees every
-// border and accent change live) with a colour input for the border, a range for its strength and four
-// colour inputs for the accents, all for the current theme. A change sets the CSS variables at once.
+// border and accent change live) with a colour input for the border, a range for its strength, a colour
+// input for the button outline and four for the accents, all for the current theme. A change sets the CSS variables at once.
 // Save posts that theme's changed values to /api/console/prefs (the overlay user.yaml `console:` block);
 // Cancel restores the saved values; Reset loads the note's defaults into the controls and Save then
 // stores `appearance.<theme>: null`.
@@ -18,7 +18,7 @@ let panel = null;
 export function appearanceOpen() { return !!panel; }
 
 const LABELS = {
-  border: "Border colour", border_strength: "Border strength", primary: "Primary",
+  border: "Border colour", border_strength: "Border strength", button_outline: "Button outline", primary: "Primary",
   secondary: "Secondary", pending: "Pending", error: "Error",
 };
 

@@ -2043,3 +2043,24 @@ def test_identity_choice_order_does_not_follow_load_order():
     assert facts["who-i-am-coding"] == ("About Me", "coding", False)
     assert facts["security"] == ("Security & Privacy Philosophy", "", False)
     assert facts["zebra"] == ("zebra", "", False) and facts["apple"] == ("Apple", "coding", False)
+
+
+def test_button_outline_is_a_console_setting_per_theme():
+    """FR-28: `button_outline` is a colour per theme, checked like the others; an Appearance saved
+    before it loads as it is; the server and the browser list the same keys."""
+    import re
+    from conftest import REPO_ROOT
+
+    clean = loader.clean_console
+    for theme, other in (("dark", "light"), ("light", "dark")):
+        out, problems = clean({"appearance": {theme: {"button_outline": "#AA3300"}, other: {"primary": "#112233"}}})
+        assert not problems and out["appearance"] == {theme: {"button_outline": "#aa3300"}, other: {"primary": "#112233"}}
+    for bad in ("red", "#fff", 12, None, "#11223344"):
+        out, problems = clean({"appearance": {"dark": {"button_outline": bad, "error": "#445566"}}})
+        assert out == {"appearance": {"dark": {"error": "#445566"}}}, bad
+        assert problems == ["console.appearance.dark.button_outline: must be a #rrggbb colour"], problems
+    before = {"theme": "dark", "appearance": {"dark": {"border": "#94a3b8", "border_strength": 14, "primary": "#38bdf8"}}}
+    assert clean(before) == (before, [])
+    js = (REPO_ROOT / "build" / "review_ui" / "core" / "prefs.js").read_text(encoding="utf-8")
+    listed = lambda name: tuple(re.findall(r'"(\w+)"', re.search(rf"export const {name} = \[(.*?)\]", js).group(1)))
+    assert listed("KEYS") == loader.CONSOLE_APPEARANCE_KEYS and listed("COLOR_KEYS") == loader.CONSOLE_COLOR_KEYS

@@ -17,8 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edit properties** has an **Identity** field: tick the texts a project gets, press Apply, accept the change in the Inbox, then deploy. A text written for the personal assistant shows a warning, and a project gets one About Me.
 - The shipped example skill leaves the console's lists once you have a skill of your own, and the example prompt once you have a prompt of your own. No file, binding or deploy changes, and a project that has the example can still untick it.
 - **Permanently Delete Project**, at the end of **Edit properties**, removes a project from Mitos: its settings, Work items, goals, document list, context file, Inbox proposals and unsent changes. You type the project's name to confirm. All of it goes or nothing does, a line stays in the decision log, and the project's folder, repos, documents and skills are not touched. Projects that come with Mitos cannot be deleted.
+- **Appearance** has a **Button outline** colour per theme.
 - A deploy ignores the files a deleted project left, on every PC: it does not list them and `--prune` does not remove them.
 - HTTPS connections can declare a private-overlay CA bundle. Claude Code and custom targets can merge its path into a JSON or TOML setting through `ca_config`. The Claude Desktop bridge receives the path through its environment, and custom harnesses can read it from `mcp.json`.
+
+### Changed
+
+- Every button in the console has an outline or a fill at rest; before, many were a bare word or mark until you pointed at them. Border colour and Border strength no longer change buttons.
+- In the light theme, filled buttons (Apply, Accept, Deploy) take exactly the colour set in Appearance, with black text. They look lighter than before.
 
 ## [0.6.0] - 2026-12-16
 

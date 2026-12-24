@@ -10,7 +10,8 @@ on this page are the reference.
 
 Each component is one module in `build/review_ui/components/` (a factory that returns a DOM element) and
 one stylesheet beside it, linked from `index.html` after `style.css`. Every interactive component keeps a
-visible 2px focus ring and a 24px minimum height and width.
+visible 2px focus ring and a 24px minimum height and width. Every button has, before anyone points at it, an
+outline (`--btn-line`) or a fill.
 
 ## Components
 
@@ -22,9 +23,9 @@ visible 2px focus ring and a 24px minimum height and width.
 |---|---|
 | `primary` | the one high-signal commit of a view or dialog (Apply, Create project, Save to inbox) |
 | `secondary` (default) | ordinary actions, Cancel |
-| `ghost` | toolbar and row actions that should not compete (↑ ↓ ×, Close) |
+| `ghost` | quieter text, same outline: toolbar and row actions that should not compete (↑ ↓ ×, Close) |
 | `danger` | removals and watch terminations (Remove, Remove watch) |
-| `icon` | a glyph-only control (close, collapse); `title` becomes its accessible name |
+| `icon` | a glyph-only control with an outline (close, collapse); `title` becomes its accessible name |
 | with icon | any variant plus `icon: "+"` for additions (`+ Doc`, `+ Work`, `+ New`) |
 
 ### card
@@ -119,16 +120,20 @@ Both palettes live in `style.css` on `:root[data-theme="dark"]` and `:root[data-
 | `--text` / `--text-2` | `#f1f5f9` / `#94a3b8` | `#0f172a` / `#475569` |
 | `--label` | `#8493ab` | `#566579` |
 | `--border-color`, `--border-strength` | `#94a3b8`, 14% | `#e2e8f0`, 100% |
+| `--btn-line` (the outline of a button without a fill) | `#64748b` | `#64748b` |
 | `--primary` | `#38bdf8` | `#0284c7` |
 | `--secondary` | `#34d399` | `#10b981` |
 | `--pending` | `#f59e0b` | `#f59e0b` |
 | `--error` | `#f87171` | `#ef4444` |
 | `--stage` (violet) | `#a78bfa` | `#6d28d9` |
 
-The six adjustable values are the border colour, the border strength and the four accents; the Appearance
-panel saves them per theme in the overlay `user.yaml` (see [operator-console.md](operator-console.md)). Every
-border is `var(--line)` (the border colour at the strength), and every tint and filled-button colour is mixed
-from the accents (`--primary-tint`, `--btn-primary`, …), so one change reaches every view and dialog. The
+The seven adjustable values are the border colour, the border strength, the button outline and the four
+accents; the Appearance panel saves them per theme in the overlay `user.yaml` (see
+[operator-console.md](operator-console.md)). Every border is `var(--line)` (the border colour at the strength),
+except a button's, which is `var(--btn-line)`. The button outline and the fills (`--btn-primary`,
+`--btn-secondary`, `--btn-error`) are the set colours themselves, with nothing mixed in, however faint; text on
+a fill is `--on-primary` and its siblings. Tints (`--primary-tint`, …) are mixed from the accents. One change
+reaches every view and dialog. A chip has the button outline only when it is a button or can be removed. The
 note's label colour and its light-theme accents are under the 4.5:1 text floor the console holds, so text drawn
 in a label or accent colour uses the `--label` and `--*-text` shades, which hold 4.5:1 on every surface above
 for the default values; fills, dots and borders use the note's values as given.

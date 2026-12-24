@@ -6,7 +6,7 @@
 .ui-list-column__title { flex: 1; min-width: 0; font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); }
 .ui-list-column__count { color: var(--label); font: var(--type-label-md-weight) var(--type-label-md-size)/var(--type-label-md-line) var(--type-label-md-family); }
 .ui-list-column__collapse {
-  min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 1px solid var(--line); border-radius: var(--rounded);
+  min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 1px solid var(--btn-line); border-radius: var(--rounded);
   background: var(--card); color: var(--text-2); cursor: pointer;
 }
 .ui-list-column__collapse:hover { color: var(--text); background: var(--hover); }

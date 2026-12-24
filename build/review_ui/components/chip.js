@@ -24,6 +24,7 @@ export function chip({ label = "", variant = "status", tone = "", icon = "", tit
   }
   if (title) c.title = title;
   if (onRemove) {
+    c.classList.add("ui-chip--removable");
     const x = el("button", "ui-chip__remove", "×");
     x.type = "button";
     x.setAttribute("aria-label", `Remove ${label}`);

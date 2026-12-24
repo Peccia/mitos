@@ -18,7 +18,7 @@
 .ui-field__input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ui-field--textarea .ui-field__control { padding: .5rem .625rem; align-items: stretch; }
 .ui-field--textarea .ui-field__input { resize: vertical; min-height: 5rem; }
-.ui-field__clear { min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 0; background: none; color: var(--label); cursor: pointer; border-radius: var(--rounded); }
+.ui-field__clear { min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); border: 1px solid var(--btn-line); background: none; color: var(--label); cursor: pointer; border-radius: var(--rounded); }
 .ui-field__clear:hover { color: var(--text); background: var(--hover); }
 .ui-field__clear:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ui-field__hint { color: var(--label); font: var(--type-body-sm-weight) var(--type-body-sm-size)/var(--type-body-sm-line) var(--type-body-sm-family); }

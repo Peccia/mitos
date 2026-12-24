@@ -1,17 +1,17 @@
-// Console preferences: the theme and the six adjustable style values per theme (border colour,
-// border strength, four accents). The owner's choices live in the overlay user.yaml `console:` block
+// Console preferences: the theme and the seven adjustable style values per theme (border colour,
+// border strength, button outline, four accents). The owner's choices live in the overlay user.yaml `console:` block
 // (served as state.console_prefs); this module holds the note's defaults, resolves what is in effect and
 // applies it as CSS variables. Pure except `applyTheme` / `applyAppearance` (DOM) and the localStorage
 // mirror that lets the first paint use the saved look before /api/state answers. No imports.
 
-export const KEYS = ["border", "border_strength", "primary", "secondary", "pending", "error"];
-export const COLOR_KEYS = ["border", "primary", "secondary", "pending", "error"];
+export const KEYS = ["border", "border_strength", "button_outline", "primary", "secondary", "pending", "error"];
+export const COLOR_KEYS = ["border", "button_outline", "primary", "secondary", "pending", "error"];
 export const THEMES = ["dark", "light"];
 
 // The defaults of the design system note (clew/references/mitos_ui_redesign/mitos_design_system.md).
 export const DEFAULTS = {
-  dark: { border: "#94a3b8", border_strength: 14, primary: "#38bdf8", secondary: "#34d399", pending: "#f59e0b", error: "#f87171" },
-  light: { border: "#e2e8f0", border_strength: 100, primary: "#0284c7", secondary: "#10b981", pending: "#f59e0b", error: "#ef4444" },
+  dark: { border: "#94a3b8", border_strength: 14, button_outline: "#64748b", primary: "#38bdf8", secondary: "#34d399", pending: "#f59e0b", error: "#f87171" },
+  light: { border: "#e2e8f0", border_strength: 100, button_outline: "#64748b", primary: "#0284c7", secondary: "#10b981", pending: "#f59e0b", error: "#ef4444" },
 };
 
 const MIRROR_KEY = "oc.prefs";
@@ -46,6 +46,7 @@ export function cssVars(values) {
   return {
     "--border-color": values.border,
     "--border-strength": `${values.border_strength}%`,
+    "--btn-line": values.button_outline,
     "--primary": values.primary,
     "--secondary": values.secondary,
     "--pending": values.pending,

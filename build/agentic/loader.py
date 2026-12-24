@@ -276,8 +276,8 @@ def _split_frontmatter(text: str, where: str) -> tuple[dict, str]:
 
 
 CONSOLE_THEMES = ("dark", "light")
-CONSOLE_APPEARANCE_KEYS = ("border", "border_strength", "primary", "secondary", "pending", "error")
-CONSOLE_COLOR_KEYS = ("border", "primary", "secondary", "pending", "error")
+CONSOLE_APPEARANCE_KEYS = ("border", "border_strength", "button_outline", "primary", "secondary", "pending", "error")
+CONSOLE_COLOR_KEYS = ("border", "button_outline", "primary", "secondary", "pending", "error")
 CONSOLE_STRENGTH_RANGE = (5, 100)
 CONSOLE_MAX_FILTERS = 50
 CONSOLE_MAX_FILTER_LEN = 80

@@ -41,9 +41,11 @@ keeps the four view icons, the pending count and the registry root.
 - **Dark/Light** switches every view between the two palettes of the design system and saves the choice in
   your overlay `registry/local/user.yaml`, so a restart or a different browser opens the same theme. Until
   you press it the console follows the system setting.
-- **Appearance** opens a panel from the right (it does not dim the view): a colour for the border, a
-  strength for it, and the four accents (primary, secondary, pending, error), for the theme you are in. Every
-  change shows at once; **Save** keeps it, **Cancel** returns to what was saved, **Reset** loads the design
+- **Appearance** opens a panel from the right (it does not dim the view): the border's
+  colour and strength, the **Button outline**, and the four accents (primary, secondary, pending, error), for
+  the theme you are in. **Button outline** is the line around every button without a fill; the border settings
+  are for cards, tables and inputs and change no button. Mitos uses each colour exactly as you set it, so a
+  faint one gives faint buttons. Every change shows at once; **Save** keeps it, **Cancel** returns to what was saved, **Reset** loads the design
   system's defaults (Save then stores nothing for that theme). The dark and the light theme keep separate
   values.
 - Both are stored in a `console:` block of the overlay `user.yaml`:
@@ -52,7 +54,7 @@ keeps the four view icons, the pending count and the registry root.
   console:
     theme: dark                 # dark | light; absent = follow the system setting
     appearance:
-      dark: {border: "#94a3b8", border_strength: 14, primary: "#38bdf8"}   # only what you changed
+      dark: {border: "#94a3b8", border_strength: 20, button_outline: "#7c8ba1"}   # only what you changed
       light: {border: "#e2e8f0"}
     skill_filters: ["-review"]  # saved Skills filters
   ```

@@ -10,14 +10,16 @@
   letter-spacing: var(--type-label-sm-track);
   white-space: nowrap;
 }
-button.ui-chip { cursor: pointer; }
+/* a chip that is a button, and the pill around one that can be removed, have a button's outline */
+button.ui-chip { cursor: pointer; border-color: var(--btn-line); }
+.ui-chip--removable { border-color: var(--btn-line); }
 button.ui-chip:hover { color: var(--text); background: var(--hover); }
 .ui-chip:focus-visible, .ui-chip__remove:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ui-chip.is-active { background: var(--btn-primary); border-color: var(--btn-primary); color: var(--on-primary); }
 .ui-chip__remove {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); margin-right: -.4rem;
-  border: 0; background: none; color: inherit; cursor: pointer; border-radius: var(--rounded-full);
+  border: 1px solid var(--btn-line); background: none; color: inherit; cursor: pointer; border-radius: var(--rounded-full);
 }
 .ui-chip__remove:hover { background: var(--error-tint); color: var(--error-text); }
 .ui-chip--status { color: var(--text); }
@@ -26,6 +28,7 @@ button.ui-chip:hover { color: var(--text); background: var(--hover); }
 .ui-chip--pending { background: var(--pending-tint); color: var(--pending-text); }
 .ui-chip--error { background: var(--error-tint); color: var(--error-text); }
 .ui-chip--id { font-family: var(--mono); text-transform: none; }
+/* the pill around it is its frame */
 .ui-chip__label { min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .ui-chip__label:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
@@ -151,7 +154,7 @@ button.ui-chip:hover { color: var(--text); background: var(--hover); }
 .perm-glyph.noreach { color: var(--bad); }
 .perm-chips { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; }
 .perm-chip { font-size: .76rem; }
-.link-btn { border: none; background: transparent; color: var(--accent); padding: 0; cursor: pointer; font: inherit; text-decoration: underline; }
+.link-btn { border: 1px solid var(--btn-line); background: transparent; color: var(--accent); padding: .2rem .6rem; cursor: pointer; font: inherit; text-decoration: underline; }
 .link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 720px) {
   .perm-cols { grid-template-columns: minmax(0, 1fr); }

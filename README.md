@@ -305,7 +305,7 @@ your own configured machines.
 
 Your console's look is part of your overlay too: the **Appearance** panel and the **Dark/Light** toggle
 in the console header save a `console:` block in `registry/local/user.yaml` (`theme`, a per-theme
-`appearance` of border colour, border strength and the four accent colours, and your saved Skills
+`appearance` of border colour, border strength, button outline and the four accent colours, and your saved Skills
 filters). It sits beside your identity keys, is read leniently (a bad value is a warning, never a failed
 load) and is presentation only: it is never a template token and never reaches a deployed file.
 

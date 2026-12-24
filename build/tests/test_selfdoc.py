@@ -196,6 +196,9 @@ def _retired_findings(text: str) -> dict[str, list[str]]:
     # a deploy lists a deleted project's files no more
     add("a removed project's files listed until --prune", re.findall(
         r"(?i)(?:retired project|remove a project)[^.]*?orphans?\b", text))
+    # Appearance has seven values since the button outline
+    add("an Appearance of six values", re.findall(
+        r"(?i)\bsix\s+(?:adjustable\s+)?(?:style\s+)?(?:values|settings)[^.]*(?:border|appearance)", text))
     # "never commits" said of the console or `review`
     add("a console that never commits", [
         ln.strip() for ln in lines
@@ -241,6 +244,7 @@ def test_docs_describe_no_retired_behaviour():
         "It reads identity as coding, so your personal details never land in a repo you commit.",
         "The **All** chip shows the full registry.",
         "Deselect a skill or remove a project and its\ndeployed files become orphans.",
+        "The six adjustable values are the border colour, the border strength and the four accents.",
     ])
     assert set(_retired_findings(stale)) == {
         "a context.assistant or context.repo reference", "stub_import", "the retired persona test",
@@ -248,7 +252,7 @@ def test_docs_describe_no_retired_behaviour():
         "a stage line in a manifest example", "a console that never commits",
         "Apply and Cancel at the top of an editor",
         "personal facts that never reach a project folder", "an All chip that shows everything",
-        "a removed project's files listed until --prune"}
+        "a removed project's files listed until --prune", "an Appearance of six values"}
 
 
 _DIR = object()

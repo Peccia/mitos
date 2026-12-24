@@ -88,6 +88,6 @@
 .wb-reach-row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
 .wb-files, .wb-agents { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 .wb-file-name { font-family: var(--mono); font-size: var(--fs-sm); }
-.ui-tab__close { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctrl-sm); min-height: var(--ctrl-sm); cursor: pointer; border-radius: var(--rounded); }
+.ui-tab__close { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctrl-sm); min-height: var(--ctrl-sm); cursor: pointer; border: 1px solid var(--btn-line); border-radius: var(--rounded); }
 .ui-tab__close:hover { background: var(--error-tint); color: var(--error-text); }
 @media (max-width: 1000px) { #view-skills.workbench { flex-wrap: wrap; overflow: auto; } .wb-props { width: 100%; } }
