@@ -65,7 +65,8 @@ returned wrapper exposes the real control as `.input`. `hint` explains the setti
 
 ### help-tip
 
-`helpTip({label, text})` — `components/help-tip.js`. A round "?" of 24px; `withHelp(node, label, text)` puts one
+`helpTip({label, text})` — `components/help-tip.js`. A round "?" of 14px, as small as
+the label beside it; the pointer and a tap reach it in an area of 24px. `withHelp(node, label, text)` puts one
 beside a title or label that is not a `field()`. Use it for a text that explains a setting. A warning, an
 error, a reason or an empty-state text never goes behind it.
 

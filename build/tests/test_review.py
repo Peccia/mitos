@@ -6657,4 +6657,10 @@ def test_setting_explanations_sit_behind_help_marks():
         assert needle in tip, needle
     css = _ui_file("components/help-tip.css")
     assert "position: fixed; z-index: 110;" in css and "var(--btn-line)" in css
+    # the circle is no higher than a label's line; the area that takes a press stays 24px around it
+    rules = dict(_css_rules(css))
+    circle, area = rules[".ui-help-tip"], rules[".ui-help-tip::before"]
+    assert (circle["width"], circle["height"], circle["position"]) == (".875rem", ".875rem", "relative")
+    assert (area["min-width"], area["min-height"], area["position"]) == ("var(--ctrl-sm)", "var(--ctrl-sm)", "absolute")
+    assert (area["top"], area["left"], area["transform"]) == ("50%", "50%", "translate(-50%, -50%)")
     assert "110 .ui-help-tip__text" in _ui_file("style.css") and "components/help-tip.css" in _ui_file("index.html")

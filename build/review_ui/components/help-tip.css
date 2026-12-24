@@ -1,13 +1,18 @@
-/* Shared help mark — components/help-tip.js: a round "?" of 24px and the text it shows. */
+/* Shared help mark — components/help-tip.js: a round "?" as small as the label beside it, and the text it shows. */
 .ui-help { display: inline-flex; flex: none; }
 .ui-help-row { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .ui-help-row > :first-child { flex: 0 1 auto; min-width: 0; }
 .ui-help-tip {
-  display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: var(--ctrl-sm); height: var(--ctrl-sm); min-height: var(--ctrl-sm); min-width: var(--ctrl-sm); padding: 0;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: .875rem; height: .875rem; min-height: 0; min-width: 0; padding: 0;
   border: 1px solid var(--btn-line); border-radius: var(--rounded-full);
   background: transparent; color: var(--text-2); cursor: help;
-  font: 600 var(--type-code-sm-size)/var(--type-code-sm-line) var(--type-code-sm-family);
+  font: 600 10px/1 var(--type-code-sm-family);
+}
+/* the area that takes the pointer and a tap: 24px, around the small circle */
+.ui-help-tip::before {
+  content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  min-height: var(--ctrl-sm); min-width: var(--ctrl-sm);
 }
 .ui-help-tip:hover:not(:disabled), .ui-help-tip.is-open { background: var(--hover); color: var(--text); border-color: var(--primary); }
 .ui-help-tip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -19,5 +24,6 @@
   letter-spacing: normal; text-transform: none; text-align: left; white-space: normal; overflow-wrap: anywhere;
 }
 .ui-help-tip__text[hidden] { display: none; }
-/* the gap between mark and text belongs to the text, so the pointer can cross it */
-.ui-help-tip__text::before { content: ""; position: absolute; inset: -8px 0; z-index: -1; }
+/* the text begins 6px from the circle: 5px belong to the mark's area, the last one to the text, so the pointer
+   can cross */
+.ui-help-tip__text::before { content: ""; position: absolute; inset: -1px 0; z-index: -1; }
