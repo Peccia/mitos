@@ -490,6 +490,58 @@ def _changed_files(before: dict, after: dict) -> list[str]:
     return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
 
 
+def _delete_rig():
+    """Two overlay projects of one shape, Acme Web and Blue Shop, on the made-up PCs of
+    `_identity_rig`: Work items with goals, a document, a context file, staged and dismissed
+    documents, a bound skill, a deployed folder with files of its own on the PC `claude`, and waiting
+    proposals of every kind. One is a capture of the project's AGENTS.md that also edits
+    Communication style and names no project. Returns `(registry, tmp)`."""
+    import json as _j
+
+    from agentic import graph as g, review
+    _r, tmp = _identity_rig()
+    local = tmp / "registry" / "local"
+    skill = local / "skills" / "shop-skill" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: shop-skill\ndescription: d\nversion: 1.0.0\nscope: project\n"
+                     "targets: [claude-code, codex]\n---\n\nBody.\n", encoding="utf-8")
+    (local / "graph").mkdir()
+    staging = local / "inbox" / "staging"
+    staging.mkdir(parents=True)
+    for slug in ("acme-web", "blue-shop"):
+        manifest = local / "projects" / f"{slug}.yaml"
+        manifest.write_text(manifest.read_text(encoding="utf-8") + "skills: [shop-skill]\n", encoding="utf-8")
+        title = slug.replace("-", " ").title()
+        pg = g.ProjectGraph(slug=slug, name=title, description="", documents=[], efforts=[], path=None)
+        pg = g.upsert_effort(pg, g.CreativeWork(f"{slug}-checkout", "Checkout", "One step", pg.iri,
+                                                goals=((1, "Pay on a phone"), (2, "Keep the receipt"))))
+        pg = g.upsert_document(pg, g.Document(f"DOC-{slug}", "Notes", "What was agreed", "2026-06-14"))
+        (local / "graph" / f"{slug}.jsonld").write_text(g.canonical_jsonld(pg), encoding="utf-8")
+        for name, body in ((slug, {"slug": slug, "listings": []}),
+                           (f"{slug}.dismissed", {"documents": [{"id": f"OLD-{slug}", "name": "Old"}]})):
+            (staging / f"{name}.json").write_text(_j.dumps(body), encoding="utf-8")
+    for name in ("unassigned", "unassigned.dismissed"):
+        (staging / f"{name}.json").write_text('{"slug": "", "listings": [], "documents": []}', encoding="utf-8")
+    r = loader.load(tmp)
+    _deploy_quietly_on(r, "claude")
+    for slug in ("acme-web", "blue-shop"):
+        page = Path(_project_page(r, "claude", slug).deploy_path)
+        (page.parent / "src").mkdir()
+        (page.parent / "src" / "main.py").write_text("print('the shop')\n", encoding="utf-8")
+        for out in (review.propose_project_edit(r, slug, {"description": "A shop"}),
+                    review.propose_graph_change(r, slug, [{"id": f"NEW-{slug}", "name": "New", "description": "",
+                                                           "dateModified": "2026-06-20"}]),
+                    review.propose_edit(r, "partial", f"context/projects/{slug}.md", "# Changed\n")):
+            assert out["ok"], out
+        _plant_candidate(tmp, f"2026-06-21T1000Z--claude--{slug}-agents", {
+            "registry_path": "", "kind": "drift", "source": {"machine": "claude", "tool": "claude-code"},
+            "base_hash": "", "deploy_path": page.as_posix(), "captured_at": "2026-06-21T10:00:00Z",
+            "sources": ["identity/comms-style.md"], "note": "an edit of Communication style"},
+            "AGENTS.md", "## Communication style\n\nBe brief.\n")
+    assert review.propose_new_skill(r, "tidy-inbox", {"targets": ["claude-code"], "description": "d"}, "Body.")["ok"]
+    return loader.load(tmp), tmp
+
+
 def _plant_overlay_target(tmp: Path, name: str = "overlay-harness") -> Path:
     dest_dir = tmp / "registry" / "local" / "targets"
     dest_dir.mkdir(parents=True, exist_ok=True)

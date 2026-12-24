@@ -265,6 +265,41 @@ def _prune_merge_entries(path: str, keys: list[str], prefixes: list[str],
     return True
 
 
+def _plain_path(path: str, windows: bool) -> str:
+    """A deploy path in the one spelling two paths are compared in."""
+    p = str(path).replace("\\", "/").rstrip("/")
+    return p.casefold() if windows else p
+
+
+def _nearest_folder(folders: list[tuple[str, str]], path: str, windows: bool) -> str | None:
+    """The owner of the deepest of `folders` ([(folder, owner)]) that `path` lies in, else None.
+    Of two owners of one folder the first wins."""
+    p, best, depth = _plain_path(path, windows), None, -1
+    for folder, owner in folders:
+        f = _plain_path(folder, windows)
+        if f and len(f) > depth and (p == f or p.startswith(f + "/")):
+            best, depth = owner, len(f)
+    return best
+
+
+def _is_windows(reg: Registry, machine: str) -> bool:
+    return str((reg.machines.get(machine) or {}).get("os", "")).lower() == "windows"
+
+
+def _project_folders(reg: Registry, machine: str) -> list[tuple[str, str]]:
+    """`[(folder, slug)]` of every project with a folder on this PC; empty for an unknown PC."""
+    if machine not in reg.machines:
+        return []
+    return [(folder, slug) for slug, proj in reg.projects.items()
+            if (folder := planner._local(reg, machine, proj))]
+
+
+def project_of_path(reg: Registry, machine: str, path: str) -> str | None:
+    """The project whose folder on `machine` is the nearest one above `path`. None when no
+    project's folder is above it, or when the PC has no profile any more."""
+    return _nearest_folder(_project_folders(reg, machine), path, _is_windows(reg, machine))
+
+
 def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict) -> dict:
     """Filter out lockfile entries that do not reside under any of the machine's
     currently configured path roots. This cleans up stale entries when a machine's

@@ -426,6 +426,8 @@ def load(root: Path, ignore_local: bool = False) -> Registry:
     console = merge_console({}, core_console)
     user = {**_DEFAULT_USER, **core_user}
 
+    shipped = set(projects)
+
     # Mitos overlay (the Mitos overlay design): load registry/local/ on top of the core with
     # last-layer-wins precedence — a local entry replaces a same-key core entry, new local
     # keys are added, core-only keys remain. Absent overlay (the public default) is identical
@@ -444,6 +446,11 @@ def load(root: Path, ignore_local: bool = False) -> Registry:
         user_warnings.extend(w)
         user = {**user, **overlay_user}
         console = merge_console(console, overlay_console)
+
+    # `_ships` marks a project whose slug has a shipped settings file, also when an overlay copy
+    # replaces it: such a project belongs to the program and the console cannot delete it.
+    for slug, proj in projects.items():
+        proj["_ships"] = slug in shipped
 
     # MCP servers are moat TOOLS, not registry content — they live in connections/
     # (own deploy lane); see the connections-lane design.

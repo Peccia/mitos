@@ -10,6 +10,9 @@ Security: candidates are untrusted, agent-produced text. The server emits JSON o
 the client renders exclusively via textContent — never live HTML/markdown. Accept
 routes through the same engine as `adopt` (commands.route_into_registry); every
 decision appends to inbox/decisions.jsonl (tracked — V3's procedural-memory signal).
+Deleting a project is the one action that cannot be undone: it removes the project's files
+from registry/local/ at once, logs one line there too, and is refused to every page but the
+console's own (delete_project).
 """
 from __future__ import annotations
 
@@ -30,9 +33,9 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from . import commands, loader, render, staging as staging_mod
+from . import commands, loader, lockfile, planner, render, staging as staging_mod
 from .commands import _now, _real_registry_rel, route_into_registry
-from .io import sha256
+from .io import expand, sha256
 from .loader import Registry
 from .planner import plan_machine, skill_gate, skill_stores, _project_repos, _selected_skills
 
@@ -1659,6 +1662,197 @@ def create_project(reg: Registry, slug: str, name: str = "", document_store: str
         return {"ok": False, "error": err}
 
     return {"ok": True, "slug": slug}
+
+
+# ── delete a project (all of it or nothing) ───────────────────────────────────
+class _Blocked(Exception):
+    """A file the delete could not remove. `str()` is what the owner reads."""
+
+    def __init__(self, path: Path):
+        super().__init__(f"Mitos could not remove {path.name}. Close any program that has it open, "
+                         f"then press Delete again.")
+        self.name = path.name
+
+
+def _logical(rel: str) -> str:
+    """A registry path as captures and the deploy record spell it: without `registry/` or `local/`."""
+    return _partial_logical(str(rel).replace("\\", "/").split("registry/", 1)[-1])
+
+
+def _own_context(reg: Registry, slug: str) -> str:
+    """The project's context file (logical name) when it lies in the overlay and no other project
+    names it, else ""."""
+    named = {s: {_logical(p) for p in (proj.get("context") or {}).values()}
+             for s, proj in reg.projects.items()}
+    for rel in sorted(named[slug]):
+        partial = reg.partials.get(rel)
+        if (partial and partial.rel.startswith(f"{loader.LOCAL_OVERLAY}/")
+                and not any(rel in names for s, names in named.items() if s != slug)):
+            return rel
+    return ""
+
+
+def _proposals_of(reg: Registry, slug: str, files: set[str]) -> list[Path]:
+    """The inbox folders about project `slug`, whose collected `files` are logical names: a proposal
+    that names the project, one that would write a collected file, and a capture of a page deployed
+    into the project's folder (also when that page edits a shared Identity text)."""
+    inbox, out = loader.inbox_dir(reg), []
+    if not inbox.is_dir():
+        return out
+    for folder in sorted(p for p in inbox.iterdir() if (p / "meta.yaml").is_file()):
+        try:
+            meta = yaml.safe_load((folder / "meta.yaml").read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError):
+            continue
+        if not isinstance(meta, dict):
+            continue
+        source = meta.get("source")
+        machine = str(source.get("machine", "")) if isinstance(source, dict) else ""
+        named = {_logical(p) for p in [meta.get("registry_path") or "", *(meta.get("sources") or [])]}
+        if (meta.get("project") == slug or named & files
+                or commands.project_of_path(reg, machine, meta.get("deploy_path") or "") == slug):
+            out.append(folder)
+    return out
+
+
+def _append_decision(inbox: Path, entry: dict) -> None:
+    """Add one line to the decision log and never change an earlier byte: a log without a line break
+    at its end gets one first, and a line that was only half written is cut off again."""
+    log = inbox / DECISIONS
+    before = log.stat().st_size if log.is_file() else None
+    line = (json.dumps(entry, ensure_ascii=False) + os.linesep).encode("utf-8")
+    try:
+        with log.open("ab+") as f:
+            if before:
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    line = os.linesep.encode() + line
+            f.write(line)
+    except OSError:
+        with contextlib.suppress(OSError):
+            if before is None:
+                log.unlink(missing_ok=True)
+            else:
+                os.truncate(log, before)
+        raise
+
+
+def delete_project(reg: Registry, slug: str, typed_name: str) -> dict:
+    """Remove a project from the overlay: its waiting proposals, staged and dismissed lists, graph
+    (Work items, goals, document list), settings and context file. All of it goes or nothing does.
+
+    Never touched: the project's folder and what Mitos deployed there, repos, documents, bound
+    skills, the shared `unassigned` lists, other projects, shipped files.
+
+    The order keeps the registry loadable after every step: a graph without its settings, or
+    settings without their context file, stop every load. On any failure each removed file is
+    written back with the bytes it had. Returns `{ok, reg, changed}` with the registry as it is on
+    disk now, or `{ok: False, error, files}` where `files` names the file that blocked it (and
+    `tried` tells a delete that was undone from one that was refused)."""
+    def refuse(error: str) -> dict:
+        return {"ok": False, "error": error, "files": []}
+
+    proj = reg.projects.get(slug)
+    if proj is None:
+        return refuse(f"unknown project {slug!r}")
+    name = str(proj.get("name") or slug)
+    if proj.get("_ships"):
+        return refuse(f"{name} comes with Mitos. You can hide it instead.")
+    if typed_name != name:
+        return refuse(f"This does not match {name}.")
+    base = reg.root / "registry"
+    settings = base / "local" / "projects" / f"{slug}.yaml"
+    try:
+        at_home = (yaml.safe_load(settings.read_text(encoding="utf-8")) or {}).get("slug") == slug
+    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+        at_home = False
+    if not at_home:
+        return refuse(f"The settings file of {name} must be registry/local/projects/{slug}.yaml. "
+                      f"Rename it, then press Delete again.")
+
+    # what goes, in the order it goes
+    inbox, context = loader.inbox_dir(reg), _own_context(reg, slug)
+    owned = {f"graph/{slug}.jsonld", f"projects/{slug}.yaml"} | ({context} if context else set())
+    proposals = _proposals_of(reg, slug, owned)
+    paths = [f for folder in proposals for f in sorted(folder.rglob("*")) if f.is_file()]
+    lists = [] if slug == "unassigned" else [inbox / "staging" / f"{slug}{end}" for end in (".json", ".dismissed.json")]
+    paths += [f for f in (*lists, base / "local" / "graph" / f"{slug}.jsonld", settings,
+                          *([base / "local" / context] if context else [])) if f.is_file()]
+    folders = [d for folder in proposals
+               for d in [*sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True), folder]]
+    changed = [p.relative_to(base).as_posix() for p in paths]
+
+    kept: dict[Path, tuple[bytes, int]] = {}
+    gone: list[Path] = []
+    try:
+        for p in paths:
+            try:
+                kept[p] = (p.read_bytes(), p.stat().st_mode)
+            except OSError:
+                raise _Blocked(p) from None
+        n = sum(1 for p in paths if any(p.is_relative_to(f) for f in proposals))
+        for p, remove in ([(p, p.unlink) for p in paths[:n]] + [(d, d.rmdir) for d in folders]
+                          + [(p, p.unlink) for p in paths[n:]]):
+            try:
+                remove()
+            except OSError:
+                raise _Blocked(p) from None
+            gone.append(p)
+        after = loader.load(reg.root)
+        inbox.mkdir(parents=True, exist_ok=True)
+        try:
+            _append_decision(inbox, {
+                "id": f"{_dt.datetime.now(_dt.timezone.utc).strftime('%Y-%m-%dT%H%MZ')}--console--{slug}",
+                "decision": "delete", "registry_path": f"local/projects/{slug}.yaml", "kind": "project",
+                "source": {"machine": socket.gethostname() or "console", "tool": "console"},
+                "decided_at": _now(), "reason": "", "changed": changed,
+                "project": slug, "name": name, "local_path": dict(proj.get("local_path") or {}),
+                "context": context})
+        except OSError as e:
+            raise RuntimeError(f"Mitos could not write {DECISIONS}: {e.strerror or e}.") from None
+    except Exception as e:
+        lost = _put_back(gone, kept)
+        error = str(e) or type(e).__name__
+        if lost:
+            error += (f" Mitos could not put these files back: {', '.join(lost)}. Restore them from the "
+                      f"overlay's git history.")
+        return {"ok": False, "error": error, "files": [e.name] if isinstance(e, _Blocked) else [],
+                "tried": True}
+    return {"ok": True, "reg": after, "name": name, "changed": changed}
+
+
+def _put_back(gone: list[Path], kept: dict[Path, tuple[bytes, int]]) -> list[str]:
+    """Write every removed file back with the bytes it had; the names of those that would not go."""
+    lost = []
+    for p in reversed(gone):
+        try:
+            if p in kept:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(kept[p][0])
+                p.chmod(kept[p][1])
+            else:
+                p.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            lost.append(p.name)
+    return lost
+
+
+def _files_left_behind(reg: Registry, slug: str) -> dict:
+    """The project's folder on this PC and the files Mitos wrote there that still exist, relative to
+    it. Read from this PC's deploy record, which can hold more than one PC name; both are empty when
+    no such folder exists here."""
+    proj, lock = reg.projects.get(slug) or {}, lockfile.load(reg.root)
+    folder, files = "", set()
+    for machine in sorted(m for m in lock["machines"] if m in reg.machines):
+        here = planner._local(reg, machine, proj)
+        if not here or (folder and expand(here) != expand(folder)) or not expand(here).is_dir():
+            continue
+        folder = folder or here
+        for path in lockfile.machine_files(lock, machine):
+            if (commands.project_of_path(reg, machine, path) == slug and expand(path).is_file()
+                    and expand(path).is_relative_to(expand(here))):
+                files.add(expand(path).relative_to(expand(here)).as_posix())
+    return {"folder": folder.replace("\\", "/"), "files": sorted(files)}
 
 
 # ── propose (a console prompt-library edit → inbox candidate) ─────────────────
@@ -3631,7 +3825,7 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                                   "/api/graph/purge", "/api/graph/refresh",
                                   "/api/graph/peek-identity",
                                   "/api/graph/unwatch", "/api/graph/rename-watch",
-                                  "/api/project/edit", "/api/project/new",
+                                  "/api/project/edit", "/api/project/new", "/api/project/delete",
                                   "/api/machines/curation",
                                   "/api/reload",
                                   "/api/console/prefs", "/api/prompts/favorites/layout",
@@ -3811,6 +4005,14 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                     holder["reg"] = loader.load(holder["reg"].root)
                     result["state"] = state(holder["reg"])
                 return self._json(200 if result.get("ok") else 400, result)
+            if self.path == "/api/project/delete":
+                return self._delete_project(str(body.get("slug", "")), str(body.get("name", "")))
+            if self.path in ("/api/graph/dismiss", "/api/graph/restore", "/api/graph/purge",
+                             "/api/graph/refresh", "/api/graph/unwatch", "/api/graph/rename-watch"):
+                # a tab opened before a project was deleted must not write its lists again
+                slug = str(body.get("slug", ""))
+                if slug not in holder["reg"].projects:
+                    return self._json(400, {"ok": False, "error": f"unknown project {slug!r}"})
             if self.path == "/api/graph/dismiss":
                 # Discovery's manual Dismiss action — moves doc(s) to Recovery
                 docs = body.get("documents")
@@ -3884,6 +4086,42 @@ def make_server(reg: Registry, port: int = 0) -> ThreadingHTTPServer:
                 # an accept wrote into registry/ — reload so the next state is fresh
                 holder["reg"] = loader.load(holder["reg"].root)
             self._json(200 if result.get("ok") else 400, result)
+
+        def _foreign_page(self) -> str:
+            """Why this request is not the console's own page speaking, or "". The console accepts
+            requests from any page the owner has open; the one action that cannot be undone does not.
+            A request without an Origin does not come from a web page."""
+            host = str(self.headers.get("Host") or "")
+            name = host.rsplit(":", 1)[0].lower()
+            if name not in ("127.0.0.1", "localhost"):
+                return f"Open the console at 127.0.0.1 or localhost to delete a project, not at {name}."
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.lower() != f"http://{host}".lower():
+                return f"Delete works only from the console's own page, not from {origin}."
+            return ""
+
+        def _delete_project(self, slug: str, name: str):
+            foreign = self._foreign_page()
+            if foreign:
+                return self._json(403, {"ok": False, "error": foreign, "files": []})
+            if not _OPS_LOCK.acquire(blocking=False):
+                return self._json(409, {"ok": False, "error": _BUSY, "files": []})
+            try:
+                # from disk, not the cached registry: the file set must be what is there now
+                try:
+                    current = loader.load(holder["reg"].root)
+                except Exception as e:
+                    return self._json(409, {"ok": False, "error": str(e), "files": []})
+                left = _files_left_behind(current, slug)
+                result = delete_project(current, slug, name)
+                if not result["ok"]:
+                    blocked = result.pop("tried", False)
+                    return self._json(409 if blocked else 400, result)
+                holder["reg"] = result["reg"]
+                return self._json(200, {"ok": True, "slug": slug, "name": result["name"], **left,
+                                        "state": state(holder["reg"])})
+            finally:
+                _OPS_LOCK.release()
 
         def _json(self, code: int, obj: dict):
             data = json.dumps(obj, ensure_ascii=False).encode("utf-8")

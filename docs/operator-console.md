@@ -134,7 +134,7 @@ The Inbox is a **list column** at the left and the selected candidate at the rig
 
 ### 📜 Staleness & Decisions
 - **Stale Detection**: If you edit your registry directly while the console is open, it automatically flags inbox candidates as `stale` if they were captured against an older base hash. For a candidate's supporting files that means the files **on disk** at that moment — a script you edited by hand after proposing flags the candidate rather than being overwritten on Accept.
-- **Procedural Memory**: When you Accept or Reject a candidate, the decision (including an optional text explanation) is appended to `registry/local/inbox/decisions.jsonl`. This log serves as historical procedural metadata for future agent iterations.
+- **Procedural Memory**: When you Accept or Reject a candidate, the decision (including an optional text explanation) is appended to `registry/local/inbox/decisions.jsonl`. This log serves as historical procedural metadata for future agent iterations. A deleted project gets a line there too, with its name, its id, the time and the files that went.
 
 ---
 

@@ -1,11 +1,16 @@
 """Tests for the operator console backend (build/agentic/review.py)."""
 from __future__ import annotations
 
+import contextlib
 import copy
+import json
+import os
+import shutil
+from unittest import mock
 
 import yaml
 
-from conftest import loader, reg, _identity_rig, _inbox, _plant_candidate, _temp_registry
+from conftest import loader, reg, _console, _delete_rig, _identity_rig, _inbox, _plant_candidate, _temp_registry
 
 
 def _one_machine_rig(**machine):
@@ -6092,3 +6097,257 @@ def test_a_bound_example_stays_in_its_projects_bound_skills():
     assert manifest.read_bytes() == before, "a rejected change unbinds nothing"
     assert _accept_edit(tmp, "acme-web", {"skills": ["release-notes"]})["skills"] == ["release-notes"]
     assert review.prompt_index(loader.load(tmp))["stepped_aside"]["skills"][0]["bound_projects"] == []
+
+
+# ── deleting a project: all of it or nothing, and written down ─────────────────────
+def _log(tmp) -> list:
+    from agentic import commands
+    return commands.read_decisions(_inbox(tmp)) if hasattr(commands, "read_decisions") else [
+        json.loads(line) for line in (_inbox(tmp) / "decisions.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def _without(files: dict, *parts) -> dict:
+    return {k: v for k, v in files.items() if not any(p in k for p in parts)}
+
+
+def test_delete_removes_the_project_and_leaves_everything_else():
+    """FR-14: nothing of Acme Web is left in the overlay except its log line, and nothing else
+    changed: its folder, the other project, the bound skill, shipped files."""
+    from agentic import review
+
+    r, tmp = _delete_rig()
+    overlay, before = tmp / "registry" / "local", _files_under(tmp)
+    captures = [c["id"] for c in review.load_candidates(r)]
+    assert len(captures) == 9
+    out = review.delete_project(r, "acme-web", "Acme Web")
+    assert out["ok"], out
+    after = _files_under(tmp)
+    for path, data in _files_under(overlay).items():
+        assert "acme-web" not in path, path
+        assert path == "inbox/decisions.jsonl" or b"acme-web" not in data.lower(), path
+    removed = {k for k in before if k not in after}
+    assert removed == {f"registry/{p}" for p in out["changed"]}
+    assert {k: v for k, v in before.items() if k not in removed} == _without(after, "decisions.jsonl")
+    assert not any(k.startswith("home/") for k in removed), "the project's folder is the owner's"
+    left = [c["id"] for c in review.load_candidates(loader.load(tmp))]
+    assert len(left) == 5 and not any("acme-web" in c for c in left)
+    assert not any(d.is_dir() and not any(d.iterdir()) for d in _inbox(tmp).iterdir()), "no empty folder is left"
+
+    # a context file that two projects name stays, and so do the proposals about it
+    r, tmp = _delete_rig()
+    shop = tmp / "registry" / "local" / "projects" / "blue-shop.yaml"
+    shop.write_text(shop.read_text(encoding="utf-8").replace("projects/blue-shop.md", "projects/acme-web.md"),
+                    encoding="utf-8")
+    context = tmp / "registry" / "local" / "context" / "projects" / "acme-web.md"
+    text = context.read_bytes()
+    assert review.delete_project(loader.load(tmp), "acme-web", "Acme Web")["ok"]
+    assert context.read_bytes() == text and _log(tmp)[-1]["context"] == ""
+    assert any(c["registry_path"].endswith("context/projects/acme-web.md")
+               for c in review.load_candidates(loader.load(tmp)))
+
+    # the owner's last project: the registry still loads, and the shipped ones are back
+    assert review.delete_project(loader.load(tmp), "blue-shop", "Blue Shop")["ok"]
+    assert not any(p["_is_local"] for p in loader.load(tmp).projects.values())
+
+
+@contextlib.contextmanager
+def _blocked(path):
+    """`path` cannot be removed: held open on Windows, in a read-only folder on Linux. Where the
+    system lets it go all the same (root), its removal is made to fail."""
+    mode = path.parent.stat().st_mode
+    with path.open("rb"):
+        if os.name != "nt":
+            path.parent.chmod(0o555)
+        probe = path.parent / "probe"
+        try:
+            free = os.name != "nt" and not probe.write_bytes(b"") and not probe.unlink()
+        except OSError:
+            free = False
+        try:
+            if not free:
+                yield
+                return
+            print("this user can write to a read-only folder: the removal is made to fail instead")
+            real = type(path).unlink
+
+            def unlink(self, *a, **kw):
+                if self == path:
+                    raise PermissionError(13, "blocked", str(self))
+                return real(self, *a, **kw)
+            with mock.patch.object(type(path), "unlink", unlink):
+                yield
+        finally:
+            path.parent.chmod(mode)
+
+
+def test_delete_is_all_or_nothing_when_a_file_is_blocked():
+    """T-8: a file that cannot be removed stops the whole delete. Everything is back byte for byte,
+    the answer names the file, the log says nothing, and a second Delete works."""
+    from agentic import review
+
+    r, tmp = _delete_rig()
+    overlay, before = tmp / "registry" / "local", _files_under(tmp)
+    proposal = next(p for p in _inbox(tmp).glob("*acme-web-agents") if p.is_dir())
+    for path in (proposal / "AGENTS.md", _inbox(tmp) / "staging" / "acme-web.json",
+                 overlay / "graph" / "acme-web.jsonld", overlay / "projects" / "acme-web.yaml",
+                 overlay / "context" / "projects" / "acme-web.md"):
+        with _blocked(path):
+            out = review.delete_project(r, "acme-web", "Acme Web")
+        assert not out["ok"] and out["files"] == [path.name], (path.name, out)
+        assert out["error"] == (f"Mitos could not remove {path.name}. Close any program that has it open, "
+                                "then press Delete again.")
+        assert _files_under(tmp) == before, path.name
+        again = loader.load(tmp)
+        assert len(again.graphs["acme-web"].efforts) == 1 and len(again.graphs["acme-web"].documents) == 1
+    assert not (_inbox(tmp) / "decisions.jsonl").exists()
+
+    # a registry that would not load any more undoes the delete too, in the loader's own words
+    def broken(_root):
+        raise loader.RegistryError("graph x.jsonld: no project manifest")
+    with mock.patch.object(review.loader, "load", broken):
+        out = review.delete_project(r, "acme-web", "Acme Web")
+    assert out["error"] == "graph x.jsonld: no project manifest" and out["files"] == []
+    assert _files_under(tmp) == before
+    assert review.delete_project(r, "acme-web", "Acme Web")["ok"]
+    assert "acme-web" not in loader.load(tmp).projects
+
+
+def test_delete_refuses_a_wrong_name_and_shipped_projects():
+    """FR-13, FR-27: only the exact saved name deletes, and a project that ships with Mitos cannot
+    be deleted, also when the owner has a copy of it."""
+    from agentic import review
+
+    r, tmp = _delete_rig()
+    before = _files_under(tmp)
+    for typed in ("Acme", "acme web", "Acme Web ", "acme-web", ""):
+        out = review.delete_project(r, "acme-web", typed)
+        assert out == {"ok": False, "error": "This does not match Acme Web.", "files": []}, typed
+    for slug in ("nobody", "", "../projects/acme-web", "acme-web/../blue-shop"):
+        assert review.delete_project(r, slug, "Acme Web")["error"].startswith("unknown project"), slug
+    assert _files_under(tmp) == before
+
+    copied = tmp / "registry" / "local" / "projects" / "mitos.yaml"
+    copied.write_bytes((tmp / "registry" / "projects" / "mitos.yaml").read_bytes())
+    fresh, fresh_tmp = _temp_registry()
+    for reg_, root, slug in ((fresh, fresh_tmp, "example-project"), (fresh, fresh_tmp, "mitos"),
+                             (loader.load(tmp), tmp, "mitos")):
+        before = _files_under(root)
+        out = review.delete_project(reg_, slug, reg_.projects[slug]["name"])
+        assert not out["ok"] and "comes with Mitos" in out["error"], out
+        assert _files_under(root) == before
+
+    # settings under another file name: refused, and the answer says what the name must be
+    settings = tmp / "registry" / "local" / "projects" / "acme-web.yaml"
+    settings.rename(settings.with_name("shop.yaml"))
+    out = review.delete_project(loader.load(tmp), "acme-web", "Acme Web")
+    assert not out["ok"] and "registry/local/projects/acme-web.yaml" in out["error"], out
+    assert "acme-web" in loader.load(tmp).graphs
+
+
+def test_delete_refuses_another_pages_request():
+    """Any web page the owner has open can send the console a request. Delete refuses those."""
+    r, tmp = _delete_rig()
+    body = {"slug": "acme-web", "name": "Acme Web"}
+    with _console(r) as call:
+        before = _files_under(tmp)
+        own = f"127.0.0.1:{call.port}"
+        for headers, words in (
+                ({"Origin": "https://example.com"},
+                 "Delete works only from the console's own page, not from https://example.com."),
+                ({"Origin": "null"}, "Delete works only from the console's own page, not from null."),
+                ({"Origin": f"http://127.0.0.1:{call.port + 1}"}, "Delete works only from the console's own page"),
+                ({"Origin": f"http://example.com:{call.port}", "Host": f"example.com:{call.port}"},
+                 "Open the console at 127.0.0.1 or localhost to delete a project, not at example.com.")):
+            status, out = call("/api/project/delete", body, headers)
+            assert status == 403 and out["error"].startswith(words), (headers, out)
+        assert _files_under(tmp) == before
+        status, out = call("/api/project/delete", body, {"Origin": f"http://{own}", "Host": own})
+        assert status == 200 and "acme-web" not in {g["slug"] for g in out["state"]["graphs"]}, out
+        assert out["name"] == "Acme Web" and out["folder"].endswith("/home/claude/Projects/acme-web")
+        assert {"AGENTS.md", "CLAUDE.md"} <= set(out["files"]) and "src/main.py" not in out["files"]
+        here = f"localhost:{call.port}"
+        status, out = call("/api/project/delete", {"slug": "blue-shop", "name": "Blue Shop"},
+                           {"Origin": f"http://{here}", "Host": here})
+        assert status == 200, out
+
+
+def test_delete_adds_one_line_to_the_decision_log():
+    """FR-18: one line with the name, the slug and the time, after every byte that was there. A log
+    that cannot be written stops the delete."""
+    from agentic import review
+
+    r, tmp = _delete_rig()
+    log = _inbox(tmp) / "decisions.jsonl"
+    old = b'{"id": "a", "decision": "accept"}\r\n{"id": "b"}{"id": "c"}\r\n{"id": "d"}'
+    log.write_bytes(old)
+    assert review.delete_project(r, "acme-web", "Acme Web")["ok"]
+    assert log.read_bytes().startswith(old) and log.read_bytes().endswith(b"\n")
+    lines = log.read_bytes()[len(old):].decode("utf-8").split()
+    entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    assert lines and len(log.read_text(encoding="utf-8").splitlines()) == 4
+    assert (entry["decision"], entry["kind"], entry["project"], entry["name"]) == \
+        ("delete", "project", "acme-web", "Acme Web")
+    assert entry["registry_path"] == "local/projects/acme-web.yaml" and entry["registry_path"] in entry["changed"]
+    assert all(p.startswith("local/") for p in entry["changed"])
+    assert entry["local_path"]["claude"] == "acme-web" and entry["context"] == "context/projects/acme-web.md"
+    assert entry["decided_at"].endswith("Z") and entry["id"] and entry["source"] and entry["reason"] == ""
+
+    # a missing log is created
+    log.unlink()
+    assert review.delete_project(loader.load(tmp), "blue-shop", "Blue Shop")["ok"]
+    assert [e["project"] for e in _log(tmp)] == ["blue-shop"]
+
+    # a log that cannot be written: a folder stands in its place
+    r, tmp = _delete_rig()
+    (_inbox(tmp) / "decisions.jsonl").mkdir()
+    before = _files_under(tmp)
+    out = review.delete_project(r, "acme-web", "Acme Web")
+    assert not out["ok"] and "decisions.jsonl" in out["error"] and out["files"] == [], out
+    assert _files_under(tmp) == before
+
+
+def test_delete_is_refused_while_an_operation_runs():
+    from agentic import review
+
+    r, tmp = _delete_rig()
+    before = _files_under(tmp)
+    with _console(r) as call:
+        assert review._OPS_LOCK.acquire(blocking=False)
+        try:
+            status, out = call("/api/project/delete", {"slug": "acme-web", "name": "Acme Web"})
+        finally:
+            review._OPS_LOCK.release()
+        assert status == 409 and out["error"] == "an operation is already running"
+        assert _files_under(tmp) == before
+        # the refusals of the delete itself over HTTP
+        assert call("/api/project/delete", {"slug": "acme-web", "name": "Acme"})[0] == 400
+        # the registry is read from disk again: a project added since the console started is known
+        shutil.rmtree(tmp / "registry" / "local" / "inbox" / "staging")
+        assert call("/api/project/delete", {"slug": "acme-web", "name": "Acme Web"})[0] == 200
+        assert review._OPS_LOCK.acquire(blocking=False), "the lock is free again"
+        review._OPS_LOCK.release()
+
+
+def test_a_deleted_project_cannot_be_brought_back():
+    """FR-14 stays true: a tab that still shows the project cannot write any of it again, and a new
+    project of the same name starts empty."""
+    r, tmp = _delete_rig()
+    with _console(r) as call:
+        assert call("/api/project/delete", {"slug": "acme-web", "name": "Acme Web"})[0] == 200
+        before = _files_under(tmp)
+        doc = {"id": "D1", "name": "Doc", "dateModified": "2026-06-20"}
+        for path, body in (("/api/graph", {"documents": [doc]}), ("/api/project/edit", {"fields": {"description": "x"}}),
+                           ("/api/graph/dismiss", {"documents": [doc]}), ("/api/graph/restore", {"ids": ["OLD"]}),
+                           ("/api/graph/purge", {"ids": ["OLD"]}), ("/api/graph/refresh", {}),
+                           ("/api/graph/unwatch", {"scope_key": "k"}),
+                           ("/api/graph/rename-watch", {"scope_key": "k", "label": "x"})):
+            for pool in ("", "unassigned"):
+                status, out = call(path, {"slug": "acme-web", "pool": pool, **body})
+                assert status == 400 and "acme-web" in out["error"], (path, status, out)
+        assert _files_under(tmp) == before
+        status, out = call("/api/project/new", {"slug": "acme-web", "name": "Acme Web", "create_context": True})
+        assert status == 200, out
+        row = _row(out["state"], "acme-web")
+        assert row["efforts"] == [] and row["documents"] == []
+        assert not any(c["project"] == "acme-web" for c in out["state"]["candidates"])
+        assert call("/api/graph/dismissed?slug=acme-web")[1]["documents"] == []
