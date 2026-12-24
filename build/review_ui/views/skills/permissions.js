@@ -365,6 +365,7 @@ function permAgentPanel(d, name, ctx) {
   if (!a.skills.length) box.append(el("div", "muted", "None."));
   for (const sk of a.skills) {
     const row = el("div", "perm-row");
+    if (!d.skills.some((s) => s.name === sk)) { row.append(el("span", "", sk)); box.append(row); continue; }   // no panel to open
     const link = button({ label: sk, variant: "secondary", className: "link-btn" });
     link.type = "button";
     link.onclick = () => ctx.go("skills", sk);

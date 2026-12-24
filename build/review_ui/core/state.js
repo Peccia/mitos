@@ -89,7 +89,8 @@ export const S = {
   skillFilterOrg: false,     // filter to only org-domain skills
   // Default view = only what this registry's machines would actually deploy (the server's
   // per-item `deploys_here`). A workstation therefore opens on its own skills instead
-  // of unselected core ones it can never receive; the "All" chip reveals everything.
+  // of unselected core ones it can never receive; the "All" chip reveals the rest, minus the
+  // shipped example once the owner has a skill of their own (`prompts.stepped_aside`).
   // Not persisted — a fresh session starts scoped.
   skillShowAll: false,
   orgSkillViewMode: {},      // skill name -> "role" | "agentsmd" per-skill
@@ -165,5 +166,12 @@ export const S = {
   paletteResults: [],
   paletteIdx: 0,
 };
+
+// The listed skills plus the shipped example that stepped aside: for looking a chosen name up (a project's
+// bound skills, an agent's skills, a name already taken), never for listing.
+export function skillsToLookUp() {
+  const p = (S.STATE && S.STATE.prompts) || {};
+  return [...(p.skills || []), ...((p.stepped_aside || {}).skills || [])];
+}
 
 export { LS, store };

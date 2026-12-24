@@ -7,7 +7,7 @@ import { button } from "../../components/button.js";
 import { chip } from "../../components/chip.js";
 import { field } from "../../components/field.js";
 import { el } from "../../core/dom.js";
-import { S } from "../../core/state.js";
+import { S, skillsToLookUp } from "../../core/state.js";
 import { openProjectEdit } from "../projects/header.js";
 import { permBlock, permDeploys, setPermDeploy } from "./permissions.js";
 import { isTargetVisible } from "./cards.js";
@@ -207,6 +207,14 @@ export function agentDraft(agent) {
   return S.agentEditDraft[agent.name];
 }
 
+// `list` with `name` added or removed. The saved order is kept, so a tick taken back is no change.
+function withName(list, name, on, saved) {
+  const next = (list || []).filter((k) => k !== name);
+  if (on) next.push(name);
+  const rank = (k) => { const i = (saved || []).indexOf(k); return i < 0 ? Infinity : i; };
+  return next.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+}
+
 export function agentProperties(agent, hooks) {
   const root = el("div", "wb-props-body");
   const draft = agentDraft(agent);
@@ -224,23 +232,23 @@ export function agentProperties(agent, hooks) {
   targetsWrap.append(el("label", "", "Targets"));
   const skillsRow = el("div", "target-checks");
   const warning = el("div", "missing-skill-warning muted small");
-  const skillBoxes = {};
   const paint = () => {
     skillsRow.replaceChildren(); warning.replaceChildren();
     const chosen = draft.targets || [];
     const all = (S.STATE && S.STATE.prompts && S.STATE.prompts.skills) || [];
+    const lookUp = skillsToLookUp();
     const compatible = chosen.length === 0 ? all : all.filter((s) => chosen.every((t) => (s.targets || []).includes(t)));
     for (const s of compatible) {
       const label = el("label", "target-check");
       const cb = el("input"); cb.type = "checkbox"; cb.value = s.name; cb.checked = (draft.skills || []).includes(s.name);
-      cb.onchange = () => { draft.skills = Object.keys(skillBoxes).filter((k) => skillBoxes[k] && skillBoxes[k].checked); changed(); };
+      // one tick changes that one name: a chosen skill with no row here stays chosen
+      cb.onchange = () => { draft.skills = withName(draft.skills, s.name, cb.checked, agent.skills); changed(); };
       label.append(cb, document.createTextNode(" " + s.name));
       skillsRow.append(label);
-      skillBoxes[s.name] = cb;
     }
     const incompatible = [];
     for (const sk of draft.skills || []) {
-      const obj = all.find((s) => s.name === sk);
+      const obj = lookUp.find((s) => s.name === sk);
       const missing = chosen.filter((t) => !((obj && obj.targets) || []).includes(t));
       if (missing.length) incompatible.push(`${sk} (missing for: ${missing.join(", ")})`);
     }
@@ -260,7 +268,11 @@ export function agentProperties(agent, hooks) {
   root.append(section("Machines running it", machines));
 
   const used = el("div", "wb-agents");
-  for (const sk of draft.skills || []) used.append(chip({ label: sk, variant: "action", title: `View skill ${sk}`, onClick: () => hooks.open("skill", sk) }));
+  const listed = new Set(((S.STATE && S.STATE.prompts && S.STATE.prompts.skills) || []).map((s) => s.name));
+  for (const sk of draft.skills || []) {
+    used.append(listed.has(sk) ? chip({ label: sk, variant: "action", title: `View skill ${sk}`, onClick: () => hooks.open("skill", sk) })
+      : chip({ label: sk, variant: "status" }));      // nothing to open: it is not in the list
+  }
   if (!(draft.skills || []).length) used.append(el("div", "muted", "None."));
   root.append(section("Skills it uses", used));
   return root;

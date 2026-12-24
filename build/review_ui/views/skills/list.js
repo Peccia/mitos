@@ -54,7 +54,7 @@ function filterChips(rerender) {
   if (anyWithheld) {
     for (const [label, all, title] of [
       ["My machines", false, "Only skills a machine in your registry would actually deploy"],
-      ["All", true, "Every skill in the registry, including ones no machine of yours receives"],
+      ["All", true, "Every skill in the registry, including ones no machine of yours receives. The shipped example is left out once you have a skill of your own."],
     ]) {
       const active = S.skillShowAll === all;
       const c = chip({ label, variant: "action", active, title, onClick: () => { S.skillShowAll = all; rerender(); } });

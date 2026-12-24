@@ -277,7 +277,7 @@ targets that support the server's transport. See
 
 **Write a skill once and choose where to use it.** Mitos includes one example skill,
 `example-mcp-connection`. It stays out of your project folders until you assign it to
-a project. To create your own, open `./mitos review` → **Skills** → **+ New skill**,
+a project, and it leaves the console's lists once you have a skill of your own. To create your own, open `./mitos review` → **Skills** → **+ New skill**,
 save it to the Inbox and accept it. You can also write the file directly at
 `registry/local/skills/<name>/SKILL.md`. See [How skills reach a tool](#how-skills-reach-a-tool)
 and [Authoring capabilities](docs/authoring-capabilities.md).
@@ -485,8 +485,10 @@ showing only what a machine in your registry would actually deploy — asked of 
 logic `deploy` uses, so a skill's `targets:` *and* its `requires_server:` connection gate
 both count. On a coding-harness box with no `document_store:` that means you see your own
 skills and nothing else: a skill that needs a server stays out until you wire it. Nothing is deleted —
-the **All** chip shows the full registry. A fresh clone with no machine profile yet shows
-everything, so the quick-start browse still works.
+the **All** chip shows the rest. A fresh clone with no machine profile yet shows
+everything, so the quick-start browse still works. Your first skill hides the shipped example
+skill, and your first prompt hides the shipped example prompt
+([how that works](docs/operator-console.md#-the-skills-workbench)).
 
 ## Running Mitos
 

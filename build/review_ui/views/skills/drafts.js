@@ -5,7 +5,7 @@
 // as follow-ups (`oc.followups`) that attach to the accepted entry, each filed with one click.
 import { toast } from "../../components/toast.js";
 import { post, refresh } from "../../core/api.js";
-import { S, LS, store } from "../../core/state.js";
+import { S, LS, skillsToLookUp, store } from "../../core/state.js";
 import { draftMissing } from "../../lib/draft-missing.js";
 
 let counter = 0;
@@ -31,7 +31,7 @@ export function startDraft(kind) {
 
 // What the draft still lacks, against the registry as it is now.
 export function missingFor(draft) {
-  const skills = (S.STATE.prompts.skills || []).map((s) => ({ name: s.name, targets: s.targets || [] }));
+  const skills = skillsToLookUp().map((s) => ({ name: s.name, targets: s.targets || [] }));
   return draftMissing(draft, {
     skillNames: skills.map((s) => s.name),
     agentNames: ((S.agentsData && S.agentsData.agents) || []).map((a) => a.name),

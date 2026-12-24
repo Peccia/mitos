@@ -3460,7 +3460,7 @@ def test_overlay_machine_file_is_found_by_name_not_file_name():
 
 def _curation_skill(treg):
     return next(n for n in sorted(treg.skills) if "claude-code" in treg.skills[n].targets
-                and treg.skills[n].requires_server is None)
+                and treg.skills[n].requires_server is None and treg.skills[n].category != "example")
 
 
 def test_propose_machine_curation_builds_the_profile_and_leaves_disk_alone():
@@ -6001,3 +6001,94 @@ def test_identity_proposal_repeats_the_personal_warning():
         "Identity texts added: Security & Privacy Philosophy. After you accept it, deploy on each PC.")
     assert note({}, {"description": "A shop"}) == ""
     assert note({"identity": ["who-i-am"]}, {"description": "A shop"}) == ""
+
+
+# ── the shipped examples step aside once the owner has an entry of that kind ───────
+_EXAMPLE_SKILL, _EXAMPLE_PROMPT = "example-mcp-connection", "example-prompt"
+
+
+def _own_skill(tmp, name: str, category: str = "release") -> None:
+    p = tmp / "registry" / "local" / "skills" / name / "SKILL.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(f"---\nname: {name}\ndescription: d\nversion: 1.0.0\ncategory: {category}\n"
+                 "scope: global\ntargets: [claude-code]\n---\n\nBody.\n", encoding="utf-8")
+
+
+def _own_prompt(tmp, name: str, category: str = "review") -> None:
+    p = tmp / "registry" / "local" / "prompts" / f"{name}.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(f"---\nname: {name}\ndescription: d\nversion: 1.0.0\ncategory: {category}\n---\n\nBody.\n",
+                 encoding="utf-8")
+
+
+def _names(entries) -> set:
+    return {e["name"] for e in entries}
+
+
+def test_examples_step_aside_by_kind():
+    """FR-7: the shipped example skill leaves every list once the owner has a skill, the shipped
+    example prompt once they have a prompt, and neither changes what a deploy would write."""
+    from agentic import planner
+    from agentic.review import permissions_index, prompt_index
+
+    planned = {}
+    for state, skill, prompt in (("nothing", False, False), ("a skill", True, False),
+                                 ("a prompt", False, True), ("both", True, True)):
+        _r, tmp = _identity_rig({"acme-web": {"skills": [_EXAMPLE_SKILL]}})
+        if skill:
+            _own_skill(tmp, "release-notes")
+        if prompt:
+            _own_prompt(tmp, "weekly-review")
+        r = loader.load(tmp)
+        idx, perms = prompt_index(r), permissions_index(r)
+        for listed, example, gone in ((idx["skills"], _EXAMPLE_SKILL, skill), (perms["skills"], _EXAMPLE_SKILL, skill),
+                                      (idx["prompts"], _EXAMPLE_PROMPT, prompt)):
+            assert (example not in _names(listed)) == gone, (state, example)
+        assert any(row["skill"] == _EXAMPLE_SKILL for row in perms["skill_reach"]) != skill, state
+        assert _names(idx["stepped_aside"]["skills"]) == ({_EXAMPLE_SKILL} if skill else set()), state
+        assert _names(idx["stepped_aside"]["prompts"]) == ({_EXAMPLE_PROMPT} if prompt else set()), state
+        # only the examples: everything else that ships stays listed
+        assert set(r.skills) - _names(idx["skills"]) == ({_EXAMPLE_SKILL} if skill else set()), state
+        # the temp folder's own name is the only thing the four registries may differ in
+        planned[state] = {(pc, o.deploy_path.replace(tmp.name, "T")): o.content.replace(tmp.name, "T") for pc in ("claude", "codex", "tree")
+                          for o in planner.plan_machine(r, pc) if "release-notes" not in o.deploy_path}
+    assert any(_EXAMPLE_SKILL in path for _pc, path in planned["nothing"]), "the example deploys where it is bound"
+    for state, files in planned.items():
+        assert set(files) == set(planned["nothing"]), state
+        assert [k for k in files if files[k] != planned["nothing"][k]] == [], state
+
+    # an entry of the owner's own that reuses the example's name replaced it, whatever its category
+    _r, tmp = _identity_rig({"acme-web": {}})
+    _own_skill(tmp, _EXAMPLE_SKILL, "example")
+    _own_prompt(tmp, _EXAMPLE_PROMPT, "example")
+    r = loader.load(tmp)
+    idx = prompt_index(r)
+    assert _EXAMPLE_SKILL in _names(idx["skills"]) and _EXAMPLE_SKILL in _names(permissions_index(r)["skills"])
+    assert _EXAMPLE_PROMPT in _names(idx["prompts"])
+    assert idx["stepped_aside"] == {"prompts": [], "skills": []}
+
+
+def test_a_bound_example_stays_in_its_projects_bound_skills():
+    """FR-8: a project that binds the shipped example can still see and unbind it after the example
+    left the lists. Only an accepted change unbinds it."""
+    from agentic import review
+
+    _r, tmp = _identity_rig({"acme-web": {"skills": [_EXAMPLE_SKILL]}, "blue-shop": {}})
+    _own_skill(tmp, "release-notes")
+    r = loader.load(tmp)
+    idx = review.prompt_index(r)
+    assert _EXAMPLE_SKILL not in _names(idx["skills"])
+    (aside,) = idx["stepped_aside"]["skills"]
+    assert aside["name"] == _EXAMPLE_SKILL and aside["frontmatter"]["scope"] == "project"
+    assert aside["bound_projects"] == ["acme-web"] and "claude-code" in aside["targets"]
+    # the same form as a listed skill
+    assert set(aside) == set(next(s for s in idx["skills"] if s["name"] == "release-notes"))
+
+    manifest = tmp / "registry" / "local" / "projects" / "acme-web.yaml"
+    before = manifest.read_bytes()
+    out = review.propose_project_edit(r, "acme-web", {"skills": ["release-notes"]})
+    assert out["ok"], out
+    assert review.decide(r, out["id"], "reject")["ok"]
+    assert manifest.read_bytes() == before, "a rejected change unbinds nothing"
+    assert _accept_edit(tmp, "acme-web", {"skills": ["release-notes"]})["skills"] == ["release-notes"]
+    assert review.prompt_index(loader.load(tmp))["stepped_aside"]["skills"][0]["bound_projects"] == []

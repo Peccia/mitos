@@ -6,7 +6,7 @@ import { openModal } from "../../components/modal.js";
 import { toast } from "../../components/toast.js";
 import { post, refresh } from "../../core/api.js";
 import { el } from "../../core/dom.js";
-import { S } from "../../core/state.js";
+import { S, skillsToLookUp } from "../../core/state.js";
 import { showTab } from "../../shell/rail.js";
 import { renderGraph, selectProject } from "./list.js";
 
@@ -37,8 +37,7 @@ function buildProjectPanel(container, g) {
   const repoCount = (g.repo || []).length;
   const docCount = (g.documents || []).length;
 
-  const allRegSkills = (S.STATE.prompts && S.STATE.prompts.skills) || [];
-  const regSkillMap = new Map(allRegSkills.map((s) => [s.name, s]));
+  const regSkillMap = new Map(skillsToLookUp().map((s) => [s.name, s]));
   const boundSkills = g.skills || [];
   const projectScopedBound = [];
   const globalBound = [];
@@ -243,7 +242,7 @@ function openProjectEditModal(g) {
   const boundChecked = new Set(vals.skills || []);
   const skillBoxes = {};
   const allRegSkills = (S.STATE.prompts && S.STATE.prompts.skills) || [];
-  const regSkillMap = new Map(allRegSkills.map((s) => [s.name, s]));
+  const regSkillMap = new Map(skillsToLookUp().map((s) => [s.name, s]));
   const candidateSkills = new Set(allRegSkills.filter((s) => s.can_bind).map((s) => s.name));
   for (const name of boundChecked) candidateSkills.add(name);
   for (const name of Array.from(candidateSkills).sort()) {

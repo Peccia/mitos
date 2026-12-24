@@ -174,19 +174,37 @@ function syncListCollapse() {
 function renderPrompts() {
   S.PROMPTS = buildPrompts();
   S.PMAP = new Map(S.PROMPTS.map((p) => [p.key, p]));
-  seedLayout(S.PMAP);          // the favourites' groups and order from the overlay (the same in every browser)
-  pruneKeys();                 // drop keys for prompts that no longer exist
+  const aside = asideKeys();
+  seedLayout(S.PMAP, aside);   // the favourites' groups and order from the overlay (the same in every browser)
+  const left = aside.has(S.selectedKey) ? S.selectedKey : null;
+  const before = left ? rowKeys() : [];
+  pruneKeys(aside);            // drop keys for prompts that no longer exist
   renderChips();
   renderList();
+  if (left) {                  // the open entry stepped aside: open the next one still listed
+    const now = rowKeys(), at = before.indexOf(left);
+    S.selectedKey = [...before.slice(at + 1), ...before.slice(0, Math.max(at, 0)).reverse(), ...now].find((k) => now.includes(k)) || null;
+    setActiveRow();
+  }
   renderDetail();
   renderCompose();
 }
 
-function pruneKeys() {
-  pruneLayout(S.PMAP);
+// The shipped examples that stepped aside (`prompts.stepped_aside`): in no list, so nothing here shows or
+// copies them, but their pins and unsent changes stay stored and return with them.
+function asideKeys() {
+  const a = S.STATE.prompts.stepped_aside || {};
+  return new Set([...(a.skills || []).map((s) => `skill:${s.name}`), ...(a.prompts || []).map((p) => `prompt:${p.name}`)]);
+}
+
+const rowKeys = () => [...$("prompt-list").querySelectorAll(".list-row")].map((r) => r.dataset.key);
+
+function pruneKeys(aside) {
+  pruneLayout(S.PMAP, aside);
   S.compose.items = S.compose.items.filter((k) => S.PMAP.has(k));
-  for (const k of Object.keys(S.drafts)) if (!S.PMAP.has(k)) delete S.drafts[k];
-  for (const k of Object.keys(S.draftBase)) if (!S.PMAP.has(k)) delete S.draftBase[k];
+  for (const k of Object.keys(S.drafts)) if (!S.PMAP.has(k) && !aside.has(k)) delete S.drafts[k];
+  for (const k of Object.keys(S.draftBase)) if (!S.PMAP.has(k) && !aside.has(k)) delete S.draftBase[k];
+  for (const k of [...S.favSelection]) if (!S.PMAP.has(k)) S.favSelection.delete(k);
   if (S.selectedKey && !S.PMAP.has(S.selectedKey)) S.selectedKey = null;
 }
 
@@ -208,7 +226,7 @@ function renderChips() {
   if (S.PROMPTS.some((p) => !p.deploysHere)) {
     for (const [label, all, title] of [
       ["My machines", false, "Only prose a machine in your registry would actually receive"],
-      ["All", true, "Everything in the registry, including prose no machine of yours receives"],
+      ["All", true, "Everything in the registry, including prose no machine of yours receives. The shipped example is left out once you have a prompt of your own."],
     ]) {
       const active = S.promptShowAll === all;
       const c = chip({ label, variant: "action", active, title, onClick: () => { S.promptShowAll = all; S.filterChip = "all"; renderChips(); renderList(); } });

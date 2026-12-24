@@ -53,9 +53,11 @@ export function moveKey(key, where, index) {
 }
 
 // Take the server's layout when it has one; the first time there is none, seed it once from this browser's pins.
-export function seedLayout(PMAP) {
+// `aside` holds the keys of the shipped examples that stepped aside: their pins are kept, and not shown.
+export function seedLayout(PMAP, aside) {
+  const has = (k) => PMAP.has(k) || aside.has(k);
   const L = S.STATE && S.STATE.prompts && S.STATE.prompts.favorites_layout;
-  const norm = (k) => (PMAP.has(k) ? k : PMAP.has(`skill:${k}`) ? `skill:${k}` : PMAP.has(`prompt:${k}`) ? `prompt:${k}` : k);
+  const norm = (k) => (has(k) ? k : has(`skill:${k}`) ? `skill:${k}` : has(`prompt:${k}`) ? `prompt:${k}` : k);
   if (L && L.saved) {
     S.favorites = L.order.map(norm);
     S.favGroups = L.groups.map((g) => ({ name: g.name, items: g.items.map(norm) }));
@@ -64,14 +66,18 @@ export function seedLayout(PMAP) {
   }
   // no saved layout: keep the browser's pins, add the ones the server knows from `favorited`, and save once
   let changed = false;
-  for (const p of S.PROMPTS) if (p.favorited && !isPinned(p.key)) { S.favorites.push(p.key); changed = true; }
+  const pinned = S.PROMPTS.filter((p) => p.favorited).map((p) => p.key);
+  const away = S.STATE.prompts.stepped_aside || {};
+  for (const kind of ["skill", "prompt"]) for (const p of away[`${kind}s`] || []) if (p.favorited) pinned.push(`${kind}:${p.name}`);
+  for (const key of pinned) if (!isPinned(key)) { S.favorites.push(key); changed = true; }
   if (changed) saveLocal();
   if (S.favorites.length || S.favGroups.length) postLayout();
 }
 
-export function pruneLayout(PMAP) {
-  S.favorites = S.favorites.filter((k) => PMAP.has(k));
-  for (const g of S.favGroups) g.items = g.items.filter((k) => PMAP.has(k));
+export function pruneLayout(PMAP, aside) {
+  const keep = (k) => PMAP.has(k) || aside.has(k);
+  S.favorites = S.favorites.filter(keep);
+  for (const g of S.favGroups) g.items = g.items.filter(keep);
 }
 
 // ── group dialogs ──────────────────────────────────────────────────────────────────
@@ -105,7 +111,8 @@ export function openGroupModal(existing) {
 function deleteGroup(name) {
   const g = S.favGroups.find((x) => x.name === name);
   if (!g) return;
-  if (!confirm(`Delete the group "${name}"? Its ${g.items.length} favourite${g.items.length === 1 ? "" : "s"} return to the ungrouped list.`)) return;
+  const shown = g.items.filter((k) => S.PMAP.has(k)).length;
+  if (!confirm(`Delete the group "${name}"? Its ${shown} favourite${shown === 1 ? "" : "s"} return to the ungrouped list.`)) return;
   S.favorites.push(...g.items);
   S.favGroups = S.favGroups.filter((x) => x.name !== name);
   delete S.favGroupsCollapsed[name];

@@ -179,7 +179,8 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   - The project pages inside a context tree carry no Identity text, whatever is ticked.
 - **Bound skills** in **Edit properties** lets you choose which skills Mitos installs in this
   project's folder. See [Choose where a skill is available](#choose-where-a-skill-is-available)
-  if a skill is missing or you want to assign it to more than one project.
+  if a skill is missing or you want to assign it to more than one project. A project that already has the
+  shipped example skill keeps showing it here, ticked, so you can still untick it.
 - **+ New** (in the list column, or in the empty state) opens a **New project** dialog over the view with the
   open project still visible behind it: slug, display name, document store and **Create context**.
   **Create context** is ticked when the dialog opens: it writes the project's context file,
@@ -400,8 +401,13 @@ Mitos reports as *orphans* before [removing them](managing-state.md).
   badge; hover a row for its description, targets and scope. The list collapses with **‹**.
 - **Scoped to your machines.** The list opens with only the skills a machine in your registry would
   actually deploy — the question `deploy` answers, so a skill's `targets:` *and* its `requires_server:`
-  connection both count. **All** shows the whole registry; the target chips beside it come from the targets
+  connection both count. **All** shows the rest too; the target chips beside it come from the targets
   your machines *declare*. A fresh clone with no machine profile shows everything.
+- **The shipped examples leave when yours arrive.** Your first skill hides the shipped example skill, and your
+  first prompt hides the shipped example prompt: in the lists, **Permissions**, the Prompt Library and its
+  favourites, and Ctrl/⌘K, with **All** on or off. A draft or a project of your own hides nothing. Hiding is
+  only that: no file, binding or deploy changes, a pin or an unsent change on the example is kept, and the
+  example comes back when your last entry of that kind goes.
 - **The editor** opens `SKILL.md` and gives every supporting file (`examples/`, `scripts/`, …, deployed
   alongside it and bundled into claude.ai zips) its own **tab**; each tab keeps its unsaved edits. **+ Add
   file** takes a path under one of those folders; **Upload…** reads UTF-8 text files and routes each to
@@ -461,7 +467,7 @@ filter); the right panel describes the selection. Reach and reason come from the
 uses (`planner.skill_gate`), so the view cannot say something a deploy does not do — after a hand
 edit to `registry/local/`, use **Reload from disk**.
 
-- **Machine**: per target, every skill that targets it, with ✓/✗ and the reason (*excluded by this
+- **Machine**: per target, every skill in your lists that targets it, with ✓/✗ and the reason (*excluded by this
   machine's `skills:` exclude list*, *needs a connection this machine lacks…*), plus the machine's agents.
 - **Target / Agent / Skill**: who runs it, who targets it, and its scope, bound projects and required
   connection — each with a link to the editor that owns it (**Edit agent**, **Edit targets**,
@@ -490,7 +496,7 @@ description and goal) and open in the same editor, with their properties at the 
 
 The **Prompt Library** acts as a scratchpad and library for one-shot chat sessions in tools that Mitos does not deploy directly to (like standard web/desktop chat interfaces).
 
-- **Browse & Filter**: Access all authored Skills, first-class Prompts, and Partials (identity/context) from your registry. Like the Skills view, the Library opens **scoped to your machines** — a coding-harness box isn't handed context-tree partials (`projects-index.md`, `operating-rules.md`) if it doesn't deploy them; the **All** chip reveals them. The scope pair only appears when something is actually being withheld. Kind/category chips reflect what the active scope contains, so a chip never yields an empty list. A prompt never deploys, so it always shows. The list-scoped filter box narrows what's visible in the current tab. The **‹** control at the end of the list's head collapses it, like every other list column: a narrow strip keeps **›**, the prompt beside it takes the width, and this browser remembers it. Example-project context partials are listed only on a fresh clone — once your overlay defines its own projects they step aside, like everywhere else in Mitos.
+- **Browse & Filter**: Access the Skills, first-class Prompts, and Partials (identity/context) of your registry. Like the Skills view, the Library opens **scoped to your machines** — a coding-harness box isn't handed context-tree partials (`projects-index.md`, `operating-rules.md`) if it doesn't deploy them; the **All** chip reveals them. The scope pair only appears when something is actually being withheld. Kind/category chips reflect what the active scope contains, so a chip never yields an empty list. A prompt never deploys, so it always shows. The list-scoped filter box narrows what's visible in the current tab. The **‹** control at the end of the list's head collapses it, like every other list column: a narrow strip keeps **›**, the prompt beside it takes the width, and this browser remembers it. Example-project context partials are listed only on a fresh clone — once your overlay defines its own projects they step aside, like everywhere else in Mitos, and the shipped example skill and prompt [leave once you have your own](#-the-skills-workbench).
 - **Find anything (Ctrl/⌘K)**: Opens a command palette that searches every skill, prompt, and partial at once, from any tab — pick a result to jump straight to it in the Prompt Library.
 - **Favorites** open the list (no section of recently copied prompts sits above them). Toggle the star icon to pin a skill or prompt. Pins show under **★ Favorites** in your dragged order and under **named groups** you create: **+ Group** opens a dialog for the name, a group's **Rename** and **Delete** sit on its heading (deleting returns its favourites to the ungrouped list), and a click on a heading collapses or expands the group (this browser remembers). Drag a favourite within its group, into another group, or onto the **★ Favorites** heading; every heading takes a drop, and an empty group shows while no filter text is typed. **Manage** gives checkboxes with **Unpin selected** and **Move to group**. The groups and their order are saved in `registry/local/prompt-favorites.yaml` (`order` and `groups`), so every browser on the same registry shows the same ones.
 - **Fillable inputs on copy**: A prompt body may carry `{{tokens}}`. Mitos-owned tokens are handled for you — the personalization tokens (`{{user_given_name}}`, `{{user_email}}`, …) are substituted from `user.yaml` exactly as a deploy would expand them, and the machine-scoped ones (`{{project_root}}`, `{{skills_root}}`, `{{returns_root}}`, `{{returns_container}}`, `{{connection}}`) are left literal, since a copied prompt goes to a chat app rather than a machine. **Every other `{{token}}` is treated as a fillable input**: copying opens a small modal asking for each one, then puts the filled text on your clipboard. Leave a field blank to keep its `{{token}}` literal, so an incomplete prompt is visibly incomplete rather than silently missing a word. A prompt with no custom tokens copies immediately, with no modal. Write **`{{#name}}`** instead of `{{name}}` for a **multi-line** field (Enter types a newline; copy with the button): both forms share one field and fill every occurrence. `{{#name}}` is console-only — a deploy never matches it, so a deployed skill or partial keeps it as written. Write **`{{@first,second,third}}`** for a **choice**: copying shows a **dropdown** of the choices with the first one selected, and every occurrence of that token is replaced by the choice you pick (Enter on the dropdown confirms). Choices are separated by commas and trimmed; a token with no choice left stays literal. It is console-only too: a deploy leaves `{{@…}}` as written.

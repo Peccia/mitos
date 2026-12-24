@@ -2,7 +2,7 @@
 
 `compile.py review` serves a single-page app from build/review_ui/ on 127.0.0.1 only.
 Two views: the inbox queue (diff each candidate against the *current* registry,
-accept/reject) and the prompt library (all registry prose, copy/compose for one-shot
+accept/reject) and the prompt library (the registry's prose, copy/compose for one-shot
 use in chat applications — the iterative middle layer between the registry and rented
 chat tools).
 
@@ -879,8 +879,11 @@ def permissions_index(reg: Registry) -> dict:
 
     Returns {machines, targets, skills, agents, skill_reach, agent_reach}; see each below.
     Only real machines appear (`commands.real_machines`: a shipped example is shown only on
-    a registry that has no other)."""
+    a registry that has no other), and no shipped example skill once the user has a skill of
+    their own (`_stepped_aside_examples`)."""
     names = sorted(commands.real_machines(reg))
+    aside, _ = _stepped_aside_examples(reg)
+    listed = sorted((s for s in reg.skills.values() if s.name not in aside), key=lambda s: s.name)
     skill_targets = {t: spec["skills"] for t, spec in reg.targets.items()
                      if isinstance(spec, dict) and spec.get("skills")}
     machines, skill_reach, agent_reach = [], [], []
@@ -902,7 +905,7 @@ def permissions_index(reg: Registry) -> dict:
             target_stores = skill_stores(reg, m, target)
             manual = loader.is_manual_skill_target({"skills": sk_spec})
             curation = {} if manual else ((m.get("skills") or {}).get(target) or {})
-            for skill in sorted(reg.skills.values(), key=lambda x: x.name):
+            for skill in listed:
                 if target not in skill.targets:
                     continue
                 gate = skill_gate(skill, target, manual, curation, target_stores)
@@ -954,7 +957,7 @@ def permissions_index(reg: Registry) -> dict:
                     "requires_server": sk.requires_server, "scope": sk.scope,
                     "bound_projects": sorted(slug for slug, proj in reg.projects.items()
                                              if sk.name in (proj.get("skills") or []))}
-                   for sk in sorted(reg.skills.values(), key=lambda x: x.name)],
+                   for sk in listed],
         "agents": [{"name": a.name, "targets": list(a.targets), "skills": list(a.skills)}
                    for a in sorted(reg.agents.values(), key=lambda a: a.name)],
         "skill_reach": skill_reach,
@@ -2459,6 +2462,17 @@ def _suppressed_example_partials(reg: Registry) -> set[str]:
     return hidden
 
 
+def _stepped_aside_examples(reg: Registry) -> tuple[set[str], set[str]]:
+    """The shipped `category: example` skills and prompts the console leaves out of its lists:
+    `(skill names, prompt names)`. Each kind steps aside on its own, once the overlay holds at
+    least one entry of that kind. An overlay entry that reuses the example's name replaced it on
+    load, so it counts as the owner's. Display only: the planner never asks this."""
+    def aside(entries) -> set[str]:
+        own = {e.name for e in entries if e.rel.startswith("local/")}
+        return {e.name for e in entries if own and e.name not in own and e.category == "example"}
+    return aside(reg.skills.values()), aside(reg.prompts.values())
+
+
 def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
     """What at least one of the user's real machines would actually receive:
     `(skill names, prompt names, partial rels)`.
@@ -2470,7 +2484,7 @@ def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
     point of this is to show the operator what their machines get.
 
     Consumed as a per-item `deploys_here` flag, not as a server-side filter: `prompt_index`
-    still returns everything, so the console's own "All" chip can reveal content this
+    still returns the rest, so the console's own "All" chip can reveal content this
     machine cannot run (org skills stay readable as reference on a coding-harness box).
 
     On a fresh clone with no real machines, `commands.real_machines` falls back to the
@@ -2501,7 +2515,7 @@ def _deploys_anywhere(reg: Registry) -> tuple[set[str], set[str], set[str]]:
 
 
 def prompt_index(reg: Registry) -> dict:
-    """All registry prose organized into three sections for the Prompt Library tab.
+    """The registry's prose organized into three sections for the Prompt Library tab.
 
     - prompts: first-class harness-agnostic assets (registry/prompts/)
     - skills: skill bodies (prompts with harness packaging)
@@ -2509,15 +2523,20 @@ def prompt_index(reg: Registry) -> dict:
       the user has their own projects — _suppressed_example_partials)
 
     Every entry also carries `deploys_here` (see _deploys_anywhere): whether any of the
-    user's real machines would actually receive it. Nothing is filtered out server-side —
-    the console defaults its views to this flag and its "All" chip reveals the rest, so a
+    user's real machines would actually receive it. That flag filters nothing server-side —
+    the console defaults its views to it and its "All" chip reveals the rest, so a
     workstation opens showing only its own content while unselected skills stay readable as reference.
+
+    The shipped example of a kind the user has their own entry of is in none of the lists. It is
+    returned apart, under `stepped_aside: {prompts, skills}` in the same form, for the places that
+    must still know it: a project that binds it, an agent that uses it, a pin on it.
 
     Favorites are the user's pinned prompts, persisted in registry/local/prompt-favorites.yaml
     and surfaced so the UI can highlight them across sessions.
     """
     favorites = set(_load_favorites(reg.root))
     hidden_partials = _suppressed_example_partials(reg)
+    aside_skills, aside_prompts = _stepped_aside_examples(reg)
     live_skills, live_prompts, live_partials = _deploys_anywhere(reg)
     prompts = [{
         "name": p.name,
@@ -2556,7 +2575,11 @@ def prompt_index(reg: Registry) -> dict:
         "deploys_here": p.rel in live_partials,
     } for p in sorted(reg.partials.values(), key=lambda p: p.rel)
         if _partial_logical(p.rel) not in hidden_partials]
-    return {"prompts": prompts, "skills": skills, "partials": partials,
+    return {"prompts": [p for p in prompts if p["name"] not in aside_prompts],
+            "skills": [s for s in skills if s["name"] not in aside_skills],
+            "partials": partials,
+            "stepped_aside": {"prompts": [p for p in prompts if p["name"] in aside_prompts],
+                              "skills": [s for s in skills if s["name"] in aside_skills]},
             # the favourites' groups and their order (registry/local/prompt-favorites.yaml), shared by every browser
             "favorites_layout": _load_favorites_layout(reg.root)}
 

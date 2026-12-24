@@ -191,6 +191,8 @@ def _retired_findings(text: str) -> dict[str, list[str]]:
     for block in re.findall(r"```[a-z]*\n(.*?)```", text, re.S):
         if re.search(r"^\s*slug:", block, re.M):
             add("a stage line in a manifest example", re.findall(r"^\s*stage:[^\n]*", block, re.M))
+    add("an All chip that shows everything", re.findall(
+        r"\*\*All\*\*(?: chip)? shows the (?:full|whole) registry", text))
     # "never commits" said of the console or `review`
     add("a console that never commits", [
         ln.strip() for ln in lines
@@ -212,8 +214,8 @@ def test_docs_describe_no_retired_behaviour():
     """T-10 / CON-6 / FR-15: no page of the README, CONTRIBUTING, the registry README, docs/ or the repo's
     AGENTS.md describes a retired behaviour: the assistant or repo context labels, a manifest's stage, a
     stage chip or field, a console that never commits, Apply and Cancel at the top of an editor, the
-    inlined repo CLAUDE.md (`stub_import`), the Inbox-only claim, or personal facts that can never reach a
-    project's folder. CHANGELOG.md is outside the search (it
+    inlined repo CLAUDE.md (`stub_import`), the Inbox-only claim, personal facts that can never reach a
+    project's folder, or an **All** chip that hides nothing. CHANGELOG.md is outside the search (it
     records what was retired), and the `--stage` colour tokens are not a stage chip."""
     pages = [REPO_ROOT / "README.md", REPO_ROOT / "CONTRIBUTING.md", REPO_ROOT / "registry" / "README.md",
              REPO_ROOT / "AGENTS.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
@@ -234,13 +236,14 @@ def test_docs_describe_no_retired_behaviour():
         "The console edits the working tree and never commits.",
         "Apply and Cancel sit at the top of the editor.",
         "It reads identity as coding, so your personal details never land in a repo you commit.",
+        "The **All** chip shows the full registry.",
     ])
     assert set(_retired_findings(stale)) == {
         "a context.assistant or context.repo reference", "stub_import", "the retired persona test",
         "an Inbox-only claim", "a stage chip or Stage field", "an assistant or repo context binding",
         "a stage line in a manifest example", "a console that never commits",
         "Apply and Cancel at the top of an editor",
-        "personal facts that never reach a project folder"}
+        "personal facts that never reach a project folder", "an All chip that shows everything"}
 
 
 _DIR = object()
