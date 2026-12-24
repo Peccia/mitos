@@ -35,6 +35,9 @@ _ruamel.preserve_quotes = True
 _ruamel.width = 4096
 
 
+DECISIONS = "decisions.jsonl"        # the inbox's decision log (written by review.py, read here)
+
+
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -298,6 +301,61 @@ def project_of_path(reg: Registry, machine: str, path: str) -> str | None:
     """The project whose folder on `machine` is the nearest one above `path`. None when no
     project's folder is above it, or when the PC has no profile any more."""
     return _nearest_folder(_project_folders(reg, machine), path, _is_windows(reg, machine))
+
+
+def read_decisions(inbox: Path) -> list[dict]:
+    """Every record of the decision log in order, wherever its line breaks are: a git merge can leave
+    two records on one line. Text that is not a record is passed over; no log is no records."""
+    try:
+        text = (inbox / DECISIONS).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    out, decoder, at = [], json.JSONDecoder(), text.find("{")
+    while at >= 0:
+        try:
+            record, end = decoder.raw_decode(text, at)
+        except ValueError:
+            record, end = None, at + 1
+        if isinstance(record, dict) and "decision" in record:     # not a piece inside a broken record
+            out.append(record)
+        at = text.find("{", end)
+    return out
+
+
+def deleted_projects(reg: Registry) -> list[dict]:
+    """`[{slug, local_path, context}]` for every project deleted in the console on any PC, from the
+    overlay's own log (also when a deploy runs with `--root`)."""
+    out = []
+    for r in read_decisions(loader.inbox_dir(reg)):
+        if r["decision"] == "delete" and r.get("kind") == "project":
+            folders = r.get("local_path")
+            out.append({"slug": str(r.get("project") or ""),
+                        "local_path": folders if isinstance(folders, dict) else {},
+                        "context": str(r.get("context") or "")})
+    return out
+
+
+def _left_by_deleted_projects(reg: Registry, machine: str, unplanned: dict) -> set[str]:
+    """The recorded files no longer planned that lie nearest to a deleted project's folder on this PC. Its folders are
+    the ones its settings held, plus the folder of each recorded page made from its context file (a
+    page in a context tree, in another project's folder, or in a folder the project was moved out
+    of) unless a current project uses that context file now."""
+    deleted = deleted_projects(reg)
+    if not deleted:
+        return set()
+    used = {str(p).split("registry/", 1)[-1] for proj in reg.projects.values()
+            for p in (proj.get("context") or {}).values()}
+    contexts = {d["context"] for d in deleted if d["context"]} - used
+    folders = _project_folders(reg, machine)            # first: of two in one place the current one wins
+    for d in deleted:
+        if raw := d["local_path"].get(machine):
+            with contextlib.suppress(loader.RegistryError):
+                folders.append((loader.resolve_local_path(machine, reg.machines[machine], raw), ""))
+    for path, entry in unplanned.items():
+        if contexts & set(entry.get("sources") or []):
+            folders.append((path.replace("\\", "/").rsplit("/", 1)[0], ""))
+    windows = _is_windows(reg, machine)
+    return {p for p in unplanned if _nearest_folder(folders, p, windows) == ""}
 
 
 def _filter_prior_by_machine_paths(reg: Registry, machine_name: str, prior: dict) -> dict:
@@ -758,8 +816,10 @@ def compute_deploy_plan(reg: Registry, machine: str, root: Path | None = None,
     planned = {o.deploy_path for o in scope_outputs}
     # file orphans: whole files no longer planned. A merge path never is one — only the
     # entries Mitos wrote into it are, and those are reported (and pruned) key by key.
-    orphans = sorted(p for p in prior
-                     if p not in planned and prior[p].get("kind") not in MERGE_KINDS)
+    # What a deleted project left is the owner's to keep: never listed, never pruned.
+    unplanned = {p: e for p, e in prior.items()
+                 if p not in planned and e.get("kind") not in MERGE_KINDS}
+    orphans = sorted(set(unplanned) - _left_by_deleted_projects(reg, machine, unplanned))
     planned_keys, planned_prefixes = _merge_scope(scope_outputs)
     stale = _stale_entries(prior, planned_keys, planned_prefixes)
     def in_scope(entry: dict) -> bool:

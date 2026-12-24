@@ -82,7 +82,7 @@ Each line of a `deploy`/`diff` plan is `[state]  <path> — <detail>  <flag>`. T
 | `conflict` | Either edited-in-place **and** registry-changed, **or** an untracked existing file that differs. | Depends on **policy**: capture+overwrite, or block. |
 | `resolved` | Live already matches the registry but the lock was stale (e.g. right after `adopt`). | Re-locks; **never** needs `--force`. |
 | `merge` | A TOML, JSON, or YAML config owned in part by Mitos. | Splices only the owned keys into the live file. |
-| `orphan` | A file or owned config entry missing from the current plan. Retired entries appear as `<file> → <key>`. | `--prune` deletes retired whole files and removes retired config keys from merged files. |
+| `orphan` | A file or owned config entry missing from the current plan. Retired entries appear as `<file> → <key>`. What a deleted project left never counts. | `--prune` deletes retired whole files and removes retired config keys from merged files. |
 | `clone` | A project repo to check out beside its project node. | Clones if absent; fast-forwards an existing clean checkout on its manifest branch; never resets, stashes, re-checks-out, or deletes one (a dirty/detached/diverged checkout is skipped and reported). |
 
 The two flags you'll see on `drift`/`conflict` lines:
@@ -208,13 +208,19 @@ changes nothing and names the files, and you make that edit in them by hand.
 **5. Both sides changed (`conflict`).** You edited the file *and* the registry moved. Treat it like
 #4: `adopt` to take the disk version, `--force` to take the registry version, or merge by hand.
 
-**6. Retiring something (`orphan` → `--prune`).** Deselect a skill or remove a project and its
+**6. Retiring something (`orphan` → `--prune`).** Untick a skill for a project and its
 deployed files become orphans — **kept** on every deploy (and reported) until you run
 `./mitos deploy --prune`, which deletes them (capturing any drifted ones to `inbox/` first). `--prune` then
 removes each folder those deletions left empty, up to the nearest configured machine path or project
 folder, and prints `pruned dir <path>/`. A folder that still holds files Mitos did not deploy (for
 example a repo checkout) is kept and reported as `kept dir <path>/ (holds files Mitos did not deploy)`;
 a folder holding anything else is never removed. Deletion is never a silent side effect.
+
+**A project you deleted in the console is different.** Its files stay where they are, on every PC: no
+deploy lists them and `--prune` does not remove them. Delete them by hand if you don't want them. The
+other PCs know about it once they pull the overlay. Deleting a project does not take back a text the
+folder already shared, for example an Identity text in a repo's `AGENTS.md`. A hidden project is not a
+deleted one: its files become orphans as usual.
 
 **7. Configs shared with another tool (`merge`).** MCP wiring owns `mcpServers.<entry>` in
 JSON or `mcp_servers.<entry>` in Codex TOML. A custom `config_files` merge owns the dotted
@@ -258,7 +264,7 @@ record of it existed; the entry is replaced by the registry's definition.
 | `./mitos harvest --machine M [--adopt-all]` | List `harvest`-policy drift across a machine; `--adopt-all` pulls every one into the registry. |
 | `./mitos review` | The operator console (localhost): accept/reject every `inbox/` candidate against a live diff, edit the knowledge graph, browse prompts. A skill candidate's file tabs in the Skills workbench propose the **full replacement set** for its supporting-file folders (`examples/`, `scripts/`, `references/`, `templates/`, `resources/`) — omitted (untouched candidate) leaves existing files alone, an explicit empty set deletes them all on accept. Edits the working tree; its header's Pull and Commit sync the overlay with its hub, and nothing else commits. The Projects view's Discovery panel, above the documents table, switches between **Discovery** (staged docs not yet mapped — the union of every *watched listing* a project has staged; `inbox/staging/<slug>.json` can hold more than one, see [connectors/README.md](connectors/README.md#watching-more-than-one-folder-or-query)) / **Recovery** (docs dismissed from Discovery, or auto-dismissed when an accepted removal drops them from the graph — otherwise they'd resurface in Discovery from the untouched staging snapshot). Dismissed/removed docs live in `inbox/staging/<slug>.dismissed.json` (or `unassigned.dismissed.json`, mirroring the staging pool fallback); Restore in Recovery deletes the entry so the doc reappears in Discovery. Each Recovery row is annotated `in_scope`: `True` if still reachable through any current watch, `False` if provably gone (a full/unscoped listing, or that doc's own recorded watch, no longer lists it — offered a **Remove**/bulk **Clear missing** action), `None` if no listing can speak for it yet. A **scoped** listing's silence about a document outside its own scope never counts as proof — only a full enumeration, or the specific watch that once produced the doc, can. **Permanently dismiss** hides a row for good (undo means hand-editing the sidecar); nothing here ever deletes from the actual document store. |
 | `./mitos deploy --machine M --force` | Let the registry win over `protect` drift (captures non-exempt drift first). |
-| `./mitos deploy --machine M --prune` | Delete orphans (capturing drifted ones first), then the empty folders they leave. |
+| `./mitos deploy --machine M --prune` | Delete orphans, for example the files of an unticked skill (capturing drifted ones first), then the empty folders they leave. |
 
 `adopt` only works on **text** files. It refuses, with the right instruction, on: `env` files (edit
 `.local/` or the env template), staged `.zip` skills (edit the skill and recompile),

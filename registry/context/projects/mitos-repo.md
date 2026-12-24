@@ -89,9 +89,11 @@ and workflows before making structural changes.**
    (files, the lockfile and inbox captures all land under `<root>`, the captures in
    `<root>/registry/local/inbox/`).
 9. **Deletion is explicit, never a side effect.** `deploy` removes nothing on its
-   own: outputs no longer planned (a deselected skill, a retired project) become
+   own: outputs no longer planned (a deselected skill, a hidden project) become
    *orphans* — reported on every deploy, kept on disk and in the lockfile — until
-   `deploy --prune` deletes them. Drifted prose orphans are captured in `registry/local/inbox/`
+   `deploy --prune` deletes them. What a project deleted in the console left is no orphan: the
+   `decision: delete` line of the inbox's log, which reaches every PC with the overlay, makes
+   `compute_deploy_plan` leave those files out on each of them (`commands._left_by_deleted_projects`). Drifted prose orphans are captured in `registry/local/inbox/`
    before deletion. The lock records target, lane, and sharers. Merged TOML, JSON, and YAML
    retain ownership by key, so `--prune` removes only retired entries (`<file> → <key>`).
    The merge file and unrelated settings stay in place.

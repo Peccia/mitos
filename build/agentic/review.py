@@ -34,13 +34,12 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from . import commands, loader, lockfile, planner, render, staging as staging_mod
-from .commands import _now, _real_registry_rel, route_into_registry
+from .commands import DECISIONS, _now, _real_registry_rel, route_into_registry
 from .io import expand, sha256
 from .loader import Registry
 from .planner import plan_machine, skill_gate, skill_stores, _project_repos, _selected_skills
 
 UI_DIR = Path(__file__).resolve().parent.parent / "review_ui"
-DECISIONS = "decisions.jsonl"
 
 
 def _partial_logical(rel: str) -> str:

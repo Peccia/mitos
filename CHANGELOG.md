@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edit properties** has an **Identity** field: tick the texts a project gets, press Apply, accept the change in the Inbox, then deploy. A text written for the personal assistant shows a warning, and a project gets one About Me.
 - The shipped example skill leaves the console's lists once you have a skill of your own, and the example prompt once you have a prompt of your own. No file, binding or deploy changes, and a project that has the example can still untick it.
 - The console's server can delete a project: everything Mitos holds about it goes, or nothing does. It asks for the project's exact name, refuses projects that ship with Mitos and requests from other web pages, and adds a line to the decision log.
+- A deploy ignores the files a deleted project left, on every PC: it does not list them and `--prune` does not remove them.
 - HTTPS connections can declare a private-overlay CA bundle. Claude Code and custom targets can merge its path into a JSON or TOML setting through `ca_config`. The Claude Desktop bridge receives the path through its environment, and custom harnesses can read it from `mcp.json`.
 
 ## [0.6.0] - 2026-12-16

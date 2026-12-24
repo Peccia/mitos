@@ -56,9 +56,10 @@ def main(argv: list[str] | None = None) -> int:
                                "env (rotate a secret without touching content)")
     p_deploy.add_argument("--prune", action="store_true",
                           help="delete files this compiler previously deployed that "
-                               "are no longer planned (deselected skills, retired "
-                               "projects) and the empty folders they leave; drifted "
-                               "ones are captured to inbox/ first. Retired owned keys in "
+                               "are no longer planned (a deselected skill, a hidden "
+                               "project) and the empty folders they leave; drifted "
+                               "ones are captured to inbox/ first. What a project deleted "
+                               "in the console left is ignored, not removed. Retired owned keys in "
                                "merged TOML, JSON and YAML configs are removed individually: the "
                                "file itself is never deleted or captured")
     p_deploy.add_argument("--target",

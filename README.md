@@ -520,7 +520,7 @@ reference:
 | Command | What it does |
 |---|---|
 | `./mitos compile [--target T]` | Validate the registry and render every machine's targets into `dist/`. |
-| `./mitos deploy --machine M [--dry-run] [--force] [--root DIR] [--lane L] [--prune] [--target T]` | Materialize a machine's files; capture drift to `inbox/`; report orphans. |
+| `./mitos deploy --machine M [--dry-run] [--force] [--root DIR] [--lane L] [--prune] [--target T]` | Materialize a machine's files; capture drift to `inbox/`; report orphans, which `--prune` deletes. The files of a project you deleted in the console are left alone. |
 | `./mitos diff --machine M [--root DIR] [--lane L] [--target T]` | Three-way drift report: registry vs. lockfile vs. disk. |
 | `./mitos adopt <path>` | Pull an in-place edit on a deployed file back into the registry, each part of a page into the file it came from. |
 | `./mitos harvest [--machine M] [--adopt-all]` | Digest of `harvest`-policy drift — proposals from self-improving tools. |

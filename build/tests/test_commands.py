@@ -11,7 +11,7 @@ from conftest import (
     _inbox, _temp_registry, _mcp_rig, _doc, _write_graph,
     _plant_candidate, _skill_meta, _full_windows_rig, _connected_rig, _sandbox_deploy,
     _git_available, _run_git, _make_overlay_hub, _clone_overlay, _seed_overlay,
-    _PAGE_EDITS, _adopt_quietly, _changed_files, _deploy_quietly_on, _edited_acme, _identity_bytes,
+    _PAGE_EDITS, _adopt_quietly, _changed_files, _delete_rig, _deploy_quietly_on, _edited_acme, _identity_bytes,
     commands,
 )
 
@@ -2114,3 +2114,124 @@ def test_adopt_brings_a_project_edit_back_to_its_own_identity_file():
     before = _identity_bytes(tmp)
     assert _adopt_quietly(loader.load(tmp), page)[0] == 0
     assert _changed_files(before, _identity_bytes(tmp)) == ["registry/identity/security.md"]
+
+
+# ── what a deleted project leaves behind ─────────────────────────────────────────────
+def test_decision_log_reader_returns_every_record():
+    import tempfile
+    from agentic.commands import read_decisions
+    inbox = Path(tempfile.mkdtemp())
+    assert read_decisions(inbox) == []
+    rec = [f'{{"id": "{i}", "decision": "accept", "source": {{"machine": "claude"}}}}' for i in range(6)]
+    (inbox / "decisions.jsonl").write_bytes(
+        (rec[0] + "\r\n" + rec[1] + rec[2] + "\r\n\r\n" + rec[3][:-9] + "\n<<<<<<< HEAD\n" + rec[4] + "\n[1, 2]\n"
+         + rec[5]).encode("utf-8") )
+    assert [r["id"] for r in read_decisions(inbox)] == ["0", "1", "2", "4", "5"]
+    (inbox / "decisions.jsonl").write_bytes(b"\xff\xfe not a log")
+    assert read_decisions(inbox) == []
+
+
+def _edit_manifest(tmp, slug: str, **keys) -> None:
+    path = tmp / "registry" / "local" / "projects" / f"{slug}.yaml"
+    path.write_text(yaml.safe_dump({**yaml.safe_load(path.read_text(encoding="utf-8")), **keys}, sort_keys=False),
+                    encoding="utf-8")
+
+
+def _recorded(tmp, pc: str) -> set:
+    from agentic import lockfile
+    return set(lockfile.machine_files(lockfile.load(tmp), pc))
+
+
+def test_deploy_ignores_a_deleted_projects_files_on_every_pc():
+    """FR-16: after Delete no deploy on any PC lists or removes what the project left: its page and
+    CLAUDE.md, its skill, its page in a context tree, one mounted in another project's folder, a
+    folder outside the projects folder, and the folder it was moved out of."""
+    from agentic import commands as cmds, lockfile, review
+    r, tmp = _delete_rig()
+    _deploy_quietly_on(r, "all")                 # the project's first folder on this PC
+    first = Path(planner._local(r, "all", r.projects["acme-web"]))
+    outside = tmp / "home" / "elsewhere" / "acme"
+    # it moved to a folder outside, and Blue Shop's folder carries a context tree of its own
+    _edit_manifest(tmp, "acme-web", local_path={**r.projects["acme-web"]["local_path"], "all": outside.as_posix()})
+    _edit_manifest(tmp, "blue-shop", context_tree="Tree")
+    r = loader.load(tmp)
+    for pc in ("claude", "all"):
+        _deploy_quietly_on(r, pc)
+    # the record of the PC `all` as an earlier release wrote it
+    lock = lockfile.load(tmp)
+    for entry in lock["machines"]["all"]["files"].values():
+        if "owned_keys" not in entry:
+            for key in ("target", "lane", "shared_targets", "sections"):
+                entry.pop(key, None)
+    lockfile.save(tmp, lock)
+    files = {p: p.read_bytes() for p in (tmp / "home").rglob("*") if p.is_file() and "acme" in p.as_posix().lower()}
+    names = {p.relative_to(tmp / "home").as_posix() for p in files}
+    assert {"claude/Projects/acme-web/AGENTS.md", "claude/Projects/acme-web/CLAUDE.md",
+            "claude/Projects/acme-web/.claude/skills/shop-skill/SKILL.md", "elsewhere/acme/AGENTS.md",
+            "all/Projects/acme-web/AGENTS.md"} <= names, names
+    assert any(n.startswith("all/ContextTree/") for n in names) and any("blue-shop/Tree/" in n for n in names), names
+
+    assert review.delete_project(r, "acme-web", "Acme Web")["ok"]
+    log = tmp / "registry" / "local" / "inbox" / "decisions.jsonl"
+    line = log.read_bytes()
+    r = loader.load(tmp)
+    # without the line they are listed, so the test can fail
+    log.write_bytes(b"")
+    every = []
+    for pc, some in (("claude", "claude/Projects/acme-web/AGENTS.md"), ("all", "all/Projects/acme-web/AGENTS.md")):
+        listed = cmds.compute_deploy_plan(r, pc).orphans
+        assert any(p.endswith(some) for p in listed), listed
+        assert all("acme" in p.lower() for p in listed), listed
+        every += listed
+    assert any("/Tree/" in p for p in every) and any("/ContextTree/" in p for p in every), every
+    log.write_bytes(line)
+    for pc in ("claude", "all"):
+        assert cmds.compute_deploy_plan(r, pc).orphans == [], pc
+        kept = {p for p in _recorded(tmp, pc) if "acme" in p.lower()}
+        for kw in ({}, {"prune": True}):
+            out = _deploy_quietly_on(r, pc, **kw)
+            assert "acme" not in out.lower() and "orphan" not in out, out
+            assert {p: p.read_bytes() for p in files if p.is_file()} == files, (pc, kw)
+        # the records stay where deploy keeps them, except of folders no profile or project names now
+        assert {p for p in _recorded(tmp, pc) if "acme" in p.lower()} == kept - {
+            p for p in kept if p.startswith(outside.as_posix())}
+    # a sandboxed deploy reads the same log
+    sandbox = tmp / "sandbox"
+    lockfile.save(sandbox, {"machines": {"all": {"files": {(first / "AGENTS.md").as_posix(): {
+        "kind": "text", "sources": ["context/projects/acme-web.md"]}}}}})
+    assert cmds.compute_deploy_plan(r, "all", root=sandbox).orphans == []
+
+
+def test_files_of_a_hidden_project_and_an_unticked_skill_are_still_cleaned():
+    """CON-4: only a deleted project's files are ignored."""
+    from agentic import commands as cmds, review
+    r, tmp = _delete_rig()
+    _identity = tmp / "registry" / "local" / "projects" / "corner-cafe.yaml"
+    _identity.write_text("name: Corner Cafe\nslug: corner-cafe\nlocal_path: {claude: corner-cafe}\nskills: [shop-skill]\n",
+                         encoding="utf-8")
+    r = loader.load(tmp)
+    _deploy_quietly_on(r, "claude")
+    projects = tmp / "home" / "claude" / "Projects"
+    skill = ".claude/skills/shop-skill/SKILL.md"
+    assert (projects / "corner-cafe" / skill).is_file() and (projects / "blue-shop" / skill).is_file()
+    assert review.delete_project(r, "acme-web", "Acme Web")["ok"]
+    _edit_manifest(tmp, "blue-shop", hidden=True)
+    _edit_manifest(tmp, "corner-cafe", skills=[])
+    r = loader.load(tmp)
+    listed = cmds.compute_deploy_plan(r, "claude").orphans
+    assert {p.split("/Projects/")[1] for p in listed} == {
+        "blue-shop/AGENTS.md", "blue-shop/CLAUDE.md", f"blue-shop/{skill}", f"corner-cafe/{skill}"}, listed
+    out = _deploy_quietly_on(r, "claude", prune=True)
+    assert out.count("  pruned ") >= 4 and "acme" not in out.lower(), out
+    assert not (projects / "blue-shop" / "AGENTS.md").exists() and not (projects / "corner-cafe" / skill).exists()
+    assert all((projects / "acme-web" / f).is_file() for f in ("AGENTS.md", "CLAUDE.md", skill))
+
+    # created again in the same folder, the project is cleaned up as any other
+    again = tmp / "registry" / "local" / "projects" / "acme-web.yaml"
+    again.write_text("name: Acme Web\nslug: acme-web\nlocal_path: {claude: acme-web}\nskills: [shop-skill]\n", encoding="utf-8")
+    _deploy_quietly_on(loader.load(tmp), "claude", force=True)
+    _edit_manifest(tmp, "acme-web", skills=[])
+    r = loader.load(tmp)
+    assert [p.split("/Projects/")[1] for p in cmds.compute_deploy_plan(r, "claude").orphans] == [f"acme-web/{skill}"]
+    _deploy_quietly_on(r, "claude", prune=True)
+    assert not (projects / "acme-web" / skill).exists()

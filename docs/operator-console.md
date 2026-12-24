@@ -64,7 +64,7 @@ keeps the four view icons, the pending count and the registry root.
 - **Compile** runs the registry render into `dist/` and opens the log drawer with
   the result — the same work `./mitos compile` does from the CLI.
 - **Deploy** first shows a **plan preview**: every output's classification
-  (`create`/`unchanged`/`drift`/`conflict`/…), orphans, skill warnings, and repo clones for
+  (`create`/`unchanged`/`drift`/`conflict`/…), orphans (never the files of a project you deleted), skill warnings, and repo clones for
   the selected machine — exactly what `./mitos deploy --dry-run` would print. Protected drift is
   flagged but never silently bypassed: the console never sends `--force`, so a blocked file
   still blocks the deploy (resolve it with `adopt`/`harvest` first). Click **Confirm &
