@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 Your projects keep the Identity text they have today. Before you tick a text marked **(personal assistant)** for a
 project, look at who can read its repo: the text goes into the project's folder. Update Mitos on every PC before
 you use the Identity choice or delete a project: an older Mitos ignores the choice, still lists a deleted
@@ -15,6 +17,9 @@ project's files, and its `--prune` removes them.
 ### Fixed
 
 - `adopt` and the Inbox bring back text added at the end of a part of a deployed page, or above its first heading. Before, Mitos took such a page for unchanged and the next deploy overwrote the text.
+- `deploy --force` no longer copies a connection file it overwrites, such as a tool's `mcp.json`, to the Inbox. A key typed into that file by hand could reach the Inbox that way, and your other PCs with it.
+- A skill that needs a connection is no longer deployed while that connection's secret is missing on the PC.
+- **Edit properties** offers every project skill whose tool supports project skills. Before, a skill for Codex alone, or for a custom tool, could not be assigned to a project there.
 
 ### Added
 
@@ -28,6 +33,7 @@ project's files, and its `--prune` removes them.
 
 ### Changed
 
+- The README and the console explain in plain words where a skill is installed: **Targets**, **Machines it reaches**, **Scope**, **Bound projects** and **Required connection**.
 - Every button in the console has an outline or a fill at rest, except the star in the **Prompt Library**; before, many were a bare word or mark until you pointed at them. Border colour and Border strength no longer change buttons.
 - **Projects**: a click on a Work item's name opens it, in the list and in the **Hidden** panel, where it shows the goals and documents without unhiding the item. A long name wraps and the buttons stay side by side.
 - The editors of a Work item and of a document end with **Cancel**, then **Apply**, at the bottom right, like the console's dialogs. Afterwards the focus is on the row's **Edit**. The button that adds a goal reads **+ Goal**.
