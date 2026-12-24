@@ -211,23 +211,25 @@ The **Projects** view is Stage 3 of mapping your workspace documents into schema
   **+ Work**, and each Work item is a card: its name, its **id chip**, its description, its numbered goals
   (or the single *Goal* line), the *Done*, `hidden` and pending badges, its document count, the
   *Implemented Document* once it is done, and **Hide** (or **Unhide**), **Edit** and **Remove** at the right
-  (plus **Undo** while a change is drafted). A card is collapsed when you first see it, showing only its title, id, badges, actions and document count; the caret expands it to the description and goals.
+  (plus **Undo** while a change is drafted). A card is collapsed when you first see it, showing only its title, id, badges, actions and document count; ▸ or a click on the name opens it: the
+  description, the goals and the documents. A long name wraps and the buttons stay side by side.
 - **Copy a Work item's id.** Click the id chip beside the name: the id (for example `mitos-qol-enhance`) is
   copied to the clipboard and a message says so.
 - **Edit in place.** **Edit** turns that card into the Work item's editor (id, name, description, aliases,
-  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Apply** and **Cancel** below its last
-  field; the other cards stay where they were. Apply and Cancel are the editor's last row, not pinned to a
-  window edge: on a tall editor you scroll to its bottom to reach them (the page scrolls when the editor's
-  bottom is below the window). **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
+  goal or goals, hidden, Mark as Done, Implemented Document ID) with **Cancel** and **Apply** at the bottom
+  right, below its last field; the other cards stay where they were. The two are the editor's last row, not
+  pinned to a window edge: on a tall editor you scroll to its bottom to reach them (the page scrolls when the
+  editor's bottom is below the window). **+ Goal** adds an empty goal below the others. **+ Work** and **+ Doc** open the same editors in a dialog over the view; **Esc**
   closes them and nothing is drafted.
 - **Hidden (n)** opens a slide-over from the right listing the hidden Work items with their descriptions and
-  **Undo**, **Unhide**, **Edit** and **Remove**. **Edit** closes it and shows that Work item's editor card in
+  **Undo**, **Unhide**, **Edit** and **Remove**. ▸ or a click on the name opens an item's goals and documents
+  there, without unhiding it. **Edit** closes it and shows that Work item's editor card in
   the list, scrolled into view (a hidden Work item has a card only while it is being edited).
 - **The documents table.** Below the cards, **Registry** lists the mapped documents in a table with the
   columns *Document name*, *Description*, *Date* and *Actions*, grouped under a heading with its count for
   each Work item, each goal (`Work item › Goal n`) and *Unassigned*. Each row keeps **Open**, the move
   selector, **Undo**, **Edit** and **Remove**; **Edit** opens the document's editor (Document ID, title,
-  modified date, description, tags, type, parent) directly under that row, with **Apply** and **Cancel**
+  modified date, description, tags, type, parent) directly under that row, with **Cancel** and **Apply**
   below its last field, and the other rows stay in view. Ticked unassigned documents can be moved in bulk with **Move to** and
   **Apply**.
 - **Discovery and Recovery** are one panel: a switch between them, **Hide Discovery** (when it is hidden,
@@ -323,8 +325,8 @@ live in some watch.
 
 ### Goals on a Work item
 
-The effort editor's **Goal** box has a `+`. It breaks the goal out into a numbered list, each goal
-just its text; `+` below the list adds one, `×` removes one, and with a single goal left the editor
+The effort editor's **Goal** box has a **+ Goal** button. It breaks the goal out into a numbered list, each goal
+just its text; **+ Goal** below the list adds one, `×` removes one, and with a single goal left the editor
 returns to the one box. A document can be filed under a goal: the document editor's Parent
 dropdown, a row's move select and the bulk **Move to** bar list `Work › Goal n`. Removing a goal
 returns its documents to the Work item, and the Projects view shows them there as soon as the

@@ -11,7 +11,7 @@ import { draftFor, draftRemove, draftUndo, draftUpsert, effortDraftUpsert, pendi
 import { renderGraph } from "./list.js";
 import { buildWorkItemsSection, renderWorkItemCards, effectiveParentId, effortMapFor, fillParentSelect, goalList, goalParentId, parentOptions } from "./work-items.js";
 
-// An editor opened in a modal over the view (+ Doc, + Work): Apply and Cancel inside the editor close it
+// An editor opened in a modal over the view (+ Doc, + Work): Cancel and Apply inside the editor close it
 // through closeEditorModal(); Esc, the × and the dialog's own Cancel drop the editor with no draft change.
 let editorModal = null;
 function openEditorModal(title, build) {
@@ -25,6 +25,23 @@ function openEditorModal(title, build) {
 }
 function closeEditorModal() {
   if (editorModal) { const m = editorModal; editorModal = null; m.close("done"); }
+}
+
+// Cancel and Apply both end here: the editor goes, the view is drawn anew and the focus is on the Edit
+// button of the row (`id`) the editor belongs to. `S.openEditor.from` is a selector for where it was
+// opened: the part of the view whose row counts first, or the button itself (Hidden, + Work, + Doc).
+function leaveEditor(id) {
+  const { kind = "", from = "" } = S.openEditor || {};
+  S.openEditor = null;
+  closeEditorModal();
+  renderGraph();
+  setTimeout(() => {               // the rows are drawn in a timeout of their own, queued before this one
+    const edit = `[data-edit="${CSS.escape(`${kind}:${id}`)}"]`;
+    const start = from ? document.querySelector(from) : null;
+    const target = start && from === ".hidden-toggle-btn" ? start
+      : (start && start.querySelector(edit)) || document.querySelector(edit) || start;
+    if (target) target.focus();
+  }, 0);
 }
 
 // ── right pane: the Work item cards, then the project's mapped documents + draft adds in a table ──
@@ -46,9 +63,9 @@ function buildRegistryPane(container, g, open) {
     onClear: () => { S.registryFilter = ""; renderRegistryRows(g); renderWorkItemCards(g); } });
   search.classList.add("registry-search");
   head.append(search);
-  const addDocBtn = button({ label: "+ Doc", variant: "ghost", title: "Map a document by hand (e.g. a document ID that isn't staged)",
+  const addDocBtn = button({ label: "+ Doc", variant: "ghost", className: "add-doc-btn", title: "Map a document by hand (e.g. a document ID that isn't staged)",
     onClick: () => {
-      S.openEditor = { where: "registry", lockId: false, kind: "doc", modal: true,
+      S.openEditor = { where: "registry", lockId: false, kind: "doc", modal: true, from: ".add-doc-btn",
                      vals: { id: "", name: "", description: "", dateModified: todayISO(), keywords: "", parentId: "",
                              type: (S.STATE.known_doc_types || ["document"])[0] } };
       openEditorModal("New document", () => editorCard());
@@ -227,7 +244,8 @@ function renderRegistryRows(g) {
 function workItemDocs(g, effort) {
   const draft = draftFor(g.slug);
   const effMap = effortMapFor(g);
-  const activeEfforts = Object.values(effMap).filter((e) => e._status !== "remove" && !e.hidden)
+  // a hidden Work item is a choice for its own documents only, so that their selector shows where they are
+  const activeEfforts = Object.values(effMap).filter((e) => e._status !== "remove" && (!e.hidden || e.id === effort.id))
     .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   const ctx = { draft, pending: pendingDocIds(g.slug), activeEfforts, modal: true };
   const goals = goalList(effort);
@@ -318,8 +336,9 @@ function actionsCell(g, r, ctx) {
     cell.append(button({ label: "Undo", variant: "ghost", onClick: () => { draftUndo(g.slug, doc.id); renderGraph(); } }));
   }
   if (status !== "remove" && !isPending) {
-    cell.append(button({ label: "Edit", variant: "ghost", onClick: () => {
+    const edit = button({ label: "Edit", variant: "ghost", onClick: () => {
       S.openEditor = { where: "registry", lockId: true, kind: "doc",
+                     from: cell.closest(".hidden-work-panel") ? ".hidden-work-panel" : ctx.modal ? ".work-item-cards" : ".registry-rows",
                      vals: { id: doc.id, name: doc.name,
                              description: doc.description || "", dateModified: doc.dateModified,
                              keywords: doc.keywords || "", parentId: doc.parentId || "",
@@ -327,7 +346,9 @@ function actionsCell(g, r, ctx) {
       // inside a Work item card there is no row to open the editor under: it opens in a dialog, as + Doc does
       if (ctx.modal) { S.openEditor.modal = true; openEditorModal("Edit document", () => editorCard()); }
       else renderRegistryRows(g);
-    } }));
+    } });
+    edit.dataset.edit = `doc:${doc.id}`;
+    cell.append(edit);
     if (status !== "add") {   // a draft add is undone, not removed — it isn't in the registry yet
       const rm = button({ label: "Remove", variant: "danger", onClick: () => { draftRemove(g.slug, doc); renderGraph(); } });
       rm.title = "Schedule this mapping for removal from the registry";
@@ -437,14 +458,12 @@ function editorCard() {
       const { _status, ...base } = eff;
       effortDraftUpsert(g.slug, { ...base, status: "done", evaluation: doc.id }, effIsAdd);
     }
-    S.openEditor = null;
-    closeEditorModal();
-    renderGraph();
+    leaveEditor(doc.id);
   };
-  const cancel = button({ label: "Cancel", variant: "ghost" });
-  cancel.onclick = () => { S.openEditor = null; closeEditorModal(); renderGraph(); };
-  actions.append(apply, cancel);
-  card.append(actions);        // Apply and Cancel are the editor's last row, below its last field
+  const cancel = button({ label: "Cancel", variant: "secondary" });
+  cancel.onclick = () => leaveEditor(vals.id);
+  actions.append(cancel, apply);
+  card.append(actions);        // Cancel, then Apply: the editor's last row, below its last field
   bindEnterToApply(inputs, apply);
   scrollCardIntoView(card);
   return card;
@@ -471,4 +490,4 @@ function bindEnterToApply(inputs, apply) {
   }
 }
 
-export { bindEnterToApply, buildRegistryPane, closeEditorModal, editorCard, openEditorModal, renderRegistryRows, scrollCardIntoView, workItemDocs };
+export { bindEnterToApply, buildRegistryPane, closeEditorModal, editorCard, leaveEditor, openEditorModal, renderRegistryRows, scrollCardIntoView, workItemDocs };

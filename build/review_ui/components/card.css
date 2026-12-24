@@ -9,7 +9,14 @@
 .ui-card--elevated { background: var(--flyout); box-shadow: var(--shadow-flyout); }
 .ui-card__head { display: flex; align-items: flex-start; gap: var(--space-sm); }
 .ui-card__title { flex: 1; min-width: 0; font: var(--type-headline-sm-weight) var(--type-headline-sm-size)/var(--type-headline-sm-line) var(--type-headline-sm-family); letter-spacing: var(--type-headline-sm-track); }
-.ui-card__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-left: auto; }
+/* the title gives way, inside a very long word too; the buttons stay on one line, in their full width */
+.ui-card__head > :not(.ui-card__actions) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ui-card__actions { flex: none; display: flex; gap: var(--space-xs); margin-left: auto; }
+@media (max-width: 480px) {
+  .ui-card__head { flex-wrap: wrap; }
+  .ui-card__head > :not(.ui-card__actions) { flex-basis: 100%; }
+  .ui-card__actions { margin-left: 0; }
+}
 .ui-card__body { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
 .ui-card--interactive { cursor: pointer; text-align: left; font: inherit; width: 100%; transition: border-color .12s ease, background .12s ease; }
 .ui-card--interactive:hover { border-color: var(--primary); background: var(--hover); }

@@ -390,6 +390,7 @@ function renderStagedRows(g) {
         map.onclick = () => { draftUpsert(g.slug, stagedDoc(d), true); renderGraph(); };
         const tweak = button({ label: "Tweak & map", variant: "ghost" });
         tweak.title = "Edit the title/description before adding to the draft";
+        tweak.dataset.edit = `doc:${d.id}`;
         tweak.onclick = () => openTweak(g, d);
         const dismiss = button({ label: "Dismiss", variant: "danger" });
         dismiss.title = "Move to Recovery — won't reappear here until restored";

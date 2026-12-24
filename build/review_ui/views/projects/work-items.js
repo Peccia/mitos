@@ -6,7 +6,7 @@ import { toast } from "../../components/toast.js";
 import { copyText, el } from "../../core/dom.js";
 import { S, LS, store } from "../../core/state.js";
 import { renderStagedRows, stagedDoc } from "./discovery.js";
-import { bindEnterToApply, closeEditorModal, openEditorModal, scrollCardIntoView, workItemDocs } from "./documents.js";
+import { bindEnterToApply, leaveEditor, openEditorModal, scrollCardIntoView, workItemDocs } from "./documents.js";
 import { draftFor, effortDraftRemove, effortDraftUndo, effortDraftUpsert } from "./drafts.js";
 import { renderGraph } from "./list.js";
 
@@ -110,9 +110,9 @@ function buildWorkItemsSection(g) {
     if (S.hiddenDrawerOpen) closeHiddenDrawer();
     else openHiddenDrawer(g);
   };
-  const addEffortBtn = button({ label: "+ Work", variant: "ghost", title: "Add a new effort grouping to this project" });
+  const addEffortBtn = button({ label: "+ Work", variant: "ghost", className: "add-work-btn", title: "Add a new effort grouping to this project" });
   addEffortBtn.onclick = () => {
-    S.openEditor = { where: "registry", lockId: false, kind: "effort", modal: true,
+    S.openEditor = { where: "registry", lockId: false, kind: "effort", modal: true, from: ".add-work-btn",
                    vals: { id: "", name: "", description: "", keywords: "", goals: [], hidden: false } };
     openEditorModal("New Work item", () => effortEditorCard(g));
   };
@@ -120,6 +120,52 @@ function buildWorkItemsSection(g) {
   sec.append(head, el("div", "work-item-cards"));
   setTimeout(() => renderWorkItemCards(g), 0);
   return sec;
+}
+
+// ▸ and the name of a Work item, for its card and for the Hidden panel: a click on either opens or closes the
+// item. `key` is its flag in S.collapsed (`false` = open) and `redraw` draws the list anew; ▸ is the control
+// for the keyboard, says whether the item is open, and has the focus again afterwards.
+function itemName(id, name, { key, open, redraw, root, className = "" }) {
+  const toggle = () => {
+    S.collapsed[key] = open;
+    store.set(LS.collapsed, S.collapsed);
+    redraw();
+    const again = document.querySelector(`${root} .effort-caret[data-effort="${CSS.escape(id)}"]`);
+    if (again) again.focus({ preventScroll: true });
+  };
+  const box = el("div", "work-item-name");
+  const caret = button({ variant: "icon", icon: open ? "▾" : "▸", title: open ? "Collapse effort" : "Expand effort", className: "effort-caret", onClick: toggle });
+  caret.setAttribute("aria-expanded", String(open));
+  caret.dataset.effort = id;
+  const label = el("span", className, name);
+  label.addEventListener("click", toggle);
+  box.append(caret, label);
+  return box;
+}
+
+// What an open Work item shows below its description: its goals, its Implemented Document and its documents.
+function itemDetails(g, effort) {
+  const out = [];
+  const goals = goalList(effort);
+  if (goals.length) {
+    const goalEl = el("div", "effort-goal");
+    goalEl.append(el("strong", "", "Goals:"));
+    const ol = el("ol", "effort-goal-list");
+    for (const x of goals) ol.append(el("li", "", x.text));
+    goalEl.append(ol);
+    out.push(goalEl);
+  } else if (effort.goal) {
+    const goalEl = el("div", "effort-goal");
+    goalEl.append(el("strong", "", "Goal: "), document.createTextNode(effort.goal));
+    out.push(goalEl);
+  }
+  if (effort.status === "done" && effort.evaluation) {
+    const evalEl = el("div", "effort-evaluation");
+    evalEl.append(el("span", "muted", "Implemented Document: "), el("code", "", effort.evaluation));
+    out.push(evalEl);
+  }
+  out.push(workItemDocs(g, effort));
+  return out;
 }
 
 // One Work item as a card: name, id chip (a click copies the id), description, the numbered goals,
@@ -145,8 +191,6 @@ function renderWorkItemCards(g) {
       editing.append(effortEditorCard(g), workItemDocs(g, effort));
       box.append(editing); shown++; continue;
     }
-    const goals = goalList(effort);
-    const isMulti = goals.length >= 2;
     // A card is collapsed until the operator expands it (a stored `false` is "expanded"): collapsed, it shows
     // only its title, id, badges, actions and document count; its description and goals show when expanded.
     // (The documents table's own per-effort groups keep their separate `effort:` flag.)
@@ -154,13 +198,8 @@ function renderWorkItemCards(g) {
     const collapsed = S.collapsed[collapseKey] !== false;
 
     const title = el("div", "work-item-title");
-    const caret = button({ variant: "icon", icon: collapsed ? "▸" : "▾", title: collapsed ? "Expand effort" : "Collapse effort", className: "effort-caret" });
-    caret.onclick = () => {
-      S.collapsed[collapseKey] = collapsed ? false : true;
-      store.set(LS.collapsed, S.collapsed);
-      renderWorkItemCards(g);
-    };
-    title.append(caret, el("span", "effort-name" + (status === "remove" ? " struck" : ""), effort.name),
+    title.append(itemName(effort.id, effort.name, { key: collapseKey, open: !collapsed, root: ".work-item-cards",
+      redraw: () => renderWorkItemCards(g), className: "effort-name" + (status === "remove" ? " struck" : "") }),
       chip({ label: effort.id, id: true, title: `Copy the id ${effort.id}`,
         onClick: () => copyText(effort.id, effort.id, `Copied ${effort.id}`) }));
     if (effort.status === "done") {
@@ -191,13 +230,15 @@ function renderWorkItemCards(g) {
         renderGraph();
       };
       actions.push(visBtn);
-      actions.push(button({ label: "Edit", variant: "ghost", onClick: () => {
-        S.openEditor = { where: "registry", lockId: true, kind: "effort",
+      const editBtn = button({ label: "Edit", variant: "ghost", onClick: () => {
+        S.openEditor = { where: "registry", lockId: true, kind: "effort", from: ".work-item-cards",
                        vals: { id: effort.id, name: effort.name, description: effort.description || "",
                                keywords: effort.keywords || "", goal: effort.goal || "", goals: effort.goals || [],
                                hidden: !!effort.hidden, status: effort.status || "", evaluation: effort.evaluation || "" } };
         renderWorkItemCards(g);
-      } }));
+      } });
+      editBtn.dataset.edit = `effort:${effort.id}`;
+      actions.push(editBtn);
       if (status !== "add") {
         const rm = button({ label: "Remove", variant: "danger" });
         rm.title = "Schedule this effort for removal (its documents reset to Project root)";
@@ -208,32 +249,13 @@ function renderWorkItemCards(g) {
 
     const body = [];
     if (!collapsed && effort.description) body.push(el("div", "effort-desc muted", effort.description));
-    if (collapsed) {
-      // nothing but the count below the title
-    } else if (isMulti) {
-      const goalEl = el("div", "effort-goal");
-      goalEl.append(el("strong", "", "Goals:"));
-      const ol = el("ol", "effort-goal-list");
-      for (const x of goals) ol.append(el("li", "", x.text));
-      goalEl.append(ol);
-      body.push(goalEl);
-    } else if (effort.goal) {
-      const goalEl = el("div", "effort-goal");
-      goalEl.append(el("strong", "", "Goal: "), document.createTextNode(effort.goal));
-      body.push(goalEl);
-    }
-    if (!collapsed && effort.status === "done" && effort.evaluation) {
-      const evalEl = el("div", "effort-evaluation");
-      evalEl.append(el("span", "muted", "Implemented Document: "), el("code", "", effort.evaluation));
-      body.push(evalEl);
-    }
-    const goalIds = new Set(goals.map((x) => goalParentId(effort.id, x.key)));
+    const goalIds = new Set(goalList(effort).map((x) => goalParentId(effort.id, x.key)));
     const belongs = (d) => { const p = effectiveParentId(d.parentId, effMap); return p === effort.id || goalIds.has(p); };
     const totalDocs = Object.values(draft.add).filter(belongs).length
       + (g.documents || []).filter(belongs).filter((d) => !draft.remove[d.id]).length;
-    // collapsed: just the count beside the title; expanded: the documents themselves, manageable in place
+    // collapsed: just the count beside the title; expanded: the goals and the documents, manageable in place
     if (collapsed) title.append(el("span", "muted work-item-count", `${totalDocs} doc${totalDocs === 1 ? "" : "s"}`));
-    else body.push(workItemDocs(g, effort));
+    else body.push(...itemDetails(g, effort));
 
     if (q && !(effort.name || "").toLowerCase().includes(q) && !totalDocs) continue;
     box.append(card({ variant: "action", title, actions, body, className: "work-item-card" + (status === "remove" ? " effort-remove" : "") }));
@@ -243,7 +265,8 @@ function renderWorkItemCards(g) {
 }
 
 // The Hidden Work Items slide-over: each hidden Work item with its description and Undo, Unhide, Edit,
-// Remove. Edit closes it and opens that item's editor card in the list (a hidden Work item has a card
+// Remove. ▸ or the name opens its goals and documents here, with a flag of the panel's own, so nothing is
+// unhidden and the list behind stays as it is. Edit closes it and opens that item's editor card in the list (a hidden Work item has a card
 // only while it is being edited), scrolled into view.
 let hiddenPanel = null;
 function openHiddenDrawer(g) {
@@ -292,7 +315,7 @@ function renderHiddenDrawer(g) {
       editBtn.title = "Edit this effort in the main registry view";
       editBtn.onclick = () => {
         S.openEditor = {
-          where: "registry", lockId: true, kind: "effort",
+          where: "registry", lockId: true, kind: "effort", from: ".hidden-toggle-btn",
           vals: { id: effort.id, name: effort.name, description: effort.description || "", keywords: effort.keywords || "",
                   goal: effort.goal || "", goals: effort.goals || [], status: effort.status || "",
                   evaluation: effort.evaluation || "", hidden: !!effort.hidden },
@@ -309,14 +332,17 @@ function renderHiddenDrawer(g) {
         actions.push(rmBtn);
       }
     }
-    const title = el("span", "hidden-effort-name" + (isRemoved ? " struck" : ""), effort.name);
+    const openKey = `hidden:${g.slug}:${effort.id}`;
+    const open = S.collapsed[openKey] === false;
     const label = effort._status && effort._status !== "mapped"
       ? { add: "Pending add", edit: "Pending edit", remove: "Pending remove" }[effort._status] : "";
     const titleRow = el("div", "work-item-title");
-    titleRow.append(title);
+    titleRow.append(itemName(effort.id, effort.name, { key: openKey, open, root: ".hidden-work-panel",
+      redraw: () => renderHiddenDrawer(g), className: "hidden-effort-name" + (isRemoved ? " struck" : "") }));
     if (label) titleRow.append(el("span", "badge draft", label));
     const cardBody = [];
     if (effort.description) cardBody.push(el("div", "hidden-effort-desc", effort.description));
+    if (open) cardBody.push(...itemDetails(g, effort));
     body.append(card({ variant: "action", title: titleRow, actions, body: cardBody, className: "hidden-effort-card" + (isRemoved ? " struck" : "") }));
   }
 }
@@ -342,7 +368,7 @@ function effortEditorCard(g) {
   field("keywords", "Also known as", "comma-separated aliases");
 
   // Goal — free-text outcome statement, often a paragraph or two, so a textarea rather than the
-  // single-line inputs above. One goal is today's box; "+" breaks it out into a list of goals,
+  // single-line inputs above. One goal is today's box; "+ Goal" breaks it out into a list of goals,
   // each just its text. The area keeps its own state and re-renders only itself, so the other
   // inputs keep their focus and half-typed text.
   let goals = (vals.goals || []).length >= 2
@@ -356,9 +382,9 @@ function effortEditorCard(g) {
     if (goals.length) goals.forEach((x, i) => { if (areas[i]) x.text = areas[i].value; });
     else if (singleArea) singleText = singleArea.value;
   };
-  const addGoalBtn = (label, title) => {
-    const b = button({ label: "+", variant: "ghost", className: "goal-add" });
-    b.type = "button"; b.title = title; b.setAttribute("aria-label", label);
+  const addGoalBtn = (title) => {
+    const b = button({ label: "+ Goal", variant: "ghost", className: "goal-add" });
+    b.type = "button"; b.title = title;
     return b;
   };
   // `focusAt`: index of the list textarea to focus, or -1 for the single Goal textarea.
@@ -368,7 +394,7 @@ function effortEditorCard(g) {
     if (!goals.length) {
       const head = el("div", "goal-label-row");
       head.append(el("label", "", "Goal"));
-      const add = addGoalBtn("Add goal", "Break this goal out into a list of goals");
+      const add = addGoalBtn("Break this goal out into a list of goals");
       add.onclick = () => {
         syncGoalText();
         const k = nextGoalKey(g, vals.id, []);
@@ -414,7 +440,7 @@ function effortEditorCard(g) {
       list.append(row);
     });
     goalWrap.append(list);
-    const add = addGoalBtn("Add goal", "Add another goal");
+    const add = addGoalBtn("Add another goal");
     add.onclick = () => {
       syncGoalText();
       goals.push({ key: nextGoalKey(g, vals.id, goals), text: "" });
@@ -480,14 +506,12 @@ function effortEditorCard(g) {
     }
     const isAdd = !g.efforts.some((e) => e.id === effort.id);
     effortDraftUpsert(g.slug, effort, isAdd);
-    S.openEditor = null;
-    closeEditorModal();
-    renderGraph();
+    leaveEditor(effort.id);
   };
-  const cancel = button({ label: "Cancel", variant: "ghost" });
-  cancel.onclick = () => { S.openEditor = null; closeEditorModal(); renderGraph(); };
-  actions.append(apply, cancel);
-  card.append(actions);        // Apply and Cancel are the editor's last row, below its last field
+  const cancel = button({ label: "Cancel", variant: "secondary" });
+  cancel.onclick = () => leaveEditor(vals.id);
+  actions.append(cancel, apply);
+  card.append(actions);        // Cancel, then Apply: the editor's last row, below its last field
   bindEnterToApply(inputs, apply);
   scrollCardIntoView(card);
   return card;

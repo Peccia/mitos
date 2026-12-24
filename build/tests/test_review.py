@@ -4117,6 +4117,7 @@ _RETIRED_SKILLS_SURFACE = (
 for _label in _RETIRED_SKILLS_SURFACE:
     _BASELINE_EXCEPTIONS[_label] = "replaced by the workbench, which carries the field or action"
 _BASELINE_EXCEPTIONS["⮌ Recently used"] = "removed by the owner"
+_BASELINE_EXCEPTIONS["Add goal"] = "the button reads + Goal, so a screen reader says what is on it (goal 3 FR-22)"
 # The in-view New skill and New agent forms, replaced by a draft entry on the workbench.
 for _label in ("Create agent", "Create skill", "Supporting Files (optional)"):
     _BASELINE_EXCEPTIONS[_label] = "replaced by the workbench draft, which carries the fields"
@@ -4707,20 +4708,20 @@ def test_work_item_cards_carry_goals_actions_and_in_place_editor():
     Goal line), its badges and the Hide, Edit and Remove controls; Edit turns that card into the editor
     in place, with Apply and Cancel, and the other cards stay."""
     wi = _ui_file("views/projects/work-items.js")
-    cards = wi[wi.index("function renderWorkItemCards(g)"):wi.index("let hiddenPanel = null;")]
-    for needle in ('card({ variant: "action", title, actions, body', 'el("div", "effort-desc muted", effort.description)',
+    cards = wi[wi.index("function itemName("):wi.index("let hiddenPanel = null;")]
+    for needle in ('card({ variant: "action", title, actions, body', "itemDetails(g, effort)", 'el("div", "effort-desc muted", effort.description)',
                    'el("strong", "", "Goals:")', 'el("ol", "effort-goal-list")', 'el("strong", "", "Goal: ")',
                    '"Done"', '"hidden"', '{ add: "Pending add", edit: "Pending edit", remove: "Pending remove" }[status]',
                    'label: effort.hidden ? "Unhide" : "Hide"', 'label: "Edit"', 'label: "Remove"', 'label: "Undo"',
                    '"Implemented Document: "', "work-item-count", '"Expand effort"', '"Collapse effort"',
-                   "S.collapsed[collapseKey]"):
+                   "S.collapsed[collapseKey]", "S.collapsed[key] = open;"):
         assert needle in cards, needle
     # Edit swaps only that card for the editor: the others are drawn as before
     assert "if (beingEdited) {" in cards and "box.append(editing); shown++; continue;" in cards
     assert "renderWorkItemCards(g);" in cards[cards.index('label: "Edit"'):cards.index('label: "Edit"') + 700]
     editor = wi[wi.index("function effortEditorCard(g)"):wi.index("async function openTweak")]
     for needle in ('"Effort ID (slug)"', '"Name"', '"Description"', '"Also known as"', 'label: "Apply"', 'label: "Cancel"',
-                   '" Mark as Done"', '"Implemented Document ID"', "Each goal needs text", "Add goal"):
+                   '" Mark as Done"', '"Implemented Document ID"', "Each goal needs text", '"+ Goal"'):
         assert needle in editor, needle
     # + Work opens the same editor in a modal, with nothing proposed until Apply
     assert 'openEditorModal("New Work item", () => effortEditorCard(g))' in wi
@@ -5516,9 +5517,11 @@ def test_editor_actions_sit_below_the_last_field_and_the_workspace_keeps_its_scr
 def test_work_item_cards_are_collapsed_by_default_and_hide_description_and_goals():
     src = _ui_file("views/projects/work-items.js")
     assert "const collapsed = S.collapsed[collapseKey] !== false;" in src
-    body = src[src.index("const body = [];"):src.index("const goalIds = new Set(")]
-    assert "if (!collapsed && effort.description)" in body and "if (collapsed) {" in body
-    assert "else if (isMulti) {" in body and "else if (effort.goal) {" in body
+    card = src[src.index("const body = [];"):src.index("const goalIds = new Set(")]
+    assert "if (!collapsed && effort.description)" in card and "goal" not in card
+    assert "if (collapsed) title.append(" in src and "else body.push(...itemDetails(g, effort));" in src
+    details = src[src.index("function itemDetails("):src.index("function renderWorkItemCards(")]
+    assert "if (goals.length) {" in details and "else if (effort.goal) {" in details and "workItemDocs(g, effort)" in details
 
 
 def test_round_three_feedback_guards():
@@ -5552,7 +5555,7 @@ def test_work_item_card_and_editor_list_the_documents_assigned_to_it():
     assert "function workItemDocs(g, effort)" in docs and "workItemDocs }" in docs
     assert "if (ctx.modal) { S.openEditor.modal = true; openEditorModal(\"Edit document\"" in docs
     wi = _ui_file("views/projects/work-items.js")
-    assert "else body.push(workItemDocs(g, effort));" in wi
+    assert "out.push(workItemDocs(g, effort));" in wi
     assert "editing.append(effortEditorCard(g), workItemDocs(g, effort));" in wi
 
 
@@ -6507,3 +6510,44 @@ def test_buttons_take_their_outline_and_fill_from_appearance():
         assert "--btn-line" not in _ui_file(rel), rel
     fields = [p for s, p in _css_rules(_ui_file("components/field.css")) if s == ".ui-field__control"]
     assert fields[0]["border"] == "1px solid var(--line)"
+
+
+def test_project_editors_end_with_cancel_then_the_saving_button():
+    """T-10, FR-21: the editors of a Work item and of a document, Edit properties and New project end with
+    Cancel, then the saving button, at the right and below the last field."""
+    import re
+    for rel in ("views/projects/work-items.js", "views/projects/documents.js"):
+        src = _ui_file(rel)
+        assert "actions.append(cancel, apply);" in src and "actions.append(apply, cancel)" not in src, rel
+        assert 'button({ label: "Cancel", variant: "secondary" })' in src, rel
+        assert "leaveEditor(" in src, rel                   # both put the focus back on the row's Edit
+    row = next(ln for ln in _ui_file("views/projects.css").splitlines() if ln.startswith(".inline-actions {"))
+    assert "justify-content: flex-end" in row
+    # the two dialogs: openModal puts Cancel first, then the actions it is given
+    modal = _ui_file("components/modal.js")
+    assert modal.index("if (cancel) foot.append(") < modal.index("for (const a of actions)")
+    foot = re.search(r"[.]ui-modal__foot [{]([^}]*)[}]", _ui_file("components/modal.css")).group(1)
+    assert "justify-content: flex-end" in foot
+    header = _ui_file("views/projects/header.js")
+    edit = header[header.index('title: "Edit properties"'):]
+    assert 'label: "Apply"' in edit[:900] and "cancel: false" not in edit[:900]
+    new = header[header.rindex("openModal({"):]
+    assert 'label: "Create project"' in new and "cancel: false" not in new
+
+
+def test_goal_button_and_work_item_name():
+    """T-10, FR-22, FR-23: the button that adds a goal reads + Goal, to a screen reader too; a Work item's
+    name and its caret share one handler in the list and in the Hidden panel, each with a flag of its own."""
+    wi = _ui_file("views/projects/work-items.js")
+    make = wi[wi.index("const addGoalBtn"):wi.index("const renderGoalArea")]
+    assert 'label: "+ Goal"' in make and "aria-label" not in make
+    assert wi.count("addGoalBtn(") == 2 and "Break this goal out into a list of goals" in wi and "Add another goal" in wi
+    name = wi[wi.index("function itemName("):wi.index("function itemDetails(")]
+    assert "onClick: toggle" in name and 'label.addEventListener("click", toggle)' in name
+    assert 'caret.setAttribute("aria-expanded", String(open))' in name and "again.focus(" in name
+    cards = wi[wi.index("function renderWorkItemCards(g)"):wi.index("let hiddenPanel = null;")]
+    panel = wi[wi.index("function renderHiddenDrawer(g)"):wi.index("function effortEditorCard(g)")]
+    assert "itemName(effort.id, effort.name, {" in cards and "itemName(effort.id, effort.name, {" in panel
+    assert "`card:${g.slug}:${effort.id}`" in cards and "`hidden:${g.slug}:${effort.id}`" in panel
+    assert "itemDetails(g, effort)" in cards and "itemDetails(g, effort)" in panel
+    assert "effort-caret" not in cards and "effort-caret" not in panel      # one caret, drawn in one place

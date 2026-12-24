@@ -367,7 +367,6 @@ button.tiny {
   box-sizing: border-box;
 }
 button.tiny.danger { color: var(--bad); }
-button.tiny.danger:hover:not(:disabled) { border-color: var(--bad); }
 
 /* ── Global input / select / textarea styling ────────────────────────────── */
 input[type="text"], input[type="search"], input[type="date"], select, textarea {

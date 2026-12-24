@@ -22,7 +22,7 @@
 .ui-btn--primary .ui-btn__icon { color: inherit; }
 .ui-btn--ghost { background: transparent; color: var(--text-2); }
 .ui-btn--ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.ui-btn--danger { color: var(--error-text); }
-.ui-btn--danger:hover:not(:disabled) { background: var(--error-tint); border-color: var(--error); }
+/* only the word or mark is red: the outline and the hover are those of the buttons beside it */
+.ui-btn--danger { background: transparent; color: var(--error-text); }
 .ui-btn--icon { padding: 0; width: 1.75rem; height: 1.75rem; background: transparent; color: var(--label); }
 .ui-btn--icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }

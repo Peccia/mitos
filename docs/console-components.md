@@ -24,7 +24,7 @@ outline (`--btn-line`) or a fill.
 | `primary` | the one high-signal commit of a view or dialog (Apply, Create project, Save to inbox) |
 | `secondary` (default) | ordinary actions, Cancel |
 | `ghost` | quieter text, same outline: toolbar and row actions that should not compete (↑ ↓ ×, Close) |
-| `danger` | removals and watch terminations (Remove, Remove watch) |
+| `danger` | the word or mark is red, nothing else: removals and watch terminations (Remove, Remove watch) |
 | `icon` | a glyph-only control with an outline (close, collapse); `title` becomes its accessible name |
 | with icon | any variant plus `icon: "+"` for additions (`+ Doc`, `+ Work`, `+ New`) |
 
