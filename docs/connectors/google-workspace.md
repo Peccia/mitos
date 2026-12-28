@@ -5,53 +5,108 @@ This guide describes how to run the [Google Workspace MCP server](https://github
 `@gmail.com` account. This is the **server** the `gws` entry in your overlay's
 `registry/local/connections/servers.yaml` points at — an external tool, **not** part of the Mitos repo.
 
-> **Credential note.** The `client_secret.json` below is the **docker server's** OAuth
-> credential — it lives with the server, never inside Mitos. Mitos itself holds no Google
-> credentials: it reaches Drive only by calling this running MCP server.
+> **Credential note.** Both `client_secret.json` and the server's `.env` file belong to the
+> **Docker server** — they live inside your `google_workspace_mcp` checkout, never inside Mitos.
+> Mitos itself holds no Google credentials: it reaches Google Workspace only by calling this
+> running MCP server.
 
 ---
 
-## Step 1: Save your Google Cloud OAuth Credentials
+## Step 1: Configure your Google Cloud Project & OAuth Client
 
-1. Go to your Google Cloud Console project (`agentic`).
-2. Download your OAuth 2.0 Client credentials JSON file.
-3. Save it as **`client_secret.json`** in your Mitos checkout's `.local/` directory (gitignored), e.g. `.local/client_secret.json`.
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
+2. **Enable the required Google Workspace APIs** (**APIs & Services → Library**): enable the APIs
+   for the services you plan to use:
+   - Google Drive API
+   - Google Docs API
+   - Google Sheets API
+   - Google Slides API
+   - Google Calendar API
+   - Gmail API
+   - People API (Contacts)
+   - Google Tasks API
+   - Google Forms API
+3. **Configure Google Auth Platform (`Branding` & `Audience`):**
+   - Under **Google Auth Platform → Branding**, fill in the required fields (App name, User support
+     email, and Developer contact email; if you upload an App logo or publish an External app,
+     fill in the App domain links and Authorized domains as well).
+   - **Avoid 7-day token expiration:** Under **Google Auth Platform → Audience**, External projects
+     default to **Testing**, where Google automatically expires refresh tokens every **7 days**.
+     To get persistent refresh tokens for personal single-user use, click **Publish app** to switch
+     to **In production** before authenticating in Step 4 (you do **not** need to submit
+     **Verification Center** for personal use under Google's 100-user unverified cap — you will
+     simply click through the unverified-app prompt once during login). Alternatively, when creating
+     a brand-new project strictly for the single Google account that owns it, selecting the
+     **Personal** audience type avoids both verification and the 7-day expiry.
+4. **Create OAuth 2.0 Client credentials** (**Google Auth Platform → Clients → Create client**):
+   - Select **Desktop app**, or **Web application** with Authorized redirect URI
+     `http://localhost:8000/oauth2callback`.
+   - Download the OAuth client JSON file (you will save it as `client_secret.json` inside the
+     server directory in Step 2).
 
 ---
 
-## Step 2: Clone the upstream server, then build and start the container
+## Step 2: Clone the upstream server, configure `.env`, and start the container
 
-The server lives in its **own upstream repository** — clone it separately (it is not a
-subfolder of your Mitos checkout):
+The server lives in its **own upstream repository** — clone it separately (not inside your Mitos
+checkout):
 
 ```bash
 git clone https://github.com/taylorwilsdon/google_workspace_mcp
 cd google_workspace_mcp
-docker compose up --build -d
 ```
 
-This builds the Docker image and starts the server in the background. Point the container
-at the `client_secret.json` and `.local/gws.env` you prepared, per the upstream README.
+1. **Place `client_secret.json` in `google_workspace_mcp/client_secret.json` before starting Docker:**
+   Upstream's `docker-compose.yml` bind-mounts `./client_secret.json:/app/client_secret.json:ro`.
+   > **Important:** Make sure `client_secret.json` exists as a file in `google_workspace_mcp/`
+   > *before* running `docker compose up`. If the host path is missing, Docker automatically
+   > creates an empty `client_secret.json/` **directory** on the host and container startup fails
+   > with `not a directory: Are you trying to mount a directory onto a file`. (If you prefer
+   > passing `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` via `.env` instead of a
+   > JSON file, remove the `./client_secret.json` volume line from `docker-compose.yml`.)
+
+2. **Create `google_workspace_mcp/.env`** (loaded automatically via `env_file: .env` in upstream's
+   `docker-compose.yml`):
+   ```bash
+   # Port and bind address inside the container (Dockerfile CMD passes --transport streamable-http)
+   WORKSPACE_MCP_PORT=8000
+   PORT=8000
+   WORKSPACE_MCP_HOST=0.0.0.0
+
+   # Local HTTP OAuth callback (OAUTHLIB_INSECURE_TRANSPORT=1 is required for non-HTTPS localhost)
+   GOOGLE_OAUTH_REDIRECT_URI=http://localhost:8000/oauth2callback
+   OAUTHLIB_INSECURE_TRANSPORT=1
+
+   # Default Google account for single-user authentication
+   USER_GOOGLE_EMAIL=user@example.com
+
+   # Progressive tool loading: core (essential tools), extended, or complete.
+   # Dockerfile CMD expands TOOL_TIER / TOOLS; setting WORKSPACE_MCP_* as well covers CLI/plugin paths.
+   TOOL_TIER=core
+   WORKSPACE_MCP_TOOL_TIER=core
+
+   # Optional: restrict which service tool groups load. Leave unset for tier default.
+   # TOOLS="gmail drive calendar"              # space-separated (expanded into --tools by Dockerfile)
+   # WORKSPACE_MCP_TOOLS=gmail,drive,calendar  # comma-separated (non-Docker CLI/plugin env fallback)
+
+   # Optional: inline OAuth client credentials if not mounting ./client_secret.json
+   # GOOGLE_OAUTH_CLIENT_ID=your-client-id.apps.googleusercontent.com
+   # GOOGLE_OAUTH_CLIENT_SECRET=your-client-secret
+   ```
+
+3. **Build and start the container:**
+   ```bash
+   docker compose up --build -d
+   ```
 
 ---
 
-## Step 3: Connect your AI client
+## Step 3: Define and deploy the server in Mitos
 
 Any MCP-compatible client can connect to the running server:
 
 * **Endpoint**: `http://localhost:8000/mcp`
 * **Transport**: `streamable-http` or `http`
-
-For Mitos-managed tools you do **not** copy any config by hand: `./mitos deploy --machine <name>`
-renders the `gws` server into each tool's native MCP config (for Antigravity, a surgical
-`json_merge` into `~/.gemini/config`; for targets configuring whole-file MCP JSON, a rendered
-configuration file).
-Run a deploy and the wiring lands automatically. Only connect manually if you're using a
-client Mitos doesn't manage.
-
----
-
-## Define the server in Mitos
 
 Mitos ships no default server, so the `gws` definition lives in **your** overlay. Add it to
 `registry/local/connections/servers.yaml` (merge it into the file if you already have one), then
@@ -68,7 +123,6 @@ servers:
     description: Google Workspace suite — the source of truth for user data.
     alias: gws-mcp-local
     repo: https://github.com/taylorwilsdon/google_workspace_mcp
-    setup_docs: docs/connectors/google-workspace.md
     transport: streamable-http
     url: http://localhost:8000/mcp
     urls: {}                      # per-machine addresses, e.g. {my-laptop: http://192.168.1.20:8000/mcp}
@@ -140,28 +194,14 @@ Notes on the entry:
   (folder parents, `mimeType` filter, recursive BFS) and lets the console open a document that has no
   stored link in Drive. Without it, scope is passed verbatim through `query_arg`.
 - Set `urls:` for a machine that reaches the server over the LAN and `hosted_on:` for the machine that
-  runs it. Deploy then wires the server into Claude Code (`~/.claude.json`), Claude Desktop and
-  Antigravity.
-- The server container reads its own environment from `.local/gws.env` (gitignored). These are the
-  variables the upstream project documents for this installation; the OAuth client credentials stay in
-  the `client_secret.json` file, so this env holds no secret:
+  runs it.
 
-```bash
-# Streamable-HTTP mode: the server runs an HTTP endpoint on this port
-WORKSPACE_MCP_TRANSPORT=streamable-http
-WORKSPACE_MCP_PORT=8000
-PORT=8000
-# Allow insecure HTTP redirect for local loopback authentication
-OAUTHLIB_INSECURE_TRANSPORT=1
-# Default user email for single-user authentication
-USER_GOOGLE_EMAIL=user@example.com
-# Tool tier: core (essential tools), extended, or complete
-WORKSPACE_MCP_TOOL_TIER=core
-# Bind to all interfaces inside the container so Docker port mapping works
-WORKSPACE_MCP_HOST=0.0.0.0
-# Optional: restrict which tool groups load (comma-separated). Leave unset for tier default.
-# WORKSPACE_MCP_TOOLS=gmail,drive,calendar
-```
+For Mitos-managed tools you do **not** copy any client config by hand: `./mitos deploy --machine <name>`
+(or `./mitos deploy --machine <name> --lane connections`) renders the `gws` server into each tool's
+native MCP config (for Antigravity, a surgical `json_merge` into `~/.gemini/config`; for Claude Code,
+`~/.claude.json`; for Claude Desktop, `claude_desktop_config.json`; for Codex, `config.toml`; and for
+targets configuring whole-file MCP JSON, a rendered configuration file). Only configure a client
+manually if Mitos doesn't manage it.
 
 ---
 
@@ -169,32 +209,30 @@ WORKSPACE_MCP_HOST=0.0.0.0
 
 > **MUST be done from a browser that can reach `localhost:8000` on the server machine.**
 >
-> The server's OAuth callback is hard-coded to `http://localhost:8000/oauth2callback`. If you
-> are completing this step from a different PC (e.g. the server is on a headless linux-box),
-> use an SSH tunnel so the redirect resolves correctly:
+> The server's OAuth callback redirects to `http://localhost:8000/oauth2callback`. If you are
+> completing this step from a different PC (for example, the server runs on a headless Linux host),
+> open an SSH port-forwarding tunnel on the machine running your browser first:
 > ```bash
 > ssh -L 8000:localhost:8000 <user>@<server-ip>
 > ```
-> Then open the Authorization URL in your local browser — the `localhost:8000` redirect will
-> tunnel back to the server.
+> Keep that SSH session open while authorizing — the `localhost:8000` redirect in your local browser
+> will tunnel back to the container on the remote server.
 
-Because this is a personal `@gmail.com` account running on a local container, you need to
-trigger the initial login flow:
+`google_workspace_mcp` authenticates **lazily on the first tool request** — it does **not** print an
+authorization URL at container startup. To trigger and complete the initial login:
 
-1. View the container logs to get the authorization URL:
-   ```bash
-   docker compose logs gws_mcp
-   ```
-
-2. Look for a section in the logs that looks like this:
+1. **Trigger a tool call against the server** — call any `gws` tool (such as `list_calendars` or
+   `start_google_auth`) from a connected AI client, or run `./mitos connect --stage`.
+2. Copy the `Authorization URL` from the tool's response (also recorded in `docker compose logs gws_mcp`
+   once a request has triggered it):
    ```text
-   **ACTION REQUIRED: Google Authentication Needed for Google Calendar**
-   1. Open this URL in your browser to authorize access:
+   **ACTION REQUIRED: Google Authentication Needed for Google ...**
+   1. Open this URL in your browser to authorize ... access:
       Authorization URL: https://accounts.google.com/o/oauth2/auth?...
    ```
-
-3. **Copy the URL** and paste it into your browser.
-4. Log in with your **Google account** (the `USER_GOOGLE_EMAIL` you configured).
+3. **Paste the URL into your browser** and sign in with your configured `USER_GOOGLE_EMAIL`.
+4. If your app is **In production** without formal Google verification, click
+   **Advanced → Go to \<App Name\> (unsafe)**.
 5. **IMPORTANT**: On the permissions screen, grant **all requested scopes** — do not uncheck
    any boxes before clicking **Continue**. For knowledge-graph init specifically, the server
    needs at minimum:
@@ -207,19 +245,29 @@ trigger the initial login flow:
    The upstream server requests all Workspace scopes at once (Calendar, Gmail, Drive, Docs,
    etc.). If you uncheck Drive, `search_drive_files` will return an authorization error and
    `./mitos connect` will fail.
-6. Once you click Continue, the page will redirect to `http://localhost:8000/oauth2callback`.
-7. You should see a success message in the browser. The container will automatically catch
-   the callback code, exchange it for a token, and save it in a persistent Docker volume
-   (`store_creds`). You will not need to authenticate again unless your token is revoked.
+6. Once you click **Continue**, the browser redirects to `http://localhost:8000/oauth2callback` and
+   shows a success page. The container exchanges the code for tokens and saves them in the
+   persistent `store_creds` Docker volume (`/app/store_creds`), then you can retry your command.
+
+> **Token persistence & rotating out of `Testing` mode.** If your Google Auth Platform project is
+> **In production** (or uses the **Personal** audience), the saved refresh token renews silently
+> without recurring re-authentication (unless you change your Google password while Gmail scopes are
+> granted, leave the token unused for 6 months, or revoke it under
+> [Google Account → Third-party apps & services](https://myaccount.google.com/connections)). Any
+> token minted *before* publishing out of **Testing** retains its original 7-day expiry — clear
+> `/app/store_creds/*.json` (`docker exec gws_mcp sh -c 'rm -f /app/store_creds/*.json' && docker restart gws_mcp`)
+> or revoke the connection once after publishing to mint a permanent token.
 
 ---
 
 ## Step 5: Verify the server is running
 
-You can check the health of the running HTTP server:
+You can verify container health and authenticated tool execution:
 
-* Open your browser and go to `http://localhost:8000/health` (it should return a JSON health status).
-* You can query the list of available tools by sending a POST request or using the CLI.
+* Open `http://localhost:8000/health` (or run `curl -f http://localhost:8000/health`) to confirm a
+  healthy HTTP status response.
+* Re-run your initial tool call (e.g. `list_calendars` or `search_drive_files`) to confirm it
+  succeeds without an authentication prompt.
 
 ---
 
